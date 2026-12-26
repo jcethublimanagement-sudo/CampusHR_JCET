@@ -20,6 +20,8 @@ import type {
   OnDutyRecord,
   OnDutyRepository,
 } from './on-duty.repository.js';
+import { isWriteConflict } from '../../common/write-conflict.js';
+import { assertSemesterLimit } from '../leave/semester-limit.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ON_DUTY_SPAN_DAYS = 366;
@@ -284,6 +286,14 @@ export function createOnDutyService(
         throw new HttpError(404, 'NOT_FOUND', 'Employee record not found.');
       }
 
+      if (employee.designation.category === 'NON_TEACHING') {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'OOD and ODE are for teaching staff. Non-teaching staff can use compensatory off.',
+        );
+      }
+
       const { totalDays } = await resolveWorkingDays(
         input.startDate,
         input.endDate,
@@ -306,19 +316,37 @@ export function createOnDutyService(
         employee.departmentId,
         employee.id,
       );
-      const created = await repo.create({
+      const startDate = new Date(`${input.startDate}T00:00:00Z`);
+      const data = {
         employee: { connect: { id: access.employeeId } },
         category: input.category,
         title: input.title,
         description: input.description,
         venue: input.venue,
-        startDate: new Date(`${input.startDate}T00:00:00Z`),
+        startDate,
         endDate: new Date(`${input.endDate}T00:00:00Z`),
         totalDays,
         status: needsHod ? 'PENDING' : 'RECOMMENDED',
         attachmentUrl: input.attachmentUrl,
         attachmentName: input.attachmentName,
-      });
+      } satisfies Parameters<typeof repo.create>[0];
+      const created = await repo
+        .create(data, (tx) =>
+          assertSemesterLimit(
+            tx,
+            employee.id,
+            { category: input.category },
+            { start: startDate, end: data.endDate, days: totalDays },
+          ),
+        )
+        .catch((error: unknown) => {
+          if (!isWriteConflict(error)) throw error;
+          throw new HttpError(
+            409,
+            'ON_DUTY_CHANGED',
+            'Another of your requests was saved at the same time. Try again.',
+          );
+        });
 
       // Notify leadership of application
       if (notifier) {

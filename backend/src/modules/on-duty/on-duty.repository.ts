@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
+import { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 
 export interface OnDutyRecord {
   id: string;
@@ -73,7 +73,10 @@ export interface OnDutyRepository {
   ): Promise<{ rows: OnDutyRecord[]; total: number }>;
   findById(id: string): Promise<OnDutyRecord | null>;
   getMetrics(where: Prisma.OnDutyRequestWhereInput): Promise<OnDutyMetrics>;
-  create(data: Prisma.OnDutyRequestCreateInput): Promise<OnDutyRecord>;
+  create(
+    data: Prisma.OnDutyRequestCreateInput,
+    check?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<OnDutyRecord>;
   update(
     id: string,
     data: Prisma.OnDutyRequestUpdateInput,
@@ -162,11 +165,14 @@ export function createOnDutyRepository(prisma: PrismaClient): OnDutyRepository {
       return { total, pending, recommended, approved, rejected, valuation };
     },
 
-    async create(data) {
-      const row = await prisma.onDutyRequest.create({
-        data,
-        include: defaultInclude,
-      });
+    async create(data, check) {
+      const row = await prisma.$transaction(
+        async (tx) => {
+          await check?.(tx);
+          return tx.onDutyRequest.create({ data, include: defaultInclude });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
       return row as unknown as OnDutyRecord;
     },
 

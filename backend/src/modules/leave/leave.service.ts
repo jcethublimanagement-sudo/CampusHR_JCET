@@ -20,9 +20,12 @@ import {
   daysByYear,
   hidePrivateDetails,
   isParentalLeave,
+  noticeDays,
   needsApprovedPolicy,
   yearBalance,
 } from './leave.rules.js';
+import { assertSemesterLimit, SEMESTER_LIMIT } from './semester-limit.js';
+import { isWriteConflict } from '../../common/write-conflict.js';
 import type { LeaveRepository, RequestRecord } from './leave.repository.js';
 import type {
   BalanceQuery,
@@ -47,12 +50,6 @@ const changed = () =>
 const toDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 const formatDays = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`;
-
-// Serializable transactions abort when two writes race; ask to retry.
-const isWriteConflict = (error: unknown) =>
-  error instanceof Error &&
-  ((error as { code?: string }).code === 'P2034' ||
-    /could not serialize|40001/.test(String(error)));
 
 /** `viewer` is whoever will read the result; see hidePrivateDetails. */
 export function toRequestDto(
@@ -270,6 +267,10 @@ export function createLeaveService(
       if (input.halfDay && !type.allowHalfDay) {
         throw invalid(`${type.name} cannot be taken as a half day.`);
       }
+      // Non-teaching staff use compensatory off instead of OOD and ODE.
+      if (category === 'NON_TEACHING' && type.code in SEMESTER_LIMIT) {
+        throw invalid(`${type.name} is for teaching staff only.`);
+      }
       const start = toDate(input.startDate);
       const end = toDate(input.endDate);
       const year = start.getUTCFullYear();
@@ -345,17 +346,13 @@ export function createLeaveService(
               );
             }
           }
-          if (policy.minimumNoticeDays > 0) {
-            const today = new Date();
-            today.setUTCHours(0, 0, 0, 0);
-            const noticeDays = Math.floor(
-              (start.getTime() - today.getTime()) / (24 * 60 * 60 * 1000),
+          if (
+            policy.minimumNoticeDays > 0 &&
+            noticeDays(start) < policy.minimumNoticeDays
+          ) {
+            throw invalid(
+              `${policy.name} requires at least ${policy.minimumNoticeDays} days of advance notice. A day's applications close at 5 pm.`,
             );
-            if (noticeDays < policy.minimumNoticeDays) {
-              throw invalid(
-                `${policy.name} requires at least ${policy.minimumNoticeDays} days of advance notice.`,
-              );
-            }
           }
           if (
             policy.maximumConsecutiveDays !== null &&
@@ -447,7 +444,7 @@ export function createLeaveService(
                 ? (input.operationalCoverageNote ?? null)
                 : null,
           } as Parameters<typeof repo.submit>[0],
-          async (taken) => {
+          async (taken, tx) => {
             const overlap = taken.find(
               (other) => other.startDate <= end && start <= other.endDate,
             );
@@ -458,6 +455,12 @@ export function createLeaveService(
                 `You already have leave from ${isoDate(overlap.startDate)} to ${isoDate(overlap.endDate)}.`,
               );
             }
+            await assertSemesterLimit(
+              tx,
+              employee.id,
+              { code: type.code },
+              { start, end, days },
+            );
             let remaining: number | null;
             if (policy && policyBalance) {
               const totals =

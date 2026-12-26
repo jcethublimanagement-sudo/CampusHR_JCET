@@ -17,6 +17,7 @@ let hod: Access;
 let principal: Access;
 let repository: OnDutyRepository;
 
+let yearId: string;
 before(async () => {
   app = await startTestApp();
   const suffix = randomUUID().slice(0, 8).toUpperCase();
@@ -70,9 +71,25 @@ before(async () => {
     departmentId: null,
   };
   repository = createOnDutyRepository(app.prisma);
+  // On Duty is counted per semester.
+  ({ id: yearId } = await app.prisma.academicYear.create({
+    data: {
+      name: `on-duty ${suffix}`,
+      startDate: new Date('2026-07-01'),
+      endDate: new Date('2027-06-30'),
+      semesters: {
+        create: {
+          name: 'Odd 2026',
+          startDate: new Date('2026-07-01'),
+          endDate: new Date('2026-12-31'),
+        },
+      },
+    },
+  }));
 });
 
 after(async () => {
+  await app?.prisma.academicYear.delete({ where: { id: yearId } });
   await app?.stop();
 });
 
