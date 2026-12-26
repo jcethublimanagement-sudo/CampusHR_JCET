@@ -165,7 +165,8 @@ export function LoginSection({
             </p>
           ) : isProtected ? (
             <p className="text-sm text-muted-foreground">
-              Only a Super Admin can change {login.data.role.name} logins.
+              Only the Principal or a Super Admin can change{' '}
+              {login.data.role.name} logins.
             </p>
           ) : (
             <div className="flex flex-wrap gap-2">

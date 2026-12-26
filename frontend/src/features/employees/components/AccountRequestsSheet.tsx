@@ -65,7 +65,7 @@ const errorText = (error: unknown) =>
 const nameOf = (person: { firstName: string; lastName: string }) =>
   `${person.firstName} ${person.lastName}`;
 
-/** Super Admin: staff who asked for a login on the Create account page. */
+/** Principal and Super Admin: staff who asked for a login on the Create account page. */
 export function AccountRequestsSheet({
   open,
   onOpenChange,

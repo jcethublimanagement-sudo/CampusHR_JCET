@@ -5,6 +5,7 @@ import { employeeScope } from '../employees/employee.service.js';
 import { show } from '../employees/service-history.js';
 import type { NewNotification } from '../notifications/notifications.repository.js';
 import type { Notifier } from '../notifications/notifications.service.js';
+import { hasFullAccess } from '../auth/permissions.js';
 import { PROTECTED_ROLES, SUPER_ADMIN } from '../users/users.service.js';
 import { exitLetters } from './exits.letters.js';
 import {
@@ -211,12 +212,12 @@ function actionsOf(grants: ExitGrants, exit: ExitRecord) {
     complete:
       manages &&
       isApproved &&
-      (!needsSuperAdmin(exit) || grants.manage?.role === SUPER_ADMIN),
+      (!needsSuperAdmin(exit) || hasFullAccess(grants.manage?.role)),
     completeNeedsSuperAdmin:
       manages &&
       isApproved &&
       needsSuperAdmin(exit) &&
-      grants.manage?.role !== SUPER_ADMIN,
+      !hasFullAccess(grants.manage?.role),
   };
 }
 
@@ -546,9 +547,9 @@ export function createExitService(repo: ExitRepository, notifier: Notifier) {
     async complete(access: Access, id: string, ip?: string) {
       await repo.complete(id, { actorUserId: access.userId, ip }, (exit) => {
         assertNotOwn(access, exit);
-        if (needsSuperAdmin(exit) && access.role !== SUPER_ADMIN) {
+        if (needsSuperAdmin(exit) && !hasFullAccess(access.role)) {
           throw forbidden(
-            `Only a Super Admin can complete the exit of someone with a ${exit.employee.user?.role.name} login.`,
+            `Only the Principal or a Super Admin can complete the exit of someone with a ${exit.employee.user?.role.name} login.`,
           );
         }
         if (exit.status !== 'APPROVED') {

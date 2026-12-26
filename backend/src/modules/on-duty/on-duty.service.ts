@@ -311,11 +311,11 @@ export function createOnDutyService(
       }
 
       // A request with no HOD above it (the HOD's own, or a department
-      // without one) goes straight to the Principal instead of waiting forever.
-      const needsHod = await repo.hasHodReviewer(
-        employee.departmentId,
-        employee.id,
-      );
+      // without one) goes straight to the Principal instead of waiting forever;
+      // the Principal's own goes to the Super Admin.
+      const needsHod =
+        access.role !== 'Principal' &&
+        (await repo.hasHodReviewer(employee.departmentId, employee.id));
       const startDate = new Date(`${input.startDate}T00:00:00Z`);
       const data = {
         employee: { connect: { id: access.employeeId } },
@@ -352,7 +352,11 @@ export function createOnDutyService(
       if (notifier) {
         notifier
           .notifyRole(
-            needsHod ? 'HOD' : 'Principal',
+            needsHod
+              ? 'HOD'
+              : access.role === 'Principal'
+                ? 'Super Admin'
+                : 'Principal',
             needsHod ? employee.departmentId : null,
             {
               kind: 'on_duty_applied',
@@ -373,6 +377,13 @@ export function createOnDutyService(
       const request = await repo.findById(id);
       if (!request) {
         throw new HttpError(404, 'NOT_FOUND', 'On-Duty request not found.');
+      }
+      if (request.employeeId === access.employeeId) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'Someone else has to decide your own On-Duty request.',
+        );
       }
 
       const isHod = access.scope === 'department';
@@ -462,8 +473,8 @@ export function createOnDutyService(
         );
       }
 
-      // Executive / Principal action (scope === 'all'): only after the HOD step.
-      if (request.status !== 'RECOMMENDED') {
+      // College-wide action: after the HOD step, which only the Principal may skip.
+      if (request.status !== 'RECOMMENDED' && access.role !== 'Principal') {
         throw new HttpError(
           409,
           'CONFLICT',

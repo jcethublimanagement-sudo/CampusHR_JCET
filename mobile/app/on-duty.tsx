@@ -453,9 +453,12 @@ export default function OnDutyScreen() {
               const isOwn = r.employeeId === user?.employeeId;
               const canReviewThis =
                 canApprove &&
-                ((user?.role === 'HOD' && r.status === 'PENDING' && !isOwn) ||
+                !isOwn &&
+                ((user?.role === 'HOD' && r.status === 'PENDING') ||
                   // The server sanctions only after the HOD step.
-                  (isPrincipal && r.status === 'RECOMMENDED'));
+                  (isPrincipal && r.status === 'RECOMMENDED') ||
+                  // Only the Principal may decide before the HOD does.
+                  (user?.role === 'Principal' && r.status === 'PENDING'));
 
               return (
                 <View key={r.id} style={styles.card}>

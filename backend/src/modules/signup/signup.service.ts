@@ -18,6 +18,7 @@ import type { EmailService } from '../email/email.service.js';
 import { nextEmployeeCode } from '../employees/employee.service.js';
 import { joinedEvent } from '../employees/service-history.js';
 import type { Notifier } from '../notifications/notifications.service.js';
+import { hasFullAccess } from '../auth/permissions.js';
 import { SUPER_ADMIN } from '../users/users.service.js';
 import type { ApproveInput, SignupInput } from './signup.schema.js';
 
@@ -173,16 +174,16 @@ export function createSignupService(
   }
 
   return {
-    async requireSuperAdmin(userId: string) {
+    async requireFullAccess(userId: string) {
       const user = await prisma.user.findUnique({
         where: { id: userId },
         select: { role: { select: { name: true } } },
       });
-      if (user?.role.name !== SUPER_ADMIN)
+      if (!hasFullAccess(user?.role.name))
         throw new HttpError(
           403,
           'FORBIDDEN',
-          'Only a Super Admin can decide account requests.',
+          'Only the Principal or a Super Admin can decide account requests.',
         );
     },
 

@@ -61,6 +61,7 @@ before(async () => {
     departmentId: cseId,
   };
   principal = {
+    role: 'Principal',
     scope: 'all',
     userId: (
       await app.prisma.user.findUniqueOrThrow({
@@ -184,6 +185,52 @@ test('a holiday for other staff counts the same at application and approval', as
       },
     }),
     2,
+  );
+});
+
+test('the Principal decides before the HOD; their own waits for a Super Admin', async () => {
+  const service = createOnDutyService(repository);
+  const on = (date: string) => ({
+    ...application,
+    startDate: date,
+    endDate: date,
+  });
+  const waiting = await service.apply(faculty, on('2026-11-25'));
+  assert.equal(waiting.status, 'PENDING');
+  await assert.rejects(
+    service.review(principal, waiting.id, { decision: 'RECOMMEND' }),
+    { status: 400 },
+  );
+  await assert.rejects(
+    service.review({ ...principal, role: 'HR Admin' }, waiting.id, {
+      decision: 'APPROVE',
+    }),
+    { status: 409 },
+  );
+  const rejected = await service.review(principal, waiting.id, {
+    decision: 'REJECT',
+  });
+  assert.equal(rejected.status, 'REJECTED');
+
+  const next = await service.apply(faculty, on('2026-11-26'));
+  const approved = await service.review(principal, next.id, {
+    decision: 'APPROVE',
+  });
+  assert.equal(approved.status, 'APPROVED');
+  assert.equal(
+    await app.prisma.attendance.count({
+      where: { employeeId: next.employeeId, date: next.startDate },
+    }),
+    1,
+  );
+  // Gives the day back: the next test needs it under the semester limit.
+  await app.prisma.onDutyRequest.delete({ where: { id: next.id } });
+
+  const own = await service.apply(principal, on('2026-11-25'));
+  assert.equal(own.status, 'RECOMMENDED');
+  await assert.rejects(
+    service.review(principal, own.id, { decision: 'APPROVE' }),
+    { status: 403 },
   );
 });
 

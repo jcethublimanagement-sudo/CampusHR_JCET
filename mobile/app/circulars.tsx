@@ -64,9 +64,8 @@ export default function CircularsScreen() {
   >('ALL');
 
   const canManage =
-    user?.role === 'SUPER_ADMIN' ||
-    user?.role === 'HR_ADMIN' ||
-    user?.role === 'PRINCIPAL';
+    user?.permissions.some((key) => key.startsWith('circular.manage.')) ??
+    false;
 
   const { data, isLoading, isError, refetch, isRefetching } = useQuery({
     queryKey: ['circulars', selectedCategory, searchQuery],

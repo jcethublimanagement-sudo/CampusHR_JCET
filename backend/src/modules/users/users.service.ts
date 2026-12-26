@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 import { HttpError } from '../../common/http-error.js';
 import { BCRYPT_COST, type Access } from '../auth/auth.service.js';
+import { hasFullAccess } from '../auth/permissions.js';
 import type { UserRepository } from './users.repository.js';
 import type { LoginCreateInput, LoginUpdateInput } from './users.schema.js';
 
@@ -18,7 +19,7 @@ export function createUserService(repo: UserRepository) {
   async function canManageRole(access: Access, roleName: string) {
     return (
       !PROTECTED_ROLES.includes(roleName) ||
-      (await repo.roleOf(access.userId)) === SUPER_ADMIN
+      hasFullAccess(await repo.roleOf(access.userId))
     );
   }
 
@@ -27,7 +28,9 @@ export function createUserService(repo: UserRepository) {
     const role = await repo.findRole(roleId);
     if (!role) throw invalid('Choose a valid role.');
     if (!(await canManageRole(access, role.name))) {
-      throw forbidden(`Only a Super Admin can give the ${role.name} role.`);
+      throw forbidden(
+        `Only the Principal or a Super Admin can give the ${role.name} role.`,
+      );
     }
     return role;
   }
@@ -36,7 +39,7 @@ export function createUserService(repo: UserRepository) {
     /** Roles the acting user may give. */
     async roles(access: Access) {
       const roles = await repo.roles();
-      return (await repo.roleOf(access.userId)) === SUPER_ADMIN
+      return hasFullAccess(await repo.roleOf(access.userId))
         ? roles
         : roles.filter((role) => !PROTECTED_ROLES.includes(role.name));
     },
@@ -95,7 +98,7 @@ export function createUserService(repo: UserRepository) {
       }
       if (!(await canManageRole(access, before.role.name))) {
         throw forbidden(
-          `Only a Super Admin can change ${before.role.name} logins.`,
+          `Only the Principal or a Super Admin can change ${before.role.name} logins.`,
         );
       }
       if (input.status === 'ACTIVE' && before.employeeId) {

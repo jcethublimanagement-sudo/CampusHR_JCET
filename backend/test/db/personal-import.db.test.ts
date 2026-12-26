@@ -95,9 +95,9 @@ describe('personal details import (PostgreSQL)', () => {
     bloodGroup: 'Bombay (Oh)',
   };
 
-  test('HR and Super Admin only', async () => {
+  test('HR, Principal and Super Admin only', async () => {
     const rows = [{ employeeCode: 'PIT-ASHA', address: 'x' }];
-    for (const person of [people.principal, people.hod, people.asha]) {
+    for (const person of [people.hod, people.asha]) {
       assert.equal((await send(rows, {}, person)).status, 403);
     }
     const signedOut = await t.request(

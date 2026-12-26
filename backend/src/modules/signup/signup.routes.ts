@@ -48,17 +48,17 @@ const requestId = (req: Request) => {
   return id.data;
 };
 
-/** Super Admin only: deciding who gets a login. */
+/** Principal and Super Admin only: deciding who gets a login. */
 export function createAccountRequestRouter(
   auth: AuthService,
   signup: SignupService,
 ) {
-  const superAdminOnly: RequestHandler = async (_req, res, next) => {
-    await signup.requireSuperAdmin(res.locals.access.userId);
+  const fullAccessOnly: RequestHandler = async (_req, res, next) => {
+    await signup.requireFullAccess(res.locals.access.userId);
     next();
   };
   return Router()
-    .use(...requirePermission(auth, 'user.manage'), superAdminOnly)
+    .use(...requirePermission(auth, 'user.manage'), fullAccessOnly)
     .get('/', async (_req, res) => {
       res.json({ data: await signup.list() });
     })

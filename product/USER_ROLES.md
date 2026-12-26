@@ -10,7 +10,8 @@ Employee, attendance, recruitment, reports.
 
 ## Principal
 
-Institution-wide read access and high-level approvals.
+Runs the whole college: every Super Admin and HR Admin power, plus the
+Principal's own approvals (decided 26 December 2026).
 
 ## HOD
 
@@ -57,50 +58,50 @@ The key is `resource.action.<scope>`, e.g. `leave.approve.department`.
 | ----------------------------------------------- | :---------: | :------: | :-------: | :-: | :-----: | :----------------: |
 | **Employees**                                   |             |          |           |     |         |                    |
 | `employee.read`                                 |      A      |    A     |     A     |  D  |    O    |         O          |
-| `employee.create`                               |      A      |    A     |     —     |  —  |    —    |         —          |
-| `employee.update` ¹                             |      A      |    A     |     O     |  O  |    O    |         O          |
-| `employee.archive`                              |      A      |    A     |     —     |  —  |    —    |         —          |
-| `employee.read_sensitive` (personal details)    |      A      |    A     |     O     |  O  |    O    |         O          |
-| `academic_record.manage` (qualifications, publications, training) |      A      |    A     |     O     |  O  |    O    |         O          |
+| `employee.create`                               |      A      |    A     |     A     |  —  |    —    |         —          |
+| `employee.update` ¹                             |      A      |    A     |     A     |  O  |    O    |         O          |
+| `employee.archive`                              |      A      |    A     |     A     |  —  |    —    |         —          |
+| `employee.read_sensitive` (personal details)    |      A      |    A     |     A     |  O  |    O    |         O          |
+| `academic_record.manage` (qualifications, publications, training) |      A      |    A     |     A     |  O  |    O    |         O          |
 | **Departments**                                 |             |          |           |     |         |                    |
 | `department.read`                               |      A      |    A     |     A     |  A  |    A    |         A          |
-| `department.manage` (create, edit, assign HOD)  |      A      |    A     |     —     |  —  |    —    |         —          |
+| `department.manage` (create, edit, assign HOD)  |      A      |    A     |     A     |  —  |    —    |         —          |
 | **Attendance**                                  |             |          |           |     |         |                    |
 | `attendance.read`                               |      A      |    A     |     A     |  D  |    O    |         O          |
 | `attendance.check_in`                           |      —      |    O     |     O     |  O  |    O    |         O          |
-| `attendance.record` (manual entry)              |      A      |    A     |     —     |  —  |    —    |         —          |
+| `attendance.record` (manual entry)              |      A      |    A     |     A     |  —  |    —    |         —          |
 | `attendance_correction.request`                 |      —      |    O     |     O     |  O  |    O    |         O          |
-| `attendance_correction.approve`                 |      A      |    A     |     —     |  D  |    —    |         —          |
+| `attendance_correction.approve`                 |      A      |    A     |     A     |  D  |    —    |         —          |
 | **Leave**                                       |             |          |           |     |         |                    |
 | `leave.apply`                                   |      —      |    O     |     O     |  O  |    O    |         O          |
 | `leave.read`                                    |      A      |    A     |     A     |  D  |    O    |         O          |
 | `leave.cancel` (own pending requests)           |      —      |    O     |     O     |  O  |    O    |         O          |
 | `leave.approve` ²                               |      A      |    A     |     A     |  D  |    —    |         —          |
-| `leave_type.manage` (types, balances, policy)   |      A      |    A     |     —     |  —  |    —    |         —          |
+| `leave_type.manage` (types, balances, policy)   |      A      |    A     |     A     |  —  |    —    |         —          |
 | `leave_policy.read`                             |      A      |    A     |     A     |  D  |    O    |         O          |
-| `leave_policy.manage`                           |      A      |    A     |     —     |  —  |    —    |         —          |
+| `leave_policy.manage`                           |      A      |    A     |     A     |  —  |    —    |         —          |
 | **On-duty (OD)**                                |             |          |           |     |         |                    |
 | `on_duty.apply`                                 |      —      |    O     |     O     |  O  |    O    |         O          |
 | `on_duty.read`                                  |      A      |    A     |     A     |  D  |    O    |         O          |
 | `on_duty.approve`                               |      A      |    A     |     A     |  D  |    —    |         —          |
 | **Timetable**                                   |             |          |           |     |         |                    |
 | `timetable.read`                                |      A      |    A     |     A     |  D  |    O    |         —          |
-| `timetable.manage`                              |      A      |    —     |     —     |  D  |    —    |         —          |
+| `timetable.manage`                              |      A      |    —     |     A     |  D  |    —    |         —          |
 | **Faculty workload**                            |             |          |           |     |         |                    |
 | `workload.read`                                 |      A      |    A     |     A     |  D  |    O    |         —          |
 | `workload.configure` (thresholds)               |      A      |    —     |     A     |  —  |    —    |         —          |
 | **Smart substitution**                          |             |          |           |     |         |                    |
 | `substitution.read`                             |      A      |    —     |     A     |  D  |    O    |         —          |
-| `substitution.assign`                           |      A      |    —     |     —     |  D  |    —    |         —          |
+| `substitution.assign`                           |      A      |    —     |     A     |  D  |    —    |         —          |
 | **Exam duty**                                    |             |          |           |     |         |                    |
 | `exam_duty.read`                                 |      A      |    A     |     A     |  D  |    O    |         —          |
 | `exam_duty.manage`                               |      A      |    A     |     A     |  D  |    —    |         —          |
 | **Faculty academic profile**                    |             |          |           |     |         |                    |
 | `academic_profile.read`                         |      A      |    A     |     A     |  D  |    O    |         —          |
-| `academic_profile.update`                       |      A      |    A     |     —     |  O  |    O    |         —          |
+| `academic_profile.update`                       |      A      |    A     |     A     |  O  |    O    |         —          |
 | **Academic calendar & holidays**                |             |          |           |     |         |                    |
 | `academic_calendar.read`                        |      A      |    A     |     A     |  D  |    D    |         D          |
-| `academic_calendar.manage`                      |      A      |    A     |     —     |  —  |    —    |         —          |
+| `academic_calendar.manage`                      |      A      |    A     |     A     |  —  |    —    |         —          |
 | **Notifications**                               |             |          |           |     |         |                    |
 | `notification.read`                             |      O      |    O     |     O     |  O  |    O    |         O          |
 | `announcement.send`                             |      A      |    A     |     A     |  D  |    —    |         —          |
@@ -114,13 +115,13 @@ The key is `resource.action.<scope>`, e.g. `leave.approve.department`.
 | `report.read` (includes export)                 |      A      |    A     |     A     |  D  |    —    |         —          |
 | **Recruitment** (Phase 6)                       |             |          |           |     |         |                    |
 | `recruitment.read`                              |      A      |    A     |     A     |  D  |    —    |         —          |
-| `recruitment.manage`                            |      A      |    A     |     —     |  —  |    —    |         —          |
+| `recruitment.manage`                            |      A      |    A     |     A     |  —  |    —    |         —          |
 | `recruitment.approve`                           |      —      |    —     |     A     |  D  |    —    |         —          |
 | **Exits**                                       |             |          |           |     |         |                    |
 | `exit.read`                                     |      A      |    A     |     A     |  D  |    O    |         O          |
 | `exit.request` (own resignation)                |      —      |    O     |     O     |  O  |    O    |         O          |
-| `exit.manage` (record, edit, complete)          |      A      |    A     |     —     |  —  |    —    |         —          |
-| `exit.clear` (no-dues ticks)                    |      A      |    A     |     —     |  D  |    —    |         —          |
+| `exit.manage` (record, edit, complete)          |      A      |    A     |     A     |  —  |    —    |         —          |
+| `exit.clear` (no-dues ticks)                    |      A      |    A     |     A     |  D  |    —    |         —          |
 | `exit.approve` ⁴                                |      A      |    —     |     A     |  D  |    —    |         —          |
 | **Appraisals**                                  |             |          |           |     |         |                    |
 | `appraisal.submit`                              |      —      |    —     |     —     |  O  |    O    |         —          |
@@ -128,21 +129,22 @@ The key is `resource.action.<scope>`, e.g. `leave.approve.department`.
 | `appraisal.review`                              |      —      |    —     |     A     |  D  |    —    |         —          |
 | **Helpdesk** (Phase 6)                          |             |          |           |     |         |                    |
 | `helpdesk.create`                               |      O      |    O     |     O     |  O  |    O    |         O          |
-| `helpdesk.manage`                               |      A      |    A     |     —     |  —  |    —    |         —          |
+| `helpdesk.manage`                               |      A      |    A     |     A     |  —  |    —    |         —          |
 | **Administration**                              |             |          |           |     |         |                    |
-| `user.manage` ³ (accounts, activate/deactivate) |      A      |    A     |     —     |  —  |    —    |         —          |
-| `role.manage` (change role permissions)         |      A      |    —     |     —     |  —  |    —    |         —          |
-| `settings.manage`                               |      A      |    —     |     —     |  —  |    —    |         —          |
+| `user.manage` ³ (accounts, activate/deactivate) |      A      |    A     |     A     |  —  |    —    |         —          |
+| `role.manage` (change role permissions)         |      A      |    —     |     A     |  —  |    —    |         —          |
+| `settings.manage`                               |      A      |    —     |     A     |  —  |    —    |         —          |
 | `audit_log.read`                                |      A      |    —     |     A     |  —  |    —    |         —          |
 
 ¹ Own: phone, address, emergency contact, blood group, ORCID and Scopus ID. Everything else is HR.
 ² Faculty and staff → HOD → HR (`LEAVE_MANAGEMENT.md`). An HOD's own leave goes to the Principal.
-³ Only a Super Admin can create, change or assign Super Admin, Principal and HOD logins. HR Admin manages the rest.
+  The Principal may decide any request at any step; that decision is final.
+³ Only the Principal or a Super Admin can create, change or assign Super Admin, Principal and HOD logins. HR Admin manages the rest.
 ⁴ Who approves an exit:
 
 - Faculty and staff: their HOD or the Principal.
 - An HOD, an HR Admin, or any termination: the Principal.
-- The Principal: a Super Admin, who can decide no other exit.
+- The Principal: a Super Admin, who can decide no other exit, or another Principal.
 
 ### Rules
 
@@ -152,8 +154,9 @@ The key is `resource.action.<scope>`, e.g. `leave.approve.department`.
   to an employee record. A Super Admin system account without one has none.
 - Granting or removing permissions, and changing a user's role, is audit-logged.
 - **Exits:** nobody decides, clears, edits or completes their own exit, or decides
-  one they recorded. Only a Super Admin completes or archives an HOD, Principal or
-  Super Admin login.
+  one they recorded, except that the Principal may decide one they recorded for
+  someone else. Only the Principal or a Super Admin completes or archives an HOD,
+  Principal or Super Admin login.
 - **Sudden exits:** turn off the login first, then finish the dues.
 - **Confidential report:** read by the HOD who reviewed that appraisal and by the
   Principal. Super Admin has no screen for it, but could reset such a login's
@@ -164,9 +167,13 @@ The key is `resource.action.<scope>`, e.g. `leave.approve.department`.
 1. **Leave chain:** Faculty → HOD → HR. Non-Teaching Staff leave goes straight to
    HR. An HOD's leave goes to the Principal; the Principal's to Super Admin /
    management.
-2. **Timetable:** only HODs (own department) and Super Admin edit timetables.
+2. **Timetable:** only HODs (own department), the Principal and Super Admin edit timetables.
 3. **Documents:** removed in December 2026; the app no longer stores uploaded files.
 4. **Audit logs:** readable by Super Admin and the Principal only.
 5. **Workload thresholds:** set by the Principal, following VTU norms.
 6. **Super Admin:** an IT system account, not an employee, so it has no
    own-scope self-service.
+7. **Principal** (26 December 2026): can do everything a Super Admin or HR Admin
+   can, and may decide leave and on-duty before the HOD or HR does. Like everyone
+   else, they cannot approve their own leave, on-duty or attendance, change
+   their own leave balance, or change the role or status of their own login.

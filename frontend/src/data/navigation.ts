@@ -477,6 +477,20 @@ export const principalNavigation: {
     group: 'Academic Governance',
   },
   {
+    path: '/substitution',
+    permission: 'substitution.read',
+    label: 'Smart Substitution',
+    icon: Repeat2,
+    group: 'Academic Governance',
+  },
+  {
+    path: '/academic-calendar',
+    permission: 'academic_calendar.read',
+    label: 'Academic Calendar',
+    icon: CalendarDays,
+    group: 'Academic Governance',
+  },
+  {
     path: '/exam-duty',
     permission: 'exam_duty.read',
     label: 'Exam Duty Allotments',
@@ -593,6 +607,13 @@ export const principalNavigation: {
     permission: 'helpdesk.create',
     label: 'HR Helpdesk',
     icon: LifeBuoy,
+    group: 'Executive & Reports',
+  },
+  {
+    path: '/settings',
+    permission: 'settings.manage',
+    label: 'Settings',
+    icon: Settings,
     group: 'Executive & Reports',
   },
 ];

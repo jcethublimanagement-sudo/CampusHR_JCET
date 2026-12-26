@@ -86,13 +86,11 @@ export async function seedReferenceData(prisma: PrismaClient) {
       });
     }
   }
-  for (const [code, name] of DEPARTMENTS) {
-    await prisma.department.upsert({
-      where: { code },
-      update: {},
-      create: { code, name },
-    });
-  }
+  // Skips any whose code or name HR already uses.
+  await prisma.department.createMany({
+    data: DEPARTMENTS.map(([code, name]) => ({ code, name })),
+    skipDuplicates: true,
+  });
   for (const [name, level, category] of DESIGNATIONS) {
     await prisma.designation.upsert({
       where: { name },
@@ -134,7 +132,7 @@ export async function seedReferenceData(prisma: PrismaClient) {
       name: 'Earned Leave',
       yearlyQuota: 10,
       allowHalfDay: false,
-      carryForwardMax: 15,
+      carryForwardMax: 0,
     },
     {
       code: 'SPL_ML',
@@ -281,20 +279,20 @@ export async function seedReferenceData(prisma: PrismaClient) {
       effectiveFrom: new Date('2026-01-01T00:00:00Z'),
     },
 
-    // Earned Leave (EL) - 10 days initial supplied (carry-forward cap unconfirmed)
+    // Earned Leave (EL) - 10 days a year, unused days lapse
     {
       code: 'EL',
       name: 'Earned Leave (Teaching Faculty)',
       description:
-        'Earned Leave for teaching faculty: 10 days baseline. Carry forward cap awaiting institutional approval.',
+        'Earned Leave for teaching faculty: 10 days a year. Unused days lapse on 31 December.',
       policyYear: '2026',
       employeeCategory: 'TEACHING' as const,
       annualEntitlement: 10,
-      carryForwardAllowed: true,
+      carryForwardAllowed: false,
       carryForwardLimit: null,
-      lapseAtYearEnd: false,
+      lapseAtYearEnd: true,
       halfDayAllowed: false,
-      minimumNoticeDays: 7,
+      minimumNoticeDays: 1,
       maximumConsecutiveDays: 15,
       attachmentRequired: false,
       attendanceStatus: 'ON_LEAVE',
@@ -310,15 +308,15 @@ export async function seedReferenceData(prisma: PrismaClient) {
       code: 'EL',
       name: 'Earned Leave (Non-Teaching Staff)',
       description:
-        'Earned Leave for non-teaching staff: 10 days baseline. Carry forward cap awaiting institutional approval.',
+        'Earned Leave for non-teaching staff: 10 days a year. Unused days lapse on 31 December.',
       policyYear: '2026',
       employeeCategory: 'NON_TEACHING' as const,
       annualEntitlement: 10,
-      carryForwardAllowed: true,
+      carryForwardAllowed: false,
       carryForwardLimit: null,
-      lapseAtYearEnd: false,
+      lapseAtYearEnd: true,
       halfDayAllowed: false,
-      minimumNoticeDays: 7,
+      minimumNoticeDays: 1,
       maximumConsecutiveDays: 15,
       attachmentRequired: false,
       attendanceStatus: 'ON_LEAVE',
@@ -443,12 +441,12 @@ export async function seedReferenceData(prisma: PrismaClient) {
         'Restricted Holiday chosen from approved Academic Calendar Restricted Holiday Master.',
       policyYear: '2026',
       employeeCategory: 'TEACHING' as const,
-      annualEntitlement: null,
+      annualEntitlement: 2,
       carryForwardAllowed: false,
       carryForwardLimit: null,
       lapseAtYearEnd: true,
       halfDayAllowed: false,
-      minimumNoticeDays: 3,
+      minimumNoticeDays: 1,
       maximumConsecutiveDays: 1,
       attachmentRequired: false,
       attendanceStatus: 'RESTRICTED_HOLIDAY',
@@ -467,12 +465,12 @@ export async function seedReferenceData(prisma: PrismaClient) {
         'Restricted Holiday chosen from approved Academic Calendar Restricted Holiday Master.',
       policyYear: '2026',
       employeeCategory: 'NON_TEACHING' as const,
-      annualEntitlement: null,
+      annualEntitlement: 2,
       carryForwardAllowed: false,
       carryForwardLimit: null,
       lapseAtYearEnd: true,
       halfDayAllowed: false,
-      minimumNoticeDays: 3,
+      minimumNoticeDays: 1,
       maximumConsecutiveDays: 1,
       attachmentRequired: false,
       attendanceStatus: 'RESTRICTED_HOLIDAY',
@@ -537,17 +535,16 @@ export async function seedReferenceData(prisma: PrismaClient) {
   ];
 
   // Only for a database with no policies: HR may have moved or deleted some.
-  const hasPolicies = (await prisma.leavePolicy.count()) > 0;
-  for (const pol of hasPolicies ? [] : defaultPolicies) {
-    const leaveTypeId = createdLeaveTypes.get(pol.code);
-    await prisma.leavePolicy.create({
-      data: {
+  // One statement, so an interrupted run never leaves half of them.
+  if ((await prisma.leavePolicy.count()) === 0) {
+    await prisma.leavePolicy.createMany({
+      data: defaultPolicies.map((pol) => ({
         ...pol,
         version: 1,
         departmentId: null,
         policyGroupId: null,
-        leaveTypeId,
-      },
+        leaveTypeId: createdLeaveTypes.get(pol.code),
+      })),
     });
   }
 

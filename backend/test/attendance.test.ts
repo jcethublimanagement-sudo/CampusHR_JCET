@@ -84,6 +84,14 @@ test('requesting and reviewing an attendance correction updates attendance', asy
   assert.equal(corr.status, 'PENDING');
   assert.equal(corr.employeeId, 'emp-1');
 
+  // Nobody approves their own, whatever their role.
+  await assert.rejects(
+    service.reviewCorrection({ ...facultyAccess, scope: 'all' }, corr.id, {
+      status: 'APPROVED',
+    }),
+    { status: 403 },
+  );
+
   // 2. Approve correction
   const approved = await service.reviewCorrection(hodAccess, corr.id, {
     status: 'APPROVED',

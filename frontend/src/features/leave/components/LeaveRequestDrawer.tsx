@@ -507,10 +507,12 @@ function RequestDetails({
                     {role}
                     <span className="font-normal text-muted-foreground">
                       {decision
-                        ? ` · ${decision.approved ? 'approved' : 'rejected'} by ${decision.decidedBy}`
+                        ? ` · ${decision.approved ? 'approved' : 'rejected'} by ${decision.decidedBy}${decision.role === role ? '' : ` (${decision.role})`}`
                         : current
                           ? ' · waiting for review'
-                          : ' · pending prior step'}
+                          : request.status === 'PENDING'
+                            ? ' · pending prior step'
+                            : ' · not needed'}
                     </span>
                   </p>
                   {decision && (
@@ -562,6 +564,13 @@ function RequestDetails({
               <AlertCircle className="size-4 shrink-0" />
               <span>{problem}</span>
             </div>
+          )}
+
+          {user?.role !== request.pendingRole && (
+            <p className="text-xs text-muted-foreground">
+              This is waiting for the {request.pendingRole}. Your decision as
+              Principal is final and skips the remaining steps.
+            </p>
           )}
 
           <div className="flex flex-wrap gap-2 pt-1">

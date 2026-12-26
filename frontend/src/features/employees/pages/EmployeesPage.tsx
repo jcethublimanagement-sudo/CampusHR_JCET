@@ -71,9 +71,10 @@ export default function EmployeesPage() {
   const [selected, setSelected] = useState<Employee | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
-  // The server allows only a Super Admin, whatever the page shows.
-  const isSuperAdmin = user?.role === 'Super Admin';
-  const accountRequests = useAccountRequests(isSuperAdmin);
+  // The server allows only these two, whatever the page shows.
+  const decidesAccounts =
+    user?.role === 'Super Admin' || user?.role === 'Principal';
+  const accountRequests = useAccountRequests(decidesAccounts);
   const waiting = accountRequests.data?.length ?? 0;
   // Kept in the address, so the notification link works from this page too.
   const requestsOpen = searchParams.get('requests') === 'open';
@@ -172,7 +173,7 @@ export default function EmployeesPage() {
         action={
           can('employee.create') ? (
             <div className="flex flex-wrap items-center gap-2">
-              {isSuperAdmin && (
+              {decidesAccounts && (
                 <Button variant="outline" onClick={() => setRequestsOpen(true)}>
                   <UserCheck />
                   Account requests
@@ -514,7 +515,7 @@ export default function EmployeesPage() {
         employee={form.employee}
         onOpenChange={(next) => setForm((state) => ({ ...state, open: next }))}
       />
-      {isSuperAdmin && (
+      {decidesAccounts && (
         <AccountRequestsSheet
           open={requestsOpen}
           onOpenChange={setRequestsOpen}

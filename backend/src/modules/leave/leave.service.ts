@@ -560,13 +560,19 @@ export function createLeaveService(
       const role = await roleOf(access.userId);
       const inDepartment =
         role !== 'HOD' || request.departmentId === access.departmentId;
-      if (role !== request.pendingRole || !inDepartment) {
+      // The Principal may decide at any step, and that decision is final.
+      const stepsIn = role === 'Principal' && role !== request.pendingRole;
+      if (
+        !role ||
+        (!stepsIn && (role !== request.pendingRole || !inDepartment))
+      ) {
         throw forbidden(
           `This request is waiting for the ${request.pendingRole}${request.pendingRole === 'HOD' ? ` of ${request.department.code}` : ''}.`,
         );
       }
       const step = request.decisions.length;
-      const next = approved ? (request.approverRoles[step + 1] ?? null) : null;
+      const next =
+        approved && !stepsIn ? (request.approverRoles[step + 1] ?? null) : null;
       const after = await repo.advance(
         request,
         {

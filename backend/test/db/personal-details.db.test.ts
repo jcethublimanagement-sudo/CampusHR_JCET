@@ -121,9 +121,9 @@ describe('personal details (PostgreSQL)', () => {
       assert.deepEqual(await audits(), []);
     });
 
-    test('only HR and Super Admin open someone else’s, and each view is recorded', async () => {
+    test('only HR, the Principal and Super Admin open someone else’s, and each view is recorded', async () => {
       const { admin, hr, principal, hod, faculty, staff, colleague } = people;
-      for (const person of [principal, hod, faculty, staff]) {
+      for (const person of [hod, faculty, staff]) {
         await fails(view(person, colleague.id), 404);
         await fails(
           save(person, colleague.id, { updatedAt: null, address: 'x' }),
@@ -132,7 +132,7 @@ describe('personal details (PostgreSQL)', () => {
       }
       assert.deepEqual(await audits(), []);
 
-      for (const person of [admin, hr]) {
+      for (const person of [admin, hr, principal]) {
         assert.equal((await view(person, colleague.id)).status, 200);
       }
       const rows = await audits();
@@ -143,7 +143,7 @@ describe('personal details (PostgreSQL)', () => {
           beforeJson,
           afterJson,
         })),
-        [admin, hr].map(() => ({
+        [admin, hr, principal].map(() => ({
           action: 'employee.personal_details.view',
           resourceId: colleague.id,
           beforeJson: null,
@@ -166,8 +166,8 @@ describe('personal details (PostgreSQL)', () => {
         orcidId: '0000-0002-1825-0097',
         scopusId: '57200000001',
       };
-      const { principal, hod, faculty, staff } = people;
-      for (const person of [principal, hod, faculty, staff]) {
+      const { hod, faculty, staff } = people;
+      for (const person of [hod, faculty, staff]) {
         const saved = await save(person, person.id, {
           updatedAt: null,
           ...own,

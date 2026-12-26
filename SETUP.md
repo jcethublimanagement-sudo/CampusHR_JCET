@@ -176,6 +176,9 @@ Limits on the Hobby plan:
 The function runs in `fra1` (see `vercel.json`); keep it in the region nearest
 the Railway database, since every query is a round trip.
 
+Each production deploy adds the starting roles, departments and leave policies if
+the database has no leave policies yet (`npm run db:setup`).
+
 After the first deploy, create the Super Admin once from your machine, with
 `DATABASE_URL` in `backend/.env` set to the database's public URL:
 `SEED_ADMIN_EMAIL=… SEED_ADMIN_PASSWORD=… npm run db:seed --workspace @campushr/api`.

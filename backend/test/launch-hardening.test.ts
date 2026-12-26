@@ -65,6 +65,9 @@ test('notification service obeys live emailAlerts and inAppNotifications toggles
       async sendPasswordReset() {
         return { id: '1' };
       },
+      async sendCode() {
+        return { id: '1' };
+      },
       async sendNotification(to) {
         sentEmails.push(to);
         return { id: '1' };

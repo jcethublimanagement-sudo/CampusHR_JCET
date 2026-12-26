@@ -276,7 +276,14 @@ export function createAttendanceService(
       };
     },
 
-    async manualRecord(_access: Access, input: ManualRecordInput) {
+    async manualRecord(access: Access, input: ManualRecordInput) {
+      if (input.employeeId === access.employeeId) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'Someone else has to record your own attendance.',
+        );
+      }
       const date = startOfDate(input.date);
       const checkIn = input.checkIn ? new Date(input.checkIn) : undefined;
       const checkOut = input.checkOut ? new Date(input.checkOut) : undefined;
@@ -420,6 +427,14 @@ export function createAttendanceService(
       const correction = await repo.findCorrectionById(id);
       if (!correction) {
         throw new HttpError(404, 'NOT_FOUND', 'Correction request not found.');
+      }
+
+      if (correction.employeeId === access.employeeId) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'Someone else has to decide your own correction request.',
+        );
       }
 
       if (correction.status !== 'PENDING') {

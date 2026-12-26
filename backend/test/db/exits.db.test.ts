@@ -88,9 +88,13 @@ describe('exits (PostgreSQL)', () => {
     test('who may start one', async () => {
       const asha = await add('Faculty');
       await expect(resign(superAdmin), 403);
-      for (const person of [asha, hod, principal]) {
+      for (const person of [asha, hod]) {
         await expect(record(person, asha.id), 403);
       }
+      // The Principal may record one and decide it, but never their own.
+      await expect(record(principal, principal.id), 403);
+      const { id } = (await expect(record(principal, asha.id), 201)).data;
+      await expect(decide(principal, id), 204);
       await expect(record(hr, hr.id), 403);
       await expect(record(hr, '00000000-0000-4000-8000-000000000000'), 404);
     });
@@ -184,7 +188,6 @@ describe('exits (PostgreSQL)', () => {
       const chief = await add('Principal');
       const own = (await expect(resign(chief), 201)).data.id;
       await expect(decide(chief, own), 403);
-      await expect(decide(principal, own), 403);
       await expect(decide(superAdmin, own), 204);
       const recorded = (
         await expect(record(superAdmin, (await add('Principal')).id), 201)
@@ -284,13 +287,14 @@ describe('exits (PostgreSQL)', () => {
       assert.equal(stale.error!.code, 'EXIT_CHANGED');
     });
 
-    test('only HR edits, never their own, and the type can’t change', async () => {
+    test('HR and the Principal edit, never their own, and the type can’t change', async () => {
       const { id } = (await expect(resign(hr2), 201)).data;
       const change = { noticePeriodMonths: 2 };
       await expect(edit(hr2, id, change), 403);
-      await expect(edit(principal, id, change), 403);
+      await expect(edit(hod, id, change), 403);
       await expect(edit(hr, id, { type: 'RETIREMENT' }), 400);
       await expect(edit(hr, id, change), 204);
+      await expect(edit(principal, id, { noticePeriodMonths: 1 }), 204);
       await expect(call(hr2, 'POST', `/${id}/withdraw`), 204);
       assert.equal((await stored(id)).status, 'WITHDRAWN');
     });
@@ -357,7 +361,7 @@ describe('exits (PostgreSQL)', () => {
       ]);
       await expect(tick(hod, id, 'LIBRARY'), 403);
       await expect(tick(otherHod, id, 'DEPARTMENT'), 404);
-      await expect(tick(principal, id, 'DEPARTMENT'), 403);
+      await expect(tick(principal, id, 'IT'), 204);
       await expect(tick(asha, id, 'DEPARTMENT'), 403);
       await expect(tick(hr, id, 'CANTEEN'), 404);
       await expect(tick(hr, id, 'LIBRARY', { clearedByName: ' ' }), 400);

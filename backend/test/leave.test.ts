@@ -85,13 +85,13 @@ test('private leave details are hidden from everyone outside the request', () =>
   const sees = (viewer: Parameters<typeof hidePrivateDetails>[1]) =>
     hidePrivateDetails(request, viewer) === request;
   assert.ok(sees({ employeeId: 'applicant', role: 'Faculty' }));
-  for (const role of ['HOD', 'HR Admin', 'Super Admin']) {
+  for (const role of ['HOD', 'HR Admin', 'Principal', 'Super Admin']) {
     assert.ok(sees({ employeeId: 'other', role }), role);
   }
   for (const viewer of [
     null,
     { employeeId: null },
-    { employeeId: 'other', role: 'Principal' },
+    { employeeId: 'other', role: 'Non-Teaching Staff' },
     { employeeId: 'other', role: 'Faculty' },
   ]) {
     const hidden = hidePrivateDetails(request, viewer);

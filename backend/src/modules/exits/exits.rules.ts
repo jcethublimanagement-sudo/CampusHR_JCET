@@ -6,6 +6,7 @@ import type {
   ExitType,
 } from '../../generated/prisma/client.js';
 import type { Access } from '../auth/auth.service.js';
+import { hasFullAccess } from '../auth/permissions.js';
 import { addMonths } from '../onboarding/onboarding.service.js';
 import { SUPER_ADMIN } from '../users/users.service.js';
 
@@ -62,7 +63,7 @@ export const isOwnExit = (viewer: Viewer, exit: ExitFacts) =>
 function isApprover(viewer: Viewer, exit: ExitFacts) {
   switch (effectiveApprover(exit)) {
     case 'SUPER_ADMIN':
-      return viewer.role === SUPER_ADMIN;
+      return hasFullAccess(viewer.role);
     case 'PRINCIPAL':
       return viewer.role === 'Principal';
     case 'HOD_OR_PRINCIPAL':
@@ -74,10 +75,10 @@ function isApprover(viewer: Viewer, exit: ExitFacts) {
   }
 }
 
-/** Nobody decides their own exit, or one they recorded. */
+/** Nobody decides their own exit; only the Principal decides one they recorded. */
 export const mayDecide = (viewer: Viewer, exit: ExitFacts) =>
   !isOwnExit(viewer, exit) &&
-  viewer.userId !== exit.raisedById &&
+  (viewer.userId !== exit.raisedById || viewer.role === 'Principal') &&
   isApprover(viewer, exit);
 
 /** A leaver sees the reason only if they wrote it, whatever their role. */

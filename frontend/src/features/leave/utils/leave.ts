@@ -329,7 +329,7 @@ export function previewDays(
   return days;
 }
 
-/** Whether the signed-in user decides this request next. */
+/** Whether the signed-in user may decide this request now. */
 export function isMyTurn(
   request: LeaveRequest,
   user: {
@@ -340,7 +340,8 @@ export function isMyTurn(
 ) {
   return (
     request.status === 'PENDING' &&
-    request.pendingRole === user.role &&
+    // The Principal may decide at any step.
+    (user.role === 'Principal' || request.pendingRole === user.role) &&
     request.employee.id !== user.employeeId &&
     (user.role !== 'HOD' || request.department.id === user.departmentId)
   );

@@ -1,7 +1,8 @@
 import { HttpError } from '../../common/http-error.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { Access } from '../auth/auth.service.js';
-import { PROTECTED_ROLES, SUPER_ADMIN } from '../users/users.service.js';
+import { hasFullAccess } from '../auth/permissions.js';
+import { PROTECTED_ROLES } from '../users/users.service.js';
 import {
   recordChanged,
   type EmployeeRecord,
@@ -301,12 +302,12 @@ export function createEmployeeService(repo: EmployeeRepository) {
       if (
         role &&
         PROTECTED_ROLES.includes(role) &&
-        access.role !== SUPER_ADMIN
+        !hasFullAccess(access.role)
       ) {
         throw new HttpError(
           403,
           'FORBIDDEN',
-          `Only a Super Admin can archive someone with a ${role} login.`,
+          `Only the Principal or a Super Admin can archive someone with a ${role} login.`,
         );
       }
       if (before.status === 'ARCHIVED') return toEmployeeDto(access, before);
