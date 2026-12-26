@@ -29,7 +29,25 @@ CampusHR supports direct real-time attendance pushes from **eSSL / ZKTeco** biom
    - **Enable Proxy Server:** `OFF`
 3. Save and reboot the device.
 
-> **Note on older firmware:** If the device menu does **not** have an `HTTPS` toggle (only plain HTTP Port `80`), Vercel will redirect HTTP → HTTPS and older eSSL firmware will not follow the redirect. In that case, use a local campus LAN Bridge (TCP port `4370` → HTTPS `/api/v1/attendance/biometric/sync`).
+> **No `HTTPS` toggle on the machine?** (JCET's `X2008` has none.) Vercel redirects plain HTTP and these terminals do not follow it, so use the relay below.
+
+### Relay for machines without HTTPS
+
+[`scripts/essl-relay.mjs`](../scripts/essl-relay.mjs) runs on a college computer on the same network as the machine. The machine sends plain HTTP to it, and it forwards the `/iclock/` requests to CampusHR over HTTPS.
+
+1. On that computer, install Node.js (LTS) and copy `essl-relay.mjs` onto it.
+2. Run it, and leave the window open:
+   ```bash
+   node essl-relay.mjs https://campushr-jcet-rust.vercel.app
+   ```
+   It prints the address to use. Allow it through the firewall on the local network only; never forward this port from the internet.
+3. On the machine: **Server Mode** `ADMS`, **Enable Domain Name** `OFF`, **Server Address** the computer's IP, **Server Port** `8081`.
+4. Give the computer a fixed IP (a DHCP reservation on the router), so the address does not change.
+5. Set the relay to start when the computer starts (Task Scheduler on Windows, `systemd` on Linux, `launchd` on macOS).
+
+Each request is printed as a line ending in its status: `200` is accepted, `403` or `503` means `ESSL_ALLOWED_SNS` is wrong or missing, `502` means the computer cannot reach CampusHR.
+
+> **Add staff with their machine IDs before you connect the machine.** The server asks for everything the machine has stored (`ATTLOGStamp=0`), so old punches may upload too. They are saved whatever their date, and punches from IDs that match no active employee are dropped. Check that no ID was reused from someone who has left, or their old punches go to the new person.
 
 ---
 
