@@ -11,6 +11,7 @@ import { WebTopbar } from '../layout/WebTopbar';
 import { WebPageHeader } from '../shared/WebPageHeader';
 import { WebWelcomeBanner } from '../shared/WebWelcomeBanner';
 import { WebMetricCard } from '../shared/WebMetricCard';
+import { attendanceStatus } from '../attendance/AttendanceMonth';
 import { useAuth } from '../../lib/auth-context';
 import {
   campusClock,
@@ -35,7 +36,9 @@ export function StaffHome() {
   const refresh = useCallback(() => {
     setClock(campusClock());
     void queryClient.invalidateQueries({ queryKey: ['home', user?.id] });
-    void queryClient.invalidateQueries({ queryKey: ['notifications', user?.id] });
+    void queryClient.invalidateQueries({
+      queryKey: ['notifications', user?.id],
+    });
   }, [queryClient, user?.id]);
 
   useFocusEffect(
@@ -142,8 +145,8 @@ export function StaffHome() {
             value={
               attendance.isSuccess
                 ? attendance.data?.status
-                  ? attendance.data.status.replaceAll('_', ' ')
-                  : 'Not Punched'
+                  ? attendanceStatus[attendance.data.status].label
+                  : 'Not punched'
                 : '—'
             }
             detail={
@@ -207,10 +210,7 @@ export function StaffHome() {
           >
             Apply / View Leave
           </Button>
-          <Button
-            variant="outline"
-            onPress={() => router.push('/on-duty')}
-          >
+          <Button variant="outline" onPress={() => router.push('/on-duty')}>
             Official On-Duty
           </Button>
           <Button
@@ -219,16 +219,10 @@ export function StaffHome() {
           >
             Assigned Tasks
           </Button>
-          <Button
-            variant="outline"
-            onPress={() => router.push('/calendar')}
-          >
+          <Button variant="outline" onPress={() => router.push('/calendar')}>
             Academic Calendar
           </Button>
-          <Button
-            variant="outline"
-            onPress={() => router.push('/circulars')}
-          >
+          <Button variant="outline" onPress={() => router.push('/circulars')}>
             Circulars
           </Button>
         </View>

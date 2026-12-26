@@ -41,10 +41,17 @@ const zero = {
     absent: 0,
     late: 0,
     onLeave: 0,
+    onDuty: 0,
+    notPunched: 0,
     totalToday: 0,
     departmentAverages: [],
   },
-  leave: { monthlyLeaveDays: 0, activeLeavesToday: 0, monthlyTrends: [] },
+  leave: {
+    monthlyLeaveDays: 0,
+    activeLeavesToday: 0,
+    types: [],
+    monthlyTrends: [],
+  },
   continuity: {
     affectedClasses: 0,
     classesCovered: 0,

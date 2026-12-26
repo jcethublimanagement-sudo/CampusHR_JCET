@@ -37,7 +37,11 @@ import {
   listAttendance,
   listAttendanceCorrections,
 } from '@/features/attendance/api/attendance';
-import { collectAttendancePages } from '@/features/attendance/api/attendance-summary';
+import {
+  campusToday,
+  collectAttendancePages,
+  summarizeAttendance,
+} from '@/features/attendance/api/attendance-summary';
 import { listApprovedLeave } from '@/features/substitution/api/substitution';
 import {
   listWorkload,
@@ -102,7 +106,7 @@ export function HodDashboard() {
   });
 
   // 6. Attendance Query
-  const todayISO = new Date().toISOString().slice(0, 10);
+  const todayISO = campusToday();
   const attendanceQuery = useQuery({
     queryKey: ['attendance', 'departmentToday', todayISO],
     enabled: can('attendance.read'),
@@ -126,14 +130,22 @@ export function HodDashboard() {
     queryKey: ['substitution', 'swaps'],
     queryFn: async () => {
       const res = (await apiRequest('/substitution/swaps')) as {
-        data: Array<{ id: string; status: string }>;
+        data: Array<{
+          status: string;
+          requesterEmployeeId: string;
+          peerEmployeeId: string;
+        }>;
       };
       return res.data;
     },
     enabled: can('substitution.read'),
   });
   const pendingHodSwapsCount = (classSwapsQuery.data ?? []).filter(
-    (swap) => swap.status === 'PENDING_HOD',
+    (swap) =>
+      swap.status === 'PENDING_HOD' &&
+      // Someone else decides a swap the HOD is part of.
+      swap.requesterEmployeeId !== user?.employeeId &&
+      swap.peerEmployeeId !== user?.employeeId,
   ).length;
 
   // HOD display name
@@ -142,15 +154,9 @@ export function HodDashboard() {
   );
   // Metric computations
   const configuredFaculty = workloadList.filter((row) => row.status !== null);
-  const presentCount =
-    attendanceList.length > 0
-      ? attendanceList.filter(
-          (a) => a.status === 'PRESENT' || a.status === 'LATE',
-        ).length
-      : 0;
-  const onLeaveCount = attendanceList.filter(
-    (row) => row.status === 'ON_LEAVE',
-  ).length;
+  const attendance = summarizeAttendance(attendanceList);
+  const attendedCount = attendance.present + attendance.halfDay;
+  const onLeaveCount = attendance.onLeave;
   const pendingLeavesCount = pendingLeaves.length;
   const pendingCorrectionsCount = correctionsQuery.data?.meta.total;
 
@@ -283,7 +289,7 @@ export function HodDashboard() {
           {
             label: 'Faculty availability',
             detail: attendanceList.length
-              ? `${presentCount} present · ${onLeaveCount} on leave in today’s records`
+              ? `${attendedCount} present · ${attendance.onDuty} on duty · ${onLeaveCount} on leave today`
               : attendanceQuery.isError
                 ? 'Attendance could not load'
                 : attendanceQuery.isPending
@@ -321,10 +327,10 @@ export function HodDashboard() {
       <section aria-label="Department key indicators" className="metrics-grid">
         <MetricCard
           label="Department staff present"
-          value={attendanceList.length ? presentCount : '—'}
+          value={attendanceList.length ? attendedCount : '—'}
           detail={
             attendanceList.length
-              ? 'Present or late among recorded attendance'
+              ? `${attendance.notPunched} not punched yet today`
               : 'No recorded attendance available'
           }
           href="/attendance"
@@ -333,7 +339,7 @@ export function HodDashboard() {
         <MetricCard
           label="Department staff on leave"
           value={attendanceList.length ? onLeaveCount : '—'}
-          detail="Recorded as on leave today"
+          detail="Approved leave today"
 
           href="/leave"
         />
@@ -653,13 +659,15 @@ export function HodDashboard() {
                   Today's Faculty Roster
                 </span>
                 <span className="text-muted-foreground">
-                  26 Department Staff
+                  {attendanceList.length
+                    ? `${attendanceList.length} expected today`
+                    : 'No attendance yet'}
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
                 <div className="p-2 rounded-lg bg-background border border-border/40">
                   <div className="text-sm font-bold text-success">
-                    {presentCount}
+                    {attendedCount}
                   </div>
                   <div className="text-[11px] text-muted-foreground">
                     On Campus
@@ -674,9 +682,19 @@ export function HodDashboard() {
                   </div>
                 </div>
                 <div className="p-2 rounded-lg bg-background border border-border/40">
-                  <div className="text-sm font-bold text-foreground">0</div>
+                  <div className="text-sm font-bold text-foreground">
+                    {attendance.onDuty}
+                  </div>
                   <div className="text-[11px] text-muted-foreground">
-                    Unexcused
+                    On duty
+                  </div>
+                </div>
+                <div className="p-2 rounded-lg bg-background border border-border/40">
+                  <div className="text-sm font-bold text-foreground">
+                    {attendance.notPunched}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Not punched yet
                   </div>
                 </div>
               </div>

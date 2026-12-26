@@ -355,7 +355,9 @@ export function LeaveTypesPanel() {
                           </TableCell>
 
                           <TableCell className="text-xs text-muted-foreground">
-                            {pol.minimumNoticeDays}d notice
+                            {pol.minimumNoticeDays} working{' '}
+                            {pol.minimumNoticeDays === 1 ? 'day' : 'days'}{' '}
+                            notice
                             {pol.maximumConsecutiveDays
                               ? ` · max ${pol.maximumConsecutiveDays}d`
                               : ''}

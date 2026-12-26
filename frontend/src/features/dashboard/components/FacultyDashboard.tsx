@@ -15,6 +15,7 @@ import {
 } from '@/features/attendance/api/attendance';
 import { CorrectionRequestDialog } from '@/features/attendance/components/CorrectionRequestDialog';
 import { listEntries, listPeriods } from '@/features/timetable/api/timetable';
+import { useLeaveWaiting } from '@/features/leave/hooks/useLeaveWaiting';
 import { balancesQuery } from '@/features/leave/api/leave';
 import { facultyWorkloadQuery } from '@/features/workload/api/workload';
 
@@ -30,6 +31,7 @@ export function FacultyDashboard() {
   const session = useSession();
   const can = useCan();
   const work = useAssignedWorkSummary();
+  const waiting = useLeaveWaiting();
   const queryClient = useQueryClient();
   const [correctionOpen, setCorrectionOpen] = useState(false);
 
@@ -155,7 +157,7 @@ export function FacultyDashboard() {
 
   // Leave balances
   const clBalance = leaveBalances?.find((b) => b.leaveType.code === 'CL');
-  const mlBalance = leaveBalances?.find((b) => b.leaveType.code === 'ML');
+  const mlBalance = leaveBalances?.find((b) => b.leaveType.code === 'SPL_ML');
   const totalLeaveRemaining =
     leaveBalances && leaveBalances.length > 0
       ? leaveBalances.reduce((sum, b) => sum + (b.remaining ?? 0), 0)
@@ -208,6 +210,17 @@ export function FacultyDashboard() {
                     : 'No check-in recorded',
             href: '/attendance',
             permission: 'attendance.read',
+          },
+          {
+            label: 'Leave to decide as Acting HOD',
+            detail: queueDetail(
+              waiting.data?.length,
+              waiting.isPending,
+              waiting.isError,
+              'waiting',
+            ),
+            href: '/leave',
+            permission: 'leave.approve',
           },
           {
             label: 'Assigned work',

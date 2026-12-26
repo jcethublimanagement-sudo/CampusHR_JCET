@@ -32,7 +32,7 @@ test('reports use recorded values, period spans and uncovered dated classes with
     assert.equal(empty.workload.totalAudited, 0);
     assert.ok(
       empty.leave.monthlyTrends.every(
-        (month) => month.CL + month.ML + month.EL + month.other === 0,
+        (month) => Object.keys(month.days).length === 0,
       ),
     );
     const employee = await p.employee.create({
@@ -110,6 +110,98 @@ test('reports use recorded values, period spans and uncovered dated classes with
       uncovered: 2,
       coverageRate: 0,
     });
+    // A holiday on one Monday, by the academic calendar, has no class to cover.
+    const year = await p.academicYear.create({
+      data: {
+        name: 'Report test year',
+        startDate: new Date('2026-08-01Z'),
+        endDate: new Date('2027-07-31Z'),
+        calendarDays: {
+          create: {
+            date: new Date('2026-10-26Z'),
+            dayType: 'PUBLIC_HOLIDAY',
+            isWorkingDay: false,
+            departmentId: dept.id,
+          },
+        },
+      },
+    });
+    const withHoliday = await repo.getContinuityReport({
+      departmentId: dept.id,
+      from: '2026-10-19',
+      to: '2026-10-26',
+    });
+    const aroundHoliday = await repo.getLeaveReport({
+      departmentId: dept.id,
+      from: '2026-10-23',
+      to: '2026-10-26',
+    });
+    // Friday and Saturday; Sunday and the holiday do not count.
+    assert.equal(aroundHoliday.summary.totalDays, 2);
+    await p.academicYear.delete({ where: { id: year.id } });
+    assert.deepEqual(
+      withHoliday.records.map((row) => row.date),
+      ['2026-10-19'],
+    );
+    // Vacation Leave over a month end, with a holiday inside the vacation.
+    const vacationType = await p.leaveType.findUniqueOrThrow({
+      where: { code: 'VL' },
+    });
+    const vacationDay = (value: string, isHoliday = false) => ({
+      date: new Date(`${value}Z`),
+      dayType: isHoliday ? ('PUBLIC_HOLIDAY' as const) : ('VACATION' as const),
+      isWorkingDay: false,
+      departmentId: dept.id,
+    });
+    const vacation = await p.academicYear.create({
+      data: {
+        name: 'Report test vacation',
+        startDate: new Date('2025-06-01Z'),
+        endDate: new Date('2026-05-31Z'),
+        calendarDays: {
+          create: [
+            // Wednesday 30 July to Tuesday 5 August 2025.
+            vacationDay('2025-07-30'),
+            vacationDay('2025-07-31'),
+            vacationDay('2025-07-31', true),
+            vacationDay('2025-08-01'),
+            vacationDay('2025-08-02'),
+            vacationDay('2025-08-03'),
+            vacationDay('2025-08-04'),
+            vacationDay('2025-08-05'),
+          ],
+        },
+      },
+    });
+    const vacationLeave = await p.leaveRequest.create({
+      data: {
+        employeeId: employee.id,
+        departmentId: dept.id,
+        leaveTypeId: vacationType.id,
+        startDate: new Date('2025-07-30Z'),
+        endDate: new Date('2025-08-05Z'),
+        // Without the holiday and Sunday, as the request counts it.
+        days: 5,
+        reason: 'Report tests',
+        status: 'APPROVED',
+        approverRoles: [],
+      },
+    });
+    const vacationDaysIn = async (from: string, to: string) =>
+      (await repo.getLeaveReport({ departmentId: dept.id, from, to })).summary
+        .totalDays;
+    assert.deepEqual(
+      [
+        await vacationDaysIn('2025-07-01', '2025-07-31'),
+        await vacationDaysIn('2025-08-01', '2025-08-31'),
+        await vacationDaysIn('2025-07-01', '2025-08-31'),
+      ],
+      [1, 4, 5],
+    );
+    await p.academicYear.delete({ where: { id: vacation.id } });
+    // Taken when no vacation was declared: weekdays and Saturdays count.
+    assert.equal(await vacationDaysIn('2025-07-01', '2025-07-31'), 2);
+    await p.leaveRequest.delete({ where: { id: vacationLeave.id } });
     const role = await p.role.findUniqueOrThrow({
       where: { name: 'Super Admin' },
     });
@@ -148,6 +240,12 @@ test('reports use recorded values, period spans and uncovered dated classes with
       to: '2026-10-21',
     });
     assert.equal(clipped.summary.totalDays, 2);
+    assert.deepEqual(clipped.records[0]!.days, { RPTLEAVE: 2 });
+    assert.equal(
+      clipped.byType.find((row) => row.code === 'RPTLEAVE')?.name,
+      'Report leave',
+    );
+    assert.ok(clipped.byType.some((row) => row.code === 'SPL_ML'));
     const today = campusDay();
     await p.attendance.create({
       data: {
@@ -175,11 +273,17 @@ test('reports use recorded values, period spans and uncovered dated classes with
         joiningDate: new Date('2020-01-01Z'),
       },
     });
-    const report = await repo.getAttendanceReport({ departmentId: dept.id });
+    const report = await repo.getAttendanceReport({
+      departmentId: dept.id,
+      from: today.toISOString().slice(0, 10),
+    });
     assert.equal(report.summary.totalEmployees, 2);
     assert.equal(report.summary.averageRate, 50);
     assert.equal(report.records[1]!.totalRecorded, 0);
   } finally {
+    await p.academicYear.deleteMany({
+      where: { name: { in: ['Report test year', 'Report test vacation'] } },
+    });
     await p.substitution.deleteMany({
       where: { timetableEntry: { departmentId: dept.id } },
     });

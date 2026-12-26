@@ -18,6 +18,11 @@
 - **Approval:** every request goes Faculty → HOD → HR. Non-Teaching Staff → HR.
   An HOD's leave → Principal; the Principal's → Super Admin
   (`product/USER_ROLES.md`).
+- **No HOD:** when a department has no active HOD and no Acting HOD, the request
+  starts at HR. HR can also decide older requests still waiting for that HOD.
+- **Acting HOD:** on their dates they take the HOD step for their department.
+  Their own leave skips that step. The history shows the name of the person who
+  decided.
 - **New year:** the daily job copies this year's policies to next year in December,
   if next year has none. Adding one by hand for next year stops the copy, so HR must
   then add the rest.
@@ -123,7 +128,7 @@ The centralized Leave Policy Engine is the single source of truth for:
 ## Validation
 
 - Prevent invalid date ranges and reversed dates.
-- Enforce advance notice periods (`minimumNoticeDays`).
+- Enforce advance notice periods (`minimumNoticeDays`), counted in working days. Vacation days count too; weekly offs and holidays do not.
 - Enforce maximum consecutive days per policy (`maximumConsecutiveDays`).
 - Enforce minimum service where a policy sets it (`minimumServiceDays`), counted to the first day of leave.
 - Refuse leave across 31 December, except maternity and paternity.

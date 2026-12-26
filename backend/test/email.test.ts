@@ -150,3 +150,29 @@ test('an empty SIGNUP_CODE keeps sign-up closed instead of stopping the API', ()
   assert.equal(parse(''), true);
   assert.equal(parse('short'), false);
 });
+
+test('alerts go out 100 to a call and a refused call does not stop the rest', async (t) => {
+  const sizes: number[] = [];
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (_url: string, init: { body: string }) => {
+      sizes.push((JSON.parse(init.body) as unknown[]).length);
+      return sizes.length === 1
+        ? Response.json(
+            { name: 'application_error', message: 'Try later' },
+            { status: 500 },
+          )
+        : Response.json({ data: [] });
+    },
+  );
+  await createEmailService('re_test_key_12345').sendNotifications(
+    Array.from({ length: 250 }, (_, index) => ({
+      to: `u${index}@jcet.test`,
+      title: 'College closed',
+      body: 'Heavy rain',
+    })),
+  );
+  assert.deepEqual(sizes, [100, 100, 50]);
+});

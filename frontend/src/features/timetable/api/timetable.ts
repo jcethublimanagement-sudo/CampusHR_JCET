@@ -10,6 +10,8 @@ export const DAYS = {
   SAT: 'Saturday',
 } as const;
 export type Day = keyof typeof DAYS;
+export const SEMESTERS = [1, 2, 3, 4, 5, 6, 7, 8];
+export const SECTIONS = ['A', 'B', 'C', 'D'];
 
 const periodSchema = z.object({
   number: z.number(),
@@ -115,6 +117,27 @@ export async function listEntries(filters: {
 }) {
   return list(entrySchema).parse(
     await apiRequest(`/timetable/entries?${query(filters)}`),
+  ).data;
+}
+
+const swapOptionSchema = entrySchema
+  .pick({
+    id: true,
+    day: true,
+    startPeriod: true,
+    endPeriod: true,
+    semester: true,
+    section: true,
+  })
+  .extend({
+    subject: z.object({ code: z.string(), name: z.string() }),
+    faculty: z.object({ id: z.string(), name: z.string() }),
+  });
+
+/** Everyone's classes in the user's own department, to propose a swap. */
+export async function listSwapOptions() {
+  return list(swapOptionSchema).parse(
+    await apiRequest('/timetable/swap-options'),
   ).data;
 }
 

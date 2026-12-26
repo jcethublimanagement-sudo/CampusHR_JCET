@@ -49,10 +49,18 @@ test('eSSL ADMS router enforces SN allowlist, answers handshake, and syncs ATTLO
     },
   } as unknown as AttendanceService;
 
+  const contacts: string[] = [];
   const mockPrisma = {
     employee: {
       async findMany() {
         return [{ employeeCode: 'JCET-CSE-001', biometricPin: '101' }];
+      },
+    },
+    biometricDevice: {
+      async upsert({ where }: { where: { serialNumber: string } }) {
+        contacts.push(where.serialNumber);
+        // The first save fails; the machine must still get its answer.
+        if (contacts.length === 1) throw new Error('Database is asleep');
       },
     },
   } as unknown as PrismaClient;
@@ -81,6 +89,7 @@ test('eSSL ADMS router enforces SN allowlist, answers handshake, and syncs ATTLO
     assert.match(handshakeText, /GET OPTION FROM: SN-LBM01/);
     assert.match(handshakeText, /TimeZone=330/);
     assert.match(handshakeText, /Realtime=1/);
+    assert.match(handshakeText, /^Delay=60$/m);
 
     // Valid ATTLOG push -> resolves PIN 101 to JCET-CSE-001 and returns OK: 1
     const pushRes = await fetch(
@@ -103,6 +112,10 @@ test('eSSL ADMS router enforces SN allowlist, answers handshake, and syncs ATTLO
     const hb = await fetch(`${base}/iclock/getrequest?SN=SN-LBM01`);
     assert.equal(hb.status, 200);
     assert.equal(await hb.text(), 'OK');
+
+    // Retried after the failed save, then not written again on every poll,
+    // and never for a serial that is not allowed.
+    assert.deepEqual(contacts, ['SN-LBM01', 'SN-LBM01']);
   } finally {
     server.close();
   }

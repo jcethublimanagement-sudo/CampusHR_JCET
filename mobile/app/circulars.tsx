@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
+import { CircularForm } from '../components/circulars/CircularForm';
 import { ScreenContainer } from '../components/ui/ScreenContainer';
 import { Button } from '../components/ui/Button';
 import { Icon } from '../components/ui/Icon';
@@ -22,9 +23,10 @@ import { useAuth } from '../lib/auth-context';
 import { theme } from '../lib/theme';
 import {
   acknowledgeCircular,
-  createCircular,
   fetchCircularById,
   fetchCirculars,
+  hiddenLabel,
+  updateCircular,
   type CircularCategory,
   type CircularPriority,
   type MobileCircular,
@@ -51,17 +53,8 @@ export default function CircularsScreen() {
   const [activeCircular, setActiveCircular] = useState<MobileCircular | null>(
     null,
   );
-  const [showCreateModal, setShowCreateModal] = useState(false);
-
-  // Form state
-  const [newTitle, setNewTitle] = useState('');
-  const [newContent, setNewContent] = useState('');
-  const [newCategory, setNewCategory] =
-    useState<CircularCategory>('ADMINISTRATIVE');
-  const [newPriority, setNewPriority] = useState<CircularPriority>('NORMAL');
-  const [newAudience, setNewAudience] = useState<
-    'ALL' | 'TEACHING_ONLY' | 'NON_TEACHING_ONLY'
-  >('ALL');
+  // The form is open for a new circular, or to correct this one.
+  const [formFor, setFormFor] = useState<MobileCircular | 'new' | null>(null);
 
   const canManage =
     user?.permissions.some((key) => key.startsWith('circular.manage.')) ??
@@ -100,25 +93,38 @@ export default function CircularsScreen() {
     },
   });
 
-  const createMutation = useMutation({
-    mutationFn: createCircular,
+  const withdrawMutation = useMutation({
+    mutationFn: (id: string) => updateCircular(id, { isPublished: false }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['circulars'] });
-      setShowCreateModal(false);
-      setNewTitle('');
-      setNewContent('');
-      Alert.alert(
-        'Success',
-        'Digital Circular published to institutional notice board.',
-      );
+      setActiveCircular(null);
+      Alert.alert('Circular withdrawn', 'Staff can no longer see it.');
     },
     onError: (err) => {
-      Alert.alert(
-        'Publication Failed',
-        err.message || 'Could not publish circular.',
-      );
+      Alert.alert('Could not withdraw', err.message);
     },
   });
+
+  const confirmWithdraw = (circular: MobileCircular) =>
+    Alert.alert(
+      'Withdraw this circular?',
+      `Staff will no longer see ${circular.circularNumber}.`,
+      [
+        { text: 'Keep it', style: 'cancel' },
+        {
+          text: 'Withdraw',
+          style: 'destructive',
+          onPress: () => withdrawMutation.mutate(circular.id),
+        },
+      ],
+    );
+
+  const handleSaved = () => {
+    const isNew = formFor === 'new';
+    void queryClient.invalidateQueries({ queryKey: ['circulars'] });
+    setFormFor(null);
+    Alert.alert(isNew ? 'Circular published' : 'Circular corrected');
+  };
 
   const openCircularDetail = async (c: MobileCircular) => {
     setActiveCircular(c);
@@ -191,7 +197,7 @@ export default function CircularsScreen() {
             </Text>
           </View>
           {canManage && (
-            <Button variant="accent" onPress={() => setShowCreateModal(true)}>
+            <Button variant="accent" onPress={() => setFormFor('new')}>
               + Publish
             </Button>
           )}
@@ -345,6 +351,23 @@ export default function CircularsScreen() {
                         {circ.priority}
                       </Text>
                     </View>
+                    {hiddenLabel(circ) && (
+                      <View
+                        style={[
+                          styles.badge,
+                          { backgroundColor: theme.colors.muted },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.badgeText,
+                            { color: theme.colors.textSecondary },
+                          ]}
+                        >
+                          {hiddenLabel(circ)}
+                        </Text>
+                      </View>
+                    )}
                     <View
                       style={[styles.badge, { backgroundColor: cColors.bg }]}
                     >
@@ -459,9 +482,29 @@ export default function CircularsScreen() {
                 <View style={styles.metaRow}>
                   <Text style={styles.metaLabel}>Target Audience</Text>
                   <Text style={styles.metaValue}>
-                    {activeCircular.targetAudience.replace('_', ' ')}
+                    {activeCircular.targetDepartment?.name ??
+                      activeCircular.targetAudience.replaceAll('_', ' ')}
                   </Text>
                 </View>
+                {!!activeCircular.expiresAt && (
+                  <View style={styles.metaRow}>
+                    <Text style={styles.metaLabel}>Last day</Text>
+                    <Text style={styles.metaValue}>
+                      {new Date(activeCircular.expiresAt).toLocaleDateString(
+                        'en-IN',
+                        { timeZone: 'UTC' },
+                      )}
+                    </Text>
+                  </View>
+                )}
+                {hiddenLabel(activeCircular) && (
+                  <View style={styles.metaRow}>
+                    <Text style={styles.metaLabel}>Status</Text>
+                    <Text style={styles.metaValue}>
+                      {hiddenLabel(activeCircular)}
+                    </Text>
+                  </View>
+                )}
               </View>
 
               <Text style={styles.noticeBodyLabel}>Notice Content</Text>
@@ -510,171 +553,40 @@ export default function CircularsScreen() {
                   </Button>
                 )}
               </View>
+
+              {activeCircular.canManage && activeCircular.isPublished && (
+                <View style={styles.manageRow}>
+                  <Button
+                    variant="secondary"
+                    disabled={withdrawMutation.isPending}
+                    onPress={() => {
+                      setFormFor(activeCircular);
+                      setActiveCircular(null);
+                    }}
+                  >
+                    Correct
+                  </Button>
+                  <Button
+                    variant="danger"
+                    loading={withdrawMutation.isPending}
+                    onPress={() => confirmWithdraw(activeCircular)}
+                  >
+                    Withdraw
+                  </Button>
+                </View>
+              )}
             </ScrollView>
           </KeyboardAvoidingView>
         )}
       </Modal>
 
-      {/* Publish Modal (Admin / Principal) */}
-      <Modal
-        visible={showCreateModal}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => setShowCreateModal(false)}
-      >
-        <KeyboardAvoidingView
-          style={styles.modalContent}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          accessibilityViewIsModal
-        >
-          <View style={styles.modalHeader}>
-            <View style={styles.grow}>
-              <Text accessibilityRole="header" style={styles.modalTitle}>
-                Publish Digital Circular
-              </Text>
-              <Text style={styles.modalRefText}>
-                Official JCET Institutional Notice
-              </Text>
-            </View>
-            <Pressable
-              onPress={() => setShowCreateModal(false)}
-              style={styles.modalCloseButton}
-            >
-              <Icon name="close" color={theme.colors.foreground} size={20} />
-            </Pressable>
-          </View>
-
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.modalScroll}
-          >
-            <Text style={styles.formLabel}>Circular Title *</Text>
-            <TextInput
-              accessibilityLabel="Circular title"
-              style={styles.formInput}
-              placeholder="e.g. Schedule for VTU Theory Examinations"
-              value={newTitle}
-              onChangeText={setNewTitle}
-            />
-
-            <Text style={styles.formLabel}>Category</Text>
-            <View style={styles.chipRow}>
-              {(
-                [
-                  'ADMINISTRATIVE',
-                  'ACADEMIC',
-                  'VTU_NOTIFICATION',
-                  'EXAMINATION',
-                  'HOLIDAY',
-                  'URGENT',
-                ] as CircularCategory[]
-              ).map((c) => (
-                <Pressable
-                  key={c}
-                  onPress={() => setNewCategory(c)}
-                  style={[
-                    styles.formChip,
-                    newCategory === c && styles.formChipActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.formChipText,
-                      newCategory === c && styles.formChipTextActive,
-                    ]}
-                  >
-                    {c.replace('_', ' ')}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <Text style={styles.formLabel}>Priority</Text>
-            <View style={styles.chipRow}>
-              {(['NORMAL', 'HIGH', 'URGENT'] as CircularPriority[]).map((p) => (
-                <Pressable
-                  key={p}
-                  onPress={() => setNewPriority(p)}
-                  style={[
-                    styles.formChip,
-                    newPriority === p && styles.formChipActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.formChipText,
-                      newPriority === p && styles.formChipTextActive,
-                    ]}
-                  >
-                    {p}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <Text style={styles.formLabel}>Target Audience</Text>
-            <View style={styles.chipRow}>
-              {(['ALL', 'TEACHING_ONLY', 'NON_TEACHING_ONLY'] as const).map(
-                (a) => (
-                  <Pressable
-                    key={a}
-                    onPress={() => setNewAudience(a)}
-                    style={[
-                      styles.formChip,
-                      newAudience === a && styles.formChipActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.formChipText,
-                        newAudience === a && styles.formChipTextActive,
-                      ]}
-                    >
-                      {a.replace('_', ' ')}
-                    </Text>
-                  </Pressable>
-                ),
-              )}
-            </View>
-
-            <Text style={styles.formLabel}>Notice Content *</Text>
-            <TextInput
-              accessibilityLabel="Circular content"
-              style={[styles.formInput, styles.formTextArea]}
-              placeholder="Enter full notice directives, guidelines or dates..."
-              multiline
-              numberOfLines={6}
-              value={newContent}
-              onChangeText={setNewContent}
-            />
-
-            <Button
-              variant="accent"
-              style={{ marginTop: 20 }}
-              loading={createMutation.isPending}
-              onPress={() => {
-                if (!newTitle.trim() || !newContent.trim()) {
-                  Alert.alert(
-                    'Incomplete Form',
-                    'Please provide both title and notice content.',
-                  );
-                  return;
-                }
-                createMutation.mutate({
-                  title: newTitle.trim(),
-                  content: newContent.trim(),
-                  category: newCategory,
-                  priority: newPriority,
-                  targetAudience: newAudience,
-                  isPublished: true,
-                });
-              }}
-            >
-              Publish Circular
-            </Button>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </Modal>
+      {formFor && (
+        <CircularForm
+          circular={formFor === 'new' ? undefined : formFor}
+          onClose={() => setFormFor(null)}
+          onSaved={handleSaved}
+        />
+      )}
     </ScreenContainer>
   );
 }
@@ -1020,6 +932,11 @@ const styles = StyleSheet.create({
   complianceBox: {
     marginTop: 8,
   },
+  manageRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 16,
+  },
   acknowledgedRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1039,53 +956,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: theme.colors.mintInk,
     marginTop: 2,
-  },
-  formLabel: {
-    fontFamily: theme.typography.headingFamily,
-    fontSize: theme.typography.secondary,
-    fontWeight: '600',
-    color: theme.colors.foreground,
-    marginTop: 14,
-    marginBottom: 6,
-  },
-  formInput: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.control,
-    padding: 12,
-    fontFamily: theme.typography.bodyFamily,
-    fontSize: theme.typography.body,
-    color: theme.colors.foreground,
-  },
-  formTextArea: {
-    height: 120,
-    textAlignVertical: 'top',
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  formChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  formChipActive: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
-  },
-  formChipText: {
-    fontSize: 12,
-    color: theme.colors.textSecondary,
-    fontFamily: theme.typography.bodyFamily,
-  },
-  formChipTextActive: {
-    color: theme.colors.onAction,
-    fontWeight: '600',
   },
 });

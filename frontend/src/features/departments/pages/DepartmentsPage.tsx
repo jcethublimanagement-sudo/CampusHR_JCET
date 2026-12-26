@@ -34,6 +34,7 @@ import { useCan } from '@/features/auth/hooks/useCan';
 import { listEmployees } from '@/features/employees/api/employees';
 import { ApiError } from '@/services/api';
 import { ActingHodPanel } from '../components/ActingHodPanel';
+import { JobTitlesPanel } from '../components/JobTitlesPanel';
 import {
   createDepartment,
   listDepartments,
@@ -402,6 +403,7 @@ export default function DepartmentsPage() {
         )}
       </div>
       <ActingHodPanel departments={departments.data ?? []} />
+      {canManage && <JobTitlesPanel />}
       <AddDepartmentDialog open={adding} onOpenChange={setAdding} />
       {editing && (
         <EditDepartmentDialog

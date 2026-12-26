@@ -1,4 +1,17 @@
+import { lockAttendance } from '../attendance/attendance-days.js';
+import { findHeadIds } from '../attendance/department-heads.js';
+import {
+  findHodReviewers,
+  type HodReviewer,
+} from '../departments/acting-hod.js';
 import { Prisma, PrismaClient } from '../../generated/prisma/client.js';
+
+interface Reviewer {
+  id: string;
+  email: string;
+  /** Absent for a login without an employee record. */
+  name?: string;
+}
 
 export interface OnDutyRecord {
   id: string;
@@ -39,17 +52,11 @@ export interface OnDutyRecord {
   attachmentName: string | null;
   attendanceCertificateUrl: string | null;
   hodReviewedById: string | null;
-  hodReviewedBy?: {
-    id: string;
-    email: string;
-  } | null;
+  hodReviewedBy?: Reviewer | null;
   hodReviewedAt: Date | null;
   hodNote: string | null;
   finalApprovedById: string | null;
-  finalApprovedBy?: {
-    id: string;
-    email: string;
-  } | null;
+  finalApprovedBy?: Reviewer | null;
   finalApprovedAt: Date | null;
   finalNote: string | null;
   createdAt: Date;
@@ -95,12 +102,17 @@ export interface OnDutyRepository {
     lastName: string;
     designation: { category: 'TEACHING' | 'NON_TEACHING' };
   } | null>;
-  /** Whether an active HOD other than this employee can recommend their request. */
-  hasHodReviewer(
-    departmentId: number,
-    applicantEmployeeId: string,
-  ): Promise<boolean>;
+  /** HODs and Acting HODs who can recommend requests today. */
+  hodReviewers(departmentId?: number): Promise<HodReviewer[]>;
+  /** The HODs themselves, whose own requests skip the HOD step. */
+  headIds(departmentId?: number): Promise<string[]>;
 }
+
+const reviewerSelect = {
+  id: true,
+  email: true,
+  employee: { select: { firstName: true, lastName: true } },
+} as const;
 
 const defaultInclude = {
   employee: {
@@ -114,9 +126,26 @@ const defaultInclude = {
       designation: { select: { id: true, name: true, category: true } },
     },
   },
-  hodReviewedBy: { select: { id: true, email: true } },
-  finalApprovedBy: { select: { id: true, email: true } },
+  hodReviewedBy: { select: reviewerSelect },
+  finalApprovedBy: { select: reviewerSelect },
 } as const;
+
+type Row = Prisma.OnDutyRequestGetPayload<{ include: typeof defaultInclude }>;
+
+const toReviewer = (user: Row['hodReviewedBy']): Reviewer | null =>
+  user && {
+    id: user.id,
+    email: user.email,
+    ...(user.employee && {
+      name: `${user.employee.firstName} ${user.employee.lastName}`,
+    }),
+  };
+
+const toRecord = (row: Row): OnDutyRecord => ({
+  ...row,
+  hodReviewedBy: toReviewer(row.hodReviewedBy),
+  finalApprovedBy: toReviewer(row.finalApprovedBy),
+});
 
 export function createOnDutyRepository(prisma: PrismaClient): OnDutyRepository {
   return {
@@ -131,7 +160,7 @@ export function createOnDutyRepository(prisma: PrismaClient): OnDutyRepository {
         }),
         prisma.onDutyRequest.count({ where }),
       ]);
-      return { rows: rows as unknown as OnDutyRecord[], total };
+      return { rows: rows.map(toRecord), total };
     },
 
     async findById(id) {
@@ -139,7 +168,7 @@ export function createOnDutyRepository(prisma: PrismaClient): OnDutyRepository {
         where: { id },
         include: defaultInclude,
       });
-      return row as unknown as OnDutyRecord | null;
+      return row && toRecord(row);
     },
 
     async getMetrics(where) {
@@ -173,7 +202,7 @@ export function createOnDutyRepository(prisma: PrismaClient): OnDutyRepository {
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
-      return row as unknown as OnDutyRecord;
+      return toRecord(row);
     },
 
     async update(id, data) {
@@ -182,7 +211,7 @@ export function createOnDutyRepository(prisma: PrismaClient): OnDutyRepository {
         data,
         include: defaultInclude,
       });
-      return row as unknown as OnDutyRecord;
+      return toRecord(row);
     },
 
     async transition(id, expectedStatus, data, attendance) {
@@ -195,6 +224,7 @@ export function createOnDutyRepository(prisma: PrismaClient): OnDutyRepository {
 
         if (attendance) {
           const { employeeId, dates, dutyTitle } = attendance;
+          await lockAttendance(tx, [employeeId]);
           const credit = {
             status: 'ON_DUTY',
             source: 'MANUAL',
@@ -209,23 +239,18 @@ export function createOnDutyRepository(prisma: PrismaClient): OnDutyRepository {
           }
         }
 
-        return tx.onDutyRequest.findUniqueOrThrow({
-          where: { id },
-          include: defaultInclude,
-        });
+        return toRecord(
+          await tx.onDutyRequest.findUniqueOrThrow({
+            where: { id },
+            include: defaultInclude,
+          }),
+        );
       });
     },
 
-    async hasHodReviewer(departmentId, applicantEmployeeId) {
-      const count = await prisma.user.count({
-        where: {
-          status: 'ACTIVE',
-          role: { name: 'HOD' },
-          employee: { departmentId, id: { not: applicantEmployeeId } },
-        },
-      });
-      return count > 0;
-    },
+    hodReviewers: (departmentId) => findHodReviewers(prisma, departmentId),
+
+    headIds: (departmentId) => findHeadIds(prisma, departmentId),
 
     async findEmployee(id) {
       return prisma.employee.findUnique({

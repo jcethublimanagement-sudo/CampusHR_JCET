@@ -6,6 +6,7 @@ import type { PrismaClient } from '../../generated/prisma/client.js';
 import { requirePermission } from '../../middleware/auth.js';
 import type { Access, AuthService } from '../auth/auth.service.js';
 import type { Notifier } from '../notifications/notifications.service.js';
+import { weekdayOf } from './substitution.rules.js';
 
 const access = (res: Response) => res.locals.access as Access;
 
@@ -281,6 +282,23 @@ export function createSubstitutionV2Router(
         );
       }
 
+      const requesterDate = new Date(`${input.requesterDate}T00:00:00.000Z`);
+      const peerDate = new Date(`${input.peerDate}T00:00:00.000Z`);
+      if (weekdayOf(requesterDate) !== reqEntry.day) {
+        throw new HttpError(
+          400,
+          'VALIDATION_ERROR',
+          'Your class is not held on the date you chose.',
+        );
+      }
+      if (weekdayOf(peerDate) !== peerEntry.day) {
+        throw new HttpError(
+          400,
+          'VALIDATION_ERROR',
+          'Your colleague’s class is not held on the date you chose.',
+        );
+      }
+
       const created = await prisma.classSwapRequest.create({
         data: {
           departmentId: reqEntry.departmentId,
@@ -288,8 +306,8 @@ export function createSubstitutionV2Router(
           peerEmployeeId: peerEntry.facultyId,
           requesterEntryId: reqEntry.id,
           peerEntryId: peerEntry.id,
-          requesterDate: new Date(`${input.requesterDate}T00:00:00.000Z`),
-          peerDate: new Date(`${input.peerDate}T00:00:00.000Z`),
+          requesterDate,
+          peerDate,
           reason: input.reason,
         },
         include: swapInclude,
@@ -347,10 +365,27 @@ export function createSubstitutionV2Router(
 
       if (notifier) {
         if (input.accept) {
+          // An HOD in the swap cannot decide it, so the Principal is told.
+          const otherHods = await prisma.user.count({
+            where: {
+              status: 'ACTIVE',
+              role: { name: 'HOD' },
+              employee: {
+                departmentId: existing.departmentId,
+                id: {
+                  notIn: [
+                    existing.requesterEmployeeId,
+                    existing.peerEmployeeId,
+                  ],
+                },
+              },
+            },
+          });
+          const reviewer = otherHods > 0 ? 'HOD' : 'Principal';
           await notifier
-            .notifyRole('HOD', existing.departmentId, {
+            .notifyRole(reviewer, existing.departmentId, {
               kind: 'substitution.swap_pending_hod',
-              title: 'Class Swap Awaiting HOD Approval',
+              title: `Class Swap Awaiting ${reviewer} Approval`,
               body: `${existing.requesterEmployee.firstName} and ${existing.peerEmployee.firstName} agreed to swap classes.`,
               link: '/substitution',
             })
@@ -389,6 +424,16 @@ export function createSubstitutionV2Router(
           403,
           'FORBIDDEN',
           'You can only review swaps within your own department.',
+        );
+      }
+      if (
+        actor.employeeId === existing.requesterEmployeeId ||
+        actor.employeeId === existing.peerEmployeeId
+      ) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'You are part of this swap. Ask the Principal to decide it.',
         );
       }
       if (existing.status !== 'PENDING_HOD') {

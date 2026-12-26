@@ -12,14 +12,15 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  fetchMonthDays,
+  fetchWeeklyPatterns,
+  type CalendarDay,
+} from '@/features/academic-calendar/api/academicCalendar';
+import { DAY_TYPE_CONFIG } from '@/features/academic-calendar/utils/dayTypes';
 import { cn } from '@/lib/utils';
 import { listRequests, type LeaveRequest } from '../api/leave';
-import {
-  ACADEMIC_TIMELINE_EVENTS,
-  holidayName,
-  shiftMonth,
-  thisMonth,
-} from '../utils/leave';
+import { formatLeaveDate, shiftMonth, thisMonth } from '../utils/leave';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const SHOWN_PER_DAY = 3;
@@ -49,8 +50,28 @@ function monthDays(month: string) {
   return { padding, days };
 }
 
-const isSunday = (iso: string) =>
-  new Date(`${iso}T00:00:00Z`).getUTCDay() === 0;
+const forEveryone = (entry: CalendarDay) =>
+  entry.departmentId === null &&
+  (entry.appliesToEmployeeType ?? 'ALL') === 'ALL';
+
+/** The month's calendar entries, one line for each run of the same entry. */
+function monthEvents(entries: CalendarDay[]) {
+  const events = new Map<
+    string,
+    { entry: CalendarDay; first: string; last: string }
+  >();
+  for (const entry of entries) {
+    const key = `${entry.dayType}|${entry.title}|${entry.appliesToEmployeeType}|${entry.departmentId}`;
+    const date = entry.date.slice(0, 10);
+    const event = events.get(key);
+    events.set(key, {
+      entry,
+      first: event && event.first < date ? event.first : date,
+      last: event && event.last > date ? event.last : date,
+    });
+  }
+  return [...events.values()].sort((a, b) => a.first.localeCompare(b.first));
+}
 
 /** Approved and pending leave on each day of a month. */
 export function LeaveCalendar({
@@ -67,12 +88,43 @@ export function LeaveCalendar({
     queryKey: ['leave', 'requests', { month }],
     queryFn: () => listRequests({ month }),
   });
+  const calendar = useQuery({
+    queryKey: ['academic-calendar', 'month', month],
+    queryFn: () => fetchMonthDays(month),
+  });
+  const patterns = useQuery({
+    queryKey: ['academic-calendar', 'pattern'],
+    queryFn: fetchWeeklyPatterns,
+  });
+  const entries = calendar.data ?? [];
+  const holidayOn = (iso: string) =>
+    entries.find(
+      (entry) =>
+        entry.dayType === 'PUBLIC_HOLIDAY' &&
+        entry.date.slice(0, 10) === iso &&
+        forEveryone(entry),
+    );
+  /** Nobody works that day, so nobody is on leave either. */
+  const isOff = (iso: string) => {
+    if (holidayOn(iso)) return true;
+    const weekday = new Date(`${iso}T00:00:00Z`).getUTCDay();
+    const pattern = patterns.data?.find((item) => item.dayOfWeek === weekday);
+    return (
+      !(pattern?.isWorkingDay ?? weekday !== 0) &&
+      !entries.some(
+        (entry) =>
+          entry.dayType === 'SPECIAL_WORKING_DAY' &&
+          entry.date.slice(0, 10) === iso,
+      )
+    );
+  };
+  const events = monthEvents(entries);
   const { padding, days } = monthDays(month);
   const live = (requests.data ?? []).filter(
     (request) => request.status === 'APPROVED' || request.status === 'PENDING',
   );
   const onDay = (day: string) =>
-    isSunday(day) || Boolean(holidayName(day))
+    isOff(day)
       ? []
       : live.filter(
           (request) => request.startDate <= day && request.endDate >= day,
@@ -132,7 +184,7 @@ export function LeaveCalendar({
             />
             Waiting for approval
           </span>
-          <span>Sundays and campus holidays are not leave days.</span>
+          <span>Weekly offs and college holidays are not leave days.</span>
         </p>
       </CardHeader>
       <CardContent>
@@ -176,17 +228,16 @@ export function LeaveCalendar({
                           key={day}
                           className={cn(
                             'h-28 border p-1.5 align-top',
-                            (isSunday(day) || Boolean(holidayName(day))) &&
-                              'bg-muted/50',
+                            isOff(day) && 'bg-muted/50',
                           )}
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span className="text-xs text-muted-foreground tabular-nums">
                               {Number(day.slice(8))}
                             </span>
-                            {holidayName(day) && (
+                            {holidayOn(day) && (
                               <span className="truncate rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                                {holidayName(day)}
+                                {holidayOn(day)?.title ?? 'Holiday'}
                               </span>
                             )}
                           </div>
@@ -232,52 +283,56 @@ export function LeaveCalendar({
             )}
 
             <div className="mt-6 border-t pt-5">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground">
-                    VTU Academic Calendar & Campus Timeline
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    CIE internal assessments, semester milestones, and
-                    institutional holidays.
+              <h3 className="text-sm font-semibold text-foreground">
+                Academic calendar for {title}
+              </h3>
+              {calendar.isPending ? (
+                <p role="status" className="mt-2 text-sm text-muted-foreground">
+                  Loading…
+                </p>
+              ) : calendar.isError ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                  <p role="alert">
+                    Couldn’t load the academic calendar, so holidays are not
+                    marked.
                   </p>
-                </div>
-              </div>
-              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                {ACADEMIC_TIMELINE_EVENTS.map((event) => (
-                  <div
-                    key={event.id}
-                    className="flex flex-col justify-between gap-1.5 rounded-xl border bg-muted/25 p-3"
+                  <Button
+                    variant="outline"
+                    onClick={() => void calendar.refetch()}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
-                        {event.date}
+                    Try again
+                  </Button>
+                </div>
+              ) : events.length === 0 ? (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  HR has not added any dates for this month.
+                </p>
+              ) : (
+                <ul className="mt-2 divide-y">
+                  {events.map(({ entry, first, last }) => (
+                    <li
+                      key={entry.id}
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm"
+                    >
+                      <span className="w-52 shrink-0 text-muted-foreground tabular-nums">
+                        {formatLeaveDate(first)}
+                        {last !== first && ` – ${formatLeaveDate(last)}`}
+                      </span>
+                      <span className="min-w-0 flex-1 font-medium break-words">
+                        {entry.title ?? DAY_TYPE_CONFIG[entry.dayType].label}
                       </span>
                       <span
                         className={cn(
-                          'rounded-full px-2 py-0.5 text-[10px] font-semibold',
-                          event.category === 'EXAM' &&
-                            'bg-blue-500/15 text-blue-700',
-                          event.category === 'HOLIDAY' &&
-                            'bg-amber-500/15 text-amber-800',
-                          event.category === 'ACADEMIC' &&
-                            'bg-emerald-500/15 text-emerald-800',
-                          event.category === 'EVENT' &&
-                            'bg-purple-500/15 text-purple-800',
+                          'rounded border px-2 py-0.5 text-xs font-medium',
+                          DAY_TYPE_CONFIG[entry.dayType].badgeClass,
                         )}
                       >
-                        {event.category}
+                        {DAY_TYPE_CONFIG[entry.dayType].label}
                       </span>
-                    </div>
-                    <strong className="text-xs font-semibold text-foreground">
-                      {event.title}
-                    </strong>
-                    <p className="text-xs text-muted-foreground">
-                      {event.detail}
-                    </p>
-                  </div>
-                ))}
-              </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </>
         )}

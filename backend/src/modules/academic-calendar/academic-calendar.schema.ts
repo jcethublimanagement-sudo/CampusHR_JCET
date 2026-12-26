@@ -24,9 +24,10 @@ export const AcademicYearStatusEnum = z.enum([
 ]);
 export type AcademicYearStatus = z.infer<typeof AcademicYearStatusEnum>;
 
-const isoDateString = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be formatted as YYYY-MM-DD');
+const isoDateString = z.iso.date('Use a real date as YYYY-MM-DD.');
+
+const audience = z.enum(['ALL', 'TEACHING', 'NON_TEACHING']);
+const MAX_PERIOD_DAYS = 366;
 
 export const createAcademicYearSchema = z
   .object({
@@ -114,61 +115,79 @@ export const updateSemesterSchema = z
   );
 export type UpdateSemesterInput = z.input<typeof updateSemesterSchema>;
 
-export const createCalendarDaySchema = z.object({
-  date: isoDateString,
-  academicYearId: z.string().uuid('Invalid academic year ID'),
-  semesterId: z.string().uuid().optional().nullable(),
+// The server finds the academic year from the date. Left out, the working flag
+// and the audience follow the day type.
+const calendarEntryFields = {
+  semesterId: z.uuid().optional().nullable(),
   dayType: CalendarDayTypeEnum,
-  title: z.string().trim().optional().nullable(),
-  description: z.string().trim().optional().nullable(),
-  isWorkingDay: z.boolean(),
+  description: z.string().trim().max(1000).optional().nullable(),
+  isWorkingDay: z.boolean().optional(),
   departmentId: z.number().int().positive().optional().nullable(),
-  appliesToEmployeeType: z
-    .enum(['ALL', 'TEACHING', 'NON_TEACHING'])
-    .optional()
-    .nullable()
-    .default('ALL'),
+  appliesToEmployeeType: audience.optional().nullable(),
   source: z.string().optional().default('MANUAL'),
+};
+
+export const createCalendarDaySchema = z.object({
+  ...calendarEntryFields,
+  date: isoDateString,
+  title: z.string().trim().max(200).optional().nullable(),
 });
 export type CreateCalendarDayInput = z.input<typeof createCalendarDaySchema>;
 
 export const createCalendarRangeSchema = z
   .object({
+    ...calendarEntryFields,
     startDate: isoDateString,
     endDate: isoDateString,
-    academicYearId: z.string().uuid('Invalid academic year ID'),
-    semesterId: z.string().uuid().optional().nullable(),
-    dayType: CalendarDayTypeEnum,
-    title: z.string().trim().min(1, 'Title is required for date-range entry'),
-    description: z.string().trim().optional().nullable(),
-    isWorkingDay: z.boolean(),
-    departmentId: z.number().int().positive().optional().nullable(),
-    appliesToEmployeeType: z
-      .enum(['ALL', 'TEACHING', 'NON_TEACHING'])
-      .optional()
-      .nullable()
-      .default('ALL'),
-    source: z.string().optional().default('MANUAL'),
+    title: z.string().trim().min(1, 'Give the period a title.').max(200),
   })
-  .refine((data) => new Date(data.startDate) <= new Date(data.endDate), {
+  .refine((data) => data.startDate <= data.endDate, {
     message: 'Start date cannot be after end date',
     path: ['endDate'],
+  })
+  .refine(
+    (data) =>
+      Date.parse(data.endDate) - Date.parse(data.startDate) <
+      MAX_PERIOD_DAYS * 86_400_000,
+    { message: 'A period can be at most one year.', path: ['endDate'] },
+  )
+  .refine((data) => data.dayType !== 'RESTRICTED_HOLIDAY', {
+    message: 'Add restricted holidays one date at a time.',
+    path: ['dayType'],
   });
 export type CreateCalendarRangeInput = z.input<
   typeof createCalendarRangeSchema
 >;
 
+export const bulkHolidaysSchema = z.object({
+  dryRun: z.boolean().default(true),
+  dayType: z
+    .enum(['PUBLIC_HOLIDAY', 'RESTRICTED_HOLIDAY'])
+    .default('PUBLIC_HOLIDAY'),
+  // Checked row by row, so each bad line gets its own message.
+  rows: z
+    .array(z.object({ date: z.string().trim(), name: z.string().trim() }))
+    .min(1, 'Add at least one holiday.')
+    .max(100, 'Add at most 100 holidays at a time.'),
+});
+export type BulkHolidaysInput = z.input<typeof bulkHolidaysSchema>;
+export const holidayRowSchema = z.object({
+  date: isoDateString,
+  name: z
+    .string()
+    .min(1, 'Add the holiday name after a comma.')
+    .max(200, 'Keep the name within 200 characters.'),
+});
+
 export const updateCalendarDaySchema = z.object({
+  date: isoDateString.optional(),
   dayType: CalendarDayTypeEnum.optional(),
-  title: z.string().trim().optional().nullable(),
-  description: z.string().trim().optional().nullable(),
+  title: z.string().trim().max(200).optional().nullable(),
+  description: z.string().trim().max(1000).optional().nullable(),
   isWorkingDay: z.boolean().optional(),
-  semesterId: z.string().uuid().optional().nullable(),
+  semesterId: z.uuid().optional().nullable(),
   departmentId: z.number().int().positive().optional().nullable(),
-  appliesToEmployeeType: z
-    .enum(['ALL', 'TEACHING', 'NON_TEACHING'])
-    .optional()
-    .nullable(),
+  appliesToEmployeeType: audience.optional().nullable(),
 });
 export type UpdateCalendarDayInput = z.input<typeof updateCalendarDaySchema>;
 
@@ -196,11 +215,6 @@ export type QueryCalendarInput = z.input<typeof queryCalendarSchema>;
 export const createRestrictedHolidaySchema = z.object({
   name: z.string().trim().min(1, 'Holiday name is required'),
   date: isoDateString,
-  calendarDayId: z.string().uuid().optional().nullable(),
-  annualYear: z
-    .string()
-    .trim()
-    .min(1, 'Annual year is required (e.g. 2026–27)'),
   eligibleEmployeeTypes: z.string().optional().default('ALL'),
   description: z.string().trim().optional().nullable(),
   active: z.boolean().optional().default(true),
@@ -212,7 +226,6 @@ export type CreateRestrictedHolidayInput = z.input<
 export const updateRestrictedHolidaySchema = z.object({
   name: z.string().trim().min(1).optional(),
   date: isoDateString.optional(),
-  annualYear: z.string().trim().min(1).optional(),
   eligibleEmployeeTypes: z.string().optional(),
   description: z.string().trim().optional().nullable(),
   active: z.boolean().optional(),

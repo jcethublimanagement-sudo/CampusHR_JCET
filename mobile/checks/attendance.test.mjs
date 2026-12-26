@@ -54,6 +54,48 @@ test('HOD personal month and request list always send their employee filter and 
     15,
   );
 });
+test('on duty and worked-out days without an id load, but on duty cannot be requested', async () => {
+  for (const change of [
+    { status: 'ON_DUTY' },
+    { status: 'ABSENT', id: null, source: null, checkIn: null, checkOut: null },
+    {
+      status: 'NOT_PUNCHED',
+      id: null,
+      source: null,
+      checkIn: null,
+      checkOut: null,
+    },
+  ]) {
+    const record = { ...fixture.record, ...change };
+    handler = async () =>
+      globalThis.Response.json({ data: [record], meta: fixture.meta });
+    const [day] = await api.getAttendanceHistory(
+      attendanceUser,
+      'real',
+      '2026-10',
+    );
+    assert.equal(day.status, change.status);
+  }
+  assert.equal(api.requestableStatuses.includes('ON_DUTY'), false);
+});
+test('attendance reads and punches ask for every status and worked-out day', async () => {
+  const date = '2026-10-21';
+  await api.getAttendanceToday(attendanceUser, 'real', date);
+  await api.getAttendanceHistory(attendanceUser, 'real', '2026-10');
+  // Only the request matters here, not whether the fixture confirms it.
+  await api
+    .punchAttendance(attendanceUser, 'real', 'CHECK_IN', date)
+    .catch(() => {});
+  assert.equal(calls.length, 3);
+  for (const { path } of calls)
+    assert.equal(
+      new globalThis.URL(path, 'https://test.invalid').searchParams.get(
+        'workedOut',
+      ),
+      'true',
+      path,
+    );
+});
 test('no employee, demo, missing permission and signed-out callers never call attendance endpoints', async () => {
   for (const [user, token] of [
     [null, null],
@@ -108,7 +150,7 @@ test('foreign records, wrong month/date/page and malformed responses are refused
 test('null today and empty history are real empty states, not absence', async () => {
   handler = async (path) =>
     globalThis.Response.json(
-      path === '/attendance/today'
+      path.startsWith('/attendance/today')
         ? { data: null }
         : { data: [], meta: { ...fixture.meta, total: 0 } },
     );

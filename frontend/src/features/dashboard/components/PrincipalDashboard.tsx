@@ -54,8 +54,7 @@ export function PrincipalDashboard() {
   const pendingLeaves = leaveWaitingQuery.data ?? [];
   const onDutyWaitingQuery = useQuery({
     queryKey: ['on-duty', 'waiting-approval'],
-    queryFn: () =>
-      fetchOnDutyRequests({ status: 'RECOMMENDED', view: 'approvals-queue' }),
+    queryFn: () => fetchOnDutyRequests({ view: 'approvals-queue' }),
   });
   const pendingOnDuty = onDutyWaitingQuery.data?.data ?? [];
   const highlightCoverage =
@@ -207,7 +206,7 @@ export function PrincipalDashboard() {
               detail={
                 attendanceRate === null
                   ? 'No attendance recorded today'
-                  : `${presentCount} present, ${onLeaveCount} on leave`
+                  : `${presentCount} present, ${summary.attendance.onDuty} on duty, ${onLeaveCount} on leave`
               }
               href="/attendance"
             />

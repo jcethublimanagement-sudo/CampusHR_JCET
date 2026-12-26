@@ -22,6 +22,13 @@ const dateFormat = new Intl.DateTimeFormat('en-IN', {
 export const formatLeaveDate = (iso: string) =>
   dateFormat.format(new Date(`${iso}T00:00:00Z`));
 
+const weekdayFormat = new Intl.DateTimeFormat('en-IN', {
+  weekday: 'long',
+  timeZone: 'UTC',
+});
+export const weekdayOf = (iso: string) =>
+  weekdayFormat.format(new Date(`${iso}T00:00:00Z`));
+
 /** "12 Oct 2026", "12 Oct 2026 – 14 Oct 2026" or "12 Oct 2026 (first half)". */
 export function leaveDates(
   request: Pick<LeaveRequest, 'startDate' | 'endDate' | 'halfDay'>,
@@ -59,103 +66,6 @@ export function formatRemaining(
   }
   return `${remaining} remaining`;
 }
-
-/** Institutional holidays observed at JCET Hubballi (`MM-DD`). */
-export const CAMPUS_HOLIDAYS: Readonly<Record<string, string>> = {
-  '01-26': 'Republic Day',
-  '05-01': 'May Day',
-  '08-15': 'Independence Day',
-  '10-02': 'Gandhi Jayanti',
-  '11-01': 'Karnataka Rajyotsava',
-  '12-25': 'Christmas',
-};
-
-export const holidayName = (iso: string): string | undefined =>
-  CAMPUS_HOLIDAYS[iso] ?? CAMPUS_HOLIDAYS[iso.slice(5)];
-
-/**
- * Approved Restricted Holiday (RH) calendar for JCET Hubballi.
- */
-export interface RestrictedHolidayOption {
-  id: string;
-  name: string;
-  date: string;
-  dayOfWeek: string;
-}
-
-export const JCET_RESTRICTED_HOLIDAYS: readonly RestrictedHolidayOption[] = [
-  {
-    id: 'rh-shivaratri',
-    name: 'Maha Shivaratri',
-    date: '2026-02-16',
-    dayOfWeek: 'Monday',
-  },
-  {
-    id: 'rh-ugadi',
-    name: 'Chandramana Ugadi',
-    date: '2026-03-20',
-    dayOfWeek: 'Friday',
-  },
-  {
-    id: 'rh-good-friday',
-    name: 'Good Friday',
-    date: '2026-04-03',
-    dayOfWeek: 'Friday',
-  },
-  {
-    id: 'rh-varamahalakshmi',
-    name: 'Varamahalakshmi Vrata',
-    date: '2026-08-28',
-    dayOfWeek: 'Friday',
-  },
-  {
-    id: 'rh-janmashtami',
-    name: 'Krishna Janmashtami',
-    date: '2026-09-04',
-    dayOfWeek: 'Friday',
-  },
-  {
-    id: 'rh-guru-nanak',
-    name: 'Guru Nanak Jayanti',
-    date: '2026-11-24',
-    dayOfWeek: 'Tuesday',
-  },
-  {
-    id: 'rh-christmas-eve',
-    name: 'Christmas Eve',
-    date: '2026-12-24',
-    dayOfWeek: 'Thursday',
-  },
-];
-
-/**
- * Institutional vacation windows declared by JCET Hubballi / VTU.
- */
-export interface VacationPeriodOption {
-  id: string;
-  name: string;
-  startDate: string;
-  endDate: string;
-  description: string;
-}
-
-export const JCET_VACATION_PERIODS: readonly VacationPeriodOption[] = [
-  {
-    id: 'vac-summer-2026',
-    name: 'Even Semester Summer Vacation 2026',
-    startDate: '2026-06-15',
-    endDate: '2026-07-15',
-    description:
-      'Annual summer vacation for eligible teaching faculty upon completion of semester exams.',
-  },
-  {
-    id: 'vac-winter-2026',
-    name: 'Odd Semester Winter Vacation 2026',
-    startDate: '2026-12-15',
-    endDate: '2026-12-31',
-    description: 'Winter vacation between odd and even semesters.',
-  },
-];
 
 /** Official Duty options for On Official Duty (OOD). */
 export const OOD_DUTY_TYPES = [
@@ -298,53 +208,10 @@ export const LEAVE_ATTENDANCE_STATUS: Record<string, string> = {
   PATERNITY: 'Leave',
 };
 
-/**
- * Days the server will count, for a preview while applying: Monday–Saturday
- * without campus holidays, or every date for leave in calendar days.
- */
-export function previewDays(
-  start: string,
-  end: string,
-  halfDay: boolean,
-  everyDay = false,
-) {
+/** Every date in the range, for leave counted in calendar days. */
+export function countCalendarDays(start: string, end: string) {
   if (!start || !end || end < start) return 0;
-  const first = new Date(`${start}T00:00:00Z`);
-  if (everyDay) {
-    return (Date.parse(`${end}T00:00:00Z`) - first.getTime()) / 86_400_000 + 1;
-  }
-  if (halfDay) {
-    return first.getUTCDay() === 0 || Boolean(holidayName(start)) ? 0 : 0.5;
-  }
-  let days = 0;
-  for (
-    let at = first.getTime();
-    at <= new Date(`${end}T00:00:00Z`).getTime();
-    at += 86_400_000
-  ) {
-    const current = new Date(at);
-    const iso = current.toISOString().slice(0, 10);
-    if (current.getUTCDay() !== 0 && !holidayName(iso)) days += 1;
-  }
-  return days;
-}
-
-/** Whether the signed-in user may decide this request now. */
-export function isMyTurn(
-  request: LeaveRequest,
-  user: {
-    role: string;
-    employeeId: string | null;
-    departmentId: number | null;
-  },
-) {
-  return (
-    request.status === 'PENDING' &&
-    // The Principal may decide at any step.
-    (user.role === 'Principal' || request.pendingRole === user.role) &&
-    request.employee.id !== user.employeeId &&
-    (user.role !== 'HOD' || request.department.id === user.departmentId)
-  );
+  return (Date.parse(end) - Date.parse(start)) / 86_400_000 + 1;
 }
 
 export const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -355,57 +222,3 @@ export function shiftMonth(month: string, delta: number) {
   date.setUTCMonth(date.getUTCMonth() + delta);
   return date.toISOString().slice(0, 7);
 }
-
-export interface AcademicTimelineEvent {
-  id: string;
-  title: string;
-  date: string;
-  category: 'EXAM' | 'HOLIDAY' | 'ACADEMIC' | 'EVENT';
-  detail: string;
-  description?: string;
-}
-
-export const ACADEMIC_TIMELINE_EVENTS: AcademicTimelineEvent[] = [
-  {
-    id: 'cie-1',
-    title: 'Continuous Internal Evaluation (CIE-I)',
-    date: '2026-03-09 to 2026-03-12',
-    category: 'EXAM',
-    detail: 'Internal assessment for odd & even semester courses.',
-  },
-  {
-    id: 'tech-symp',
-    title: 'JCET TechSparks Annual Technical Symposium',
-    date: '2026-04-10',
-    category: 'EVENT',
-    detail: 'State-level technical paper & coding competition.',
-  },
-  {
-    id: 'cie-2',
-    title: 'Continuous Internal Evaluation (CIE-II)',
-    date: '2026-05-18 to 2026-05-21',
-    category: 'EXAM',
-    detail: 'Second internal test & lab examination review.',
-  },
-  {
-    id: 'vtu-theory',
-    title: 'VTU Semester End Examinations (Theory)',
-    date: '2026-06-15 to 2026-07-04',
-    category: 'EXAM',
-    detail: 'University final theory examination & central evaluation.',
-  },
-  {
-    id: 'vtu-lab',
-    title: 'VTU Practical / Laboratory Examinations',
-    date: '2026-07-06 to 2026-07-18',
-    category: 'EXAM',
-    detail: 'External lab exam invigilation & practical assessment.',
-  },
-  {
-    id: 'summer-vac',
-    title: 'Summer Vacation Period',
-    date: '2026-07-01 to 2026-07-31',
-    category: 'ACADEMIC',
-    detail: 'Eligible faculty vacation window as per JCET regulations.',
-  },
-];

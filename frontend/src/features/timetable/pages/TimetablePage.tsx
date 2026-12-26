@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, CalendarDays, DoorOpen } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import {
+  ArrowLeftRight,
+  BookOpen,
+  CalendarDays,
+  DoorOpen,
+  Plus,
+} from 'lucide-react';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
 import { EmptyState } from '@/components/shared/EmptyState';
@@ -23,10 +30,11 @@ import {
   listApprovedLeave,
   listMyClasses,
 } from '@/features/substitution/api/substitution';
-import { MutualClassSwapCard } from '@/features/substitution/components/MutualClassSwapCard';
 import {
   listEntries,
   listPeriods,
+  SECTIONS,
+  SEMESTERS,
   type Day,
   type Entry,
 } from '../api/timetable';
@@ -36,9 +44,9 @@ import {
   TimetableGrid,
   type EntrySubstitution,
 } from '../components/TimetableGrid';
+import { useTeachers } from '../hooks/useTeachers';
 
-const SEMESTERS = [1, 2, 3, 4, 5, 6, 7, 8];
-const SECTIONS = ['A', 'B', 'C', 'D'];
+const WHOLE_CLASS = 'CLASS';
 
 export default function TimetablePage() {
   const scopeOf = useScope();
@@ -65,6 +73,7 @@ export default function TimetablePage() {
   const [chosenDepartment, setChosenDepartment] = useState<number>();
   const [semester, setSemester] = useState(1);
   const [section, setSection] = useState('A');
+  const [chosenTeacher, setChosenTeacher] = useState(WHOLE_CLASS);
   const [target, setTarget] = useState<EntryTarget | null>(null);
   const [reference, setReference] = useState<'subjects' | 'rooms' | null>(null);
 
@@ -76,11 +85,27 @@ export default function TimetablePage() {
     chosenDepartment ?? user?.departmentId ?? departmentChoices[0]?.id;
   const department = departments.data?.find((row) => row.id === departmentId);
   const canManage =
-    !ownView &&
-    (manageScope === 'all' ||
-      (manageScope === 'department' && departmentId === user?.departmentId));
+    manageScope === 'all' ||
+    (manageScope === 'department' && departmentId === user?.departmentId) ||
+    (manageScope === 'own' && !!user?.employeeId);
+  const canAddReferences = canManage && manageScope !== 'own';
 
-  const filters = ownView ? {} : { departmentId, semester, section };
+  const teachers = useTeachers(departmentId, !ownView);
+  const chosen = teachers.data?.data.find((row) => row.id === chosenTeacher);
+  // One person's week across sections, instead of one section's week.
+  const teacher =
+    ownView && user?.employeeId
+      ? { id: user.employeeId, name: 'You' }
+      : chosen && {
+          id: chosen.id,
+          name: `${chosen.firstName} ${chosen.lastName}`,
+        };
+
+  const filters = ownView
+    ? {}
+    : teacher
+      ? { facultyId: teacher.id }
+      : { departmentId, semester, section };
   const entries = useQuery({
     queryKey: ['timetable', 'entries', filters],
     queryFn: () => listEntries(filters),
@@ -89,13 +114,13 @@ export default function TimetablePage() {
   const myDuties = useQuery({
     queryKey: ['substitution', 'mine'],
     queryFn: listMyClasses,
-    enabled: ownView && subScope !== null,
+    enabled: ownView && subScope !== undefined,
   });
   const deptSubstitutions = useQuery({
     queryKey: ['substitution', 'timetable-coverage', departmentId],
     enabled:
       !ownView &&
-      subScope !== null &&
+      subScope !== undefined &&
       subScope !== 'own' &&
       departmentId !== undefined,
     queryFn: async () => {
@@ -125,12 +150,9 @@ export default function TimetablePage() {
   });
 
   function open(day: Day, period: number, entry?: Entry) {
-    if (!department) return;
     setTarget({
-      departmentId: department.id,
-      departmentCode: department.code,
-      semester,
-      section,
+      departmentId,
+      ...(teacher ? { teacher } : { semester, section }),
       day,
       period,
       entry,
@@ -153,16 +175,32 @@ export default function TimetablePage() {
         action={
           canManage ? (
             <div className="flex flex-wrap gap-2">
+              {canAddReferences && (
+                <>
+                  {!teacher && (
+                    <Button
+                      variant="outline"
+                      onClick={() => setReference('subjects')}
+                    >
+                      <BookOpen />
+                      Subjects
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    onClick={() => setReference('rooms')}
+                  >
+                    <DoorOpen />
+                    Rooms
+                  </Button>
+                </>
+              )}
               <Button
-                variant="outline"
-                onClick={() => setReference('subjects')}
+                onClick={() => open('MON', 1)}
+                disabled={!periods.data || departmentId === undefined}
               >
-                <BookOpen />
-                Subjects
-              </Button>
-              <Button variant="outline" onClick={() => setReference('rooms')}>
-                <DoorOpen />
-                Rooms
+                <Plus />
+                Add class
               </Button>
             </div>
           ) : undefined
@@ -200,12 +238,15 @@ export default function TimetablePage() {
       )}
 
       {!ownView && (
-        <div className="mb-4 grid grid-cols-1 gap-3 rounded-xl border bg-card p-4 shadow-xs sm:grid-cols-3 lg:flex">
+        <div className="mb-4 grid grid-cols-1 gap-3 rounded-xl border bg-card p-4 shadow-xs sm:grid-cols-2 lg:flex lg:flex-wrap">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="timetable-department">Department</Label>
             <Select
               value={departmentId ? String(departmentId) : ''}
-              onValueChange={(value) => setChosenDepartment(Number(value))}
+              onValueChange={(value) => {
+                setChosenDepartment(Number(value));
+                setChosenTeacher(WHOLE_CLASS);
+              }}
               disabled={departmentChoices.length < 2}
             >
               <SelectTrigger id="timetable-department" className="lg:w-72">
@@ -223,38 +264,58 @@ export default function TimetablePage() {
             </Select>
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="timetable-semester">Semester</Label>
-            <Select
-              value={String(semester)}
-              onValueChange={(value) => setSemester(Number(value))}
-            >
-              <SelectTrigger id="timetable-semester" className="lg:w-36">
+            <Label htmlFor="timetable-teacher">Show</Label>
+            <Select value={chosenTeacher} onValueChange={setChosenTeacher}>
+              <SelectTrigger id="timetable-teacher" className="lg:w-64">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {SEMESTERS.map((value) => (
-                  <SelectItem key={value} value={String(value)}>
-                    Semester {value}
+                <SelectItem value={WHOLE_CLASS}>A class section</SelectItem>
+                {teachers.data?.data.map((row) => (
+                  <SelectItem key={row.id} value={row.id}>
+                    {row.firstName} {row.lastName}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="timetable-section">Section</Label>
-            <Select value={section} onValueChange={setSection}>
-              <SelectTrigger id="timetable-section" className="lg:w-32">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {SECTIONS.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    Section {value}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {!teacher && (
+            <>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="timetable-semester">Semester</Label>
+                <Select
+                  value={String(semester)}
+                  onValueChange={(value) => setSemester(Number(value))}
+                >
+                  <SelectTrigger id="timetable-semester" className="lg:w-36">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SEMESTERS.map((value) => (
+                      <SelectItem key={value} value={String(value)}>
+                        Semester {value}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="timetable-section">Section</Label>
+                <Select value={section} onValueChange={setSection}>
+                  <SelectTrigger id="timetable-section" className="lg:w-32">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SECTIONS.map((value) => (
+                      <SelectItem key={value} value={value}>
+                        Section {value}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -290,25 +351,33 @@ export default function TimetablePage() {
             {entries.data?.length
               ? `${entries.data.length} ${entries.data.length === 1 ? 'class' : 'classes'} a week`
               : ownView
-                ? 'No classes are assigned to you yet.'
-                : canManage
-                  ? `No classes for ${department?.code} ${semester}${section} yet. Use + in a slot to add one.`
-                  : `No classes for ${department?.code} ${semester}${section} yet.`}
+                ? canManage
+                  ? 'You have no classes yet. Use “Add class” to add one.'
+                  : 'No classes are assigned to you yet.'
+                : teacher
+                  ? `No classes for ${teacher.name} yet.`
+                  : canManage
+                    ? `No classes for ${department?.code} ${semester}${section} yet. Use + in a slot to add one.`
+                    : `No classes for ${department?.code} ${semester}${section} yet.`}
           </p>
           <TimetableGrid
             periods={periods.data ?? []}
             entries={entries.data ?? []}
-            showClass={ownView}
+            showClass={!!teacher}
             canManage={canManage}
             substitutions={deptSubstitutions.data}
             coveredDuties={myDuties.data}
             onAdd={(day, period) => open(day, period)}
             onOpen={(entry) => open(entry.day, entry.startPeriod, entry)}
           />
-          <MutualClassSwapCard
-            canDecide={canManage}
-            currentUserName={user?.email ?? 'Faculty Member'}
-          />
+          {subScope !== undefined && (
+            <Button asChild variant="outline" className="mt-4">
+              <Link to="/substitution#class-swaps">
+                <ArrowLeftRight />
+                Swap classes with a colleague
+              </Link>
+            </Button>
+          )}
         </>
       )}
 
@@ -317,6 +386,8 @@ export default function TimetablePage() {
           key={target.entry?.id ?? `${target.day}-${target.period}`}
           target={target}
           periods={periods.data}
+          departments={ownView ? (departments.data ?? []) : departmentChoices}
+          canAddReferences={canAddReferences}
           onClose={() => setTarget(null)}
         />
       )}

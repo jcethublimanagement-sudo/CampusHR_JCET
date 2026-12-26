@@ -645,14 +645,12 @@ export function createOnboardingService(
 
       // Send welcome notification if notifier is available
       if (notifier && result.employee.id) {
-        notifier
-          .notifyEmployee(result.employee.id, {
-            kind: 'onboarding_welcome',
-            title: 'Welcome to JCET!',
-            body: `Congratulations ${candidate.firstName}! Your onboarding is complete. Your Employee Code is ${employeeCode}.`,
-            link: '/dashboard',
-          })
-          .catch(() => {});
+        await notifier.notifyEmployee(result.employee.id, {
+          kind: 'onboarding_welcome',
+          title: 'Welcome to JCET!',
+          body: `Congratulations ${candidate.firstName}! Your onboarding is complete. Your Employee Code is ${employeeCode}.`,
+          link: '/dashboard',
+        });
       }
 
       return {

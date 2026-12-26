@@ -73,21 +73,29 @@ export function DashboardCharts({
         <CardHeader>
           <SectionHeader
             title="Attendance overview"
-            description="Today's recorded attendance"
+            description="Working staff today"
           />
         </CardHeader>
         <CardContent>
           {attendance?.totalToday ? (
             <dl className="space-y-2 text-sm">
               <div>
-                <dt>Recorded attendance rate</dt>
+                <dt>Attendance rate</dt>
                 <dd className="text-xl font-semibold tabular-nums">
                   {attendance.todayRate}%
                 </dd>
               </div>
               <div>
-                <dt>Attendance records</dt>
+                <dt>Staff counted</dt>
                 <dd className="tabular-nums">{attendance.totalToday}</dd>
+              </div>
+              <div>
+                <dt>On duty</dt>
+                <dd className="tabular-nums">{attendance.onDuty}</dd>
+              </div>
+              <div>
+                <dt>Not punched yet</dt>
+                <dd className="tabular-nums">{attendance.notPunched}</dd>
               </div>
             </dl>
           ) : (

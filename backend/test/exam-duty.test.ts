@@ -149,7 +149,11 @@ function createMemoryExamDutyRepository(): {
     async updateDuty(id, data) {
       const duty = duties.find((d) => d.id === id);
       if (!duty) throw new Error('Not found');
-      Object.assign(duty, data, { updatedAt: new Date() });
+      const target = facultyList.find((f) => f.id === data.swapWithFacultyId);
+      Object.assign(duty, data, {
+        updatedAt: new Date(),
+        ...(target ? { swapWithFaculty: target } : {}),
+      });
       return duty;
     },
     async executeSwap(dutyId, targetFacultyId, decisionRemarks) {
@@ -180,6 +184,12 @@ function createMemoryExamDutyRepository(): {
     },
     async findEligibleFaculty() {
       return [...facultyList];
+    },
+    async findFacultyById(id) {
+      const faculty = facultyList.find((f) => f.id === id);
+      return faculty
+        ? { departmentId: faculty.departmentId, status: 'ACTIVE' }
+        : null;
     },
     async findFacultyOnLeave() {
       return new Set(facultyOnLeave);
@@ -362,4 +372,99 @@ test('swap workflow allows faculty to request swap and admin to approve', async 
   const csv = await service.exportCsv(adminAccess, { sessionId: session.id });
   assert.ok(csv.includes('Date,Session Time,Reporting Time,Hall / Room'));
   assert.ok(csv.includes('JCET-CSE-002'));
+});
+
+test('an HOD cannot create, swap or decide exam duty of another department', async () => {
+  const { repo } = createMemoryExamDutyRepository();
+  const service = createExamDutyService(repo);
+  const session = await service.createSession(adminAccess, {
+    name: 'VTU Exam',
+    academicYear: '2026-27',
+    startDate: '2026-12-01',
+    endDate: '2026-12-10',
+  });
+  const hod = (departmentId: number | null): Access => ({
+    scope: 'department',
+    userId: randomUUID(),
+    employeeId: randomUUID(),
+    departmentId,
+  });
+  const cseHod = hod(1);
+  const eceHod = hod(2);
+  const input = {
+    sessionId: session.id,
+    date: '2026-12-01',
+    sessionTime: 'MORNING' as const,
+    facultyId: FAC_1,
+  };
+  for (const other of [eceHod, hod(null)])
+    await assert.rejects(service.createDuty(other, input), { status: 403 });
+  await assert.rejects(
+    service.createDuty(cseHod, { ...input, facultyId: randomUUID() }),
+    { status: 404 },
+  );
+  const duty = await service.createDuty(cseHod, input);
+
+  const swap = { swapWithFacultyId: FAC_2, reason: 'Attending a wedding' };
+  await assert.rejects(service.requestSwap(eceHod, duty.id, swap), {
+    status: 403,
+  });
+  await service.requestSwap(facultyAccess, duty.id, swap);
+  for (const decision of ['APPROVED', 'REJECTED'] as const)
+    await assert.rejects(service.decideSwap(eceHod, duty.id, { decision }), {
+      status: 403,
+    });
+
+  // Approving this would give the duty to another department's teacher.
+  await service.requestSwap(facultyAccess, duty.id, {
+    ...swap,
+    swapWithFacultyId: FAC_3,
+  });
+  await assert.rejects(
+    service.decideSwap(cseHod, duty.id, { decision: 'APPROVED' }),
+    { status: 403 },
+  );
+  const rejected = await service.decideSwap(cseHod, duty.id, {
+    decision: 'REJECTED',
+  });
+  assert.equal(rejected.status, 'ASSIGNED');
+});
+
+test('neither person in an exam duty swap may decide it', async () => {
+  const { repo, duties } = createMemoryExamDutyRepository();
+  const service = createExamDutyService(repo);
+  const session = await service.createSession(adminAccess, {
+    name: 'VTU Exam',
+    academicYear: '2026-27',
+    startDate: '2026-12-01',
+    endDate: '2026-12-10',
+  });
+  const duty = await service.createDuty(adminAccess, {
+    sessionId: session.id,
+    date: '2026-12-01',
+    sessionTime: 'MORNING',
+    facultyId: FAC_1,
+  });
+  await service.requestSwap(facultyAccess, duty.id, {
+    swapWithFacultyId: FAC_2,
+    reason: 'University meeting that morning',
+  });
+  for (const employeeId of [FAC_1, FAC_2])
+    for (const scope of ['department', 'all'] as const)
+      for (const decision of ['APPROVED', 'REJECTED'] as const)
+        await assert.rejects(
+          service.decideSwap(
+            { scope, userId: randomUUID(), employeeId, departmentId: 1 },
+            duty.id,
+            { decision },
+          ),
+          { status: 403 },
+        );
+  assert.equal(duties[0]!.facultyId, FAC_1);
+
+  // The Principal or HR Admin still can.
+  const decided = await service.decideSwap(adminAccess, duty.id, {
+    decision: 'APPROVED',
+  });
+  assert.equal(decided.facultyId, FAC_2);
 });

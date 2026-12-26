@@ -2,6 +2,11 @@ import { HttpError } from '../../common/http-error.js';
 import { z } from 'zod';
 import { writeAudit } from '../../common/audit.js';
 import type { PrismaClient } from '../../generated/prisma/client.js';
+import {
+  actingHodSelect,
+  isActingHod,
+  withActingHodGrants,
+} from '../departments/acting-hod.js';
 
 export interface AuthUser {
   id: string;
@@ -14,6 +19,8 @@ export interface AuthUser {
   /** Linked employee record and its department; null for system accounts. */
   employeeId: string | null;
   departmentId: number | null;
+  /** Acting HOD of their department today; the role does not change. */
+  actingHod?: boolean;
   /** Employee display name; absent for system accounts. */
   name?: string;
 }
@@ -67,21 +74,28 @@ export interface AuthRepository {
   ): Promise<void>;
 }
 
-const userSelect = {
-  id: true,
-  email: true,
-  authVersion: true,
-  status: true,
-  role: {
-    select: {
-      name: true,
-      permissions: { select: { permission: { select: { key: true } } } },
+// A function, because the Acting HOD dates depend on today.
+const userSelect = () =>
+  ({
+    id: true,
+    email: true,
+    authVersion: true,
+    status: true,
+    role: {
+      select: {
+        name: true,
+        permissions: { select: { permission: { select: { key: true } } } },
+      },
     },
-  },
-  employee: {
-    select: { id: true, departmentId: true, firstName: true, lastName: true },
-  },
-} as const;
+    employee: {
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        ...actingHodSelect(),
+      },
+    },
+  }) as const;
 
 type SelectedUser = {
   id: string;
@@ -94,22 +108,25 @@ type SelectedUser = {
     departmentId: number;
     firstName: string;
     lastName: string;
+    status: string;
+    hodDelegationsReceived: { departmentId: number }[];
   } | null;
 };
-const toAuthUser = <T extends SelectedUser>({
-  role,
-  employee,
-  ...rest
-}: T) => ({
-  ...rest,
-  role: role.name,
-  permissions: role.permissions.map(({ permission }) => permission.key),
-  employeeId: employee?.id ?? null,
-  departmentId: employee?.departmentId ?? null,
-  ...(employee && {
-    name: `${employee.firstName} ${employee.lastName}`.trim(),
-  }),
-});
+const toAuthUser = <T extends SelectedUser>({ role, employee, ...rest }: T) => {
+  const permissions = role.permissions.map(({ permission }) => permission.key);
+  const actingHod = employee !== null && isActingHod(employee);
+  return {
+    ...rest,
+    role: role.name,
+    permissions: actingHod ? withActingHodGrants(permissions) : permissions,
+    ...(actingHod && { actingHod }),
+    employeeId: employee?.id ?? null,
+    departmentId: employee?.departmentId ?? null,
+    ...(employee && {
+      name: `${employee.firstName} ${employee.lastName}`.trim(),
+    }),
+  };
+};
 
 export function createPrismaAuthRepository(
   prisma: PrismaClient,
@@ -120,7 +137,7 @@ export function createPrismaAuthRepository(
         where: identifier.includes('@')
           ? { email: identifier.toLowerCase() }
           : { employee: { employeeCode: identifier.toUpperCase() } },
-        select: { ...userSelect, passwordHash: true },
+        select: { ...userSelect(), passwordHash: true },
       });
       return user && toAuthUser(user);
     },
@@ -129,7 +146,7 @@ export function createPrismaAuthRepository(
       if (!z.uuid().safeParse(id).success) return null;
       const user = await prisma.user.findUnique({
         where: { id },
-        select: userSelect,
+        select: userSelect(),
       });
       return user && toAuthUser(user);
     },

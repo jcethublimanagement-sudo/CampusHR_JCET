@@ -1,7 +1,10 @@
 import { escapeCsvCell } from '../../common/csv.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
-import type { Notifier } from '../notifications/notifications.service.js';
+import type {
+  GroupNotifier,
+  Notifier,
+} from '../notifications/notifications.service.js';
 import {
   autoAllotSchema,
   createDutySchema,
@@ -56,8 +59,30 @@ export interface ExamDutyService {
 
 export function createExamDutyService(
   repo: ExamDutyRepository,
-  notifier?: Notifier,
+  notifier?: Notifier & GroupNotifier,
 ): ExamDutyService {
+  function assertOwnDepartment(
+    access: Access,
+    departmentId: number | undefined,
+    message: string,
+  ) {
+    if (access.scope !== 'department') return;
+    if (access.departmentId === null || departmentId !== access.departmentId)
+      throw new HttpError(403, 'FORBIDDEN', message);
+  }
+
+  async function findActiveFaculty(id: string) {
+    const faculty = await repo.findFacultyById(id);
+    if (!faculty || faculty.status !== 'ACTIVE') {
+      throw new HttpError(
+        404,
+        'NOT_FOUND',
+        'This person is not on the current staff list.',
+      );
+    }
+    return faculty;
+  }
+
   return {
     async listSessions() {
       return repo.listSessions();
@@ -126,6 +151,12 @@ export function createExamDutyService(
           'Faculty cannot self-assign exam duties.',
         );
       }
+      const faculty = await findActiveFaculty(input.facultyId);
+      assertOwnDepartment(
+        access,
+        faculty.departmentId,
+        'You can only assign exam duty in your own department.',
+      );
 
       const session = await repo.findSessionById(input.sessionId);
       if (!session) {
@@ -189,14 +220,12 @@ export function createExamDutyService(
       });
 
       if (notifier) {
-        await notifier
-          .notifyEmployee(input.facultyId, {
-            kind: 'exam.duty.assigned',
-            title: 'Exam Invigilation Duty Assigned',
-            body: `You have been assigned ${role} duty on ${input.date} (${sessionTime}). Reporting time: ${reportingTime}.`,
-            link: '/exam-duty',
-          })
-          .catch(() => {});
+        await notifier.notifyEmployee(input.facultyId, {
+          kind: 'exam.duty.assigned',
+          title: 'Exam Invigilation Duty Assigned',
+          body: `You have been assigned ${role} duty on ${input.date} (${sessionTime}). Reporting time: ${reportingTime}.`,
+          link: '/exam-duty',
+        });
       }
 
       return duty;
@@ -209,6 +238,13 @@ export function createExamDutyService(
           403,
           'FORBIDDEN',
           'Only exam administrators and HODs can run auto-allotment.',
+        );
+      }
+      if (access.scope === 'department' && access.departmentId === null) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'No department assigned to this account.',
         );
       }
 
@@ -286,18 +322,17 @@ export function createExamDutyService(
           remarks: 'Auto-allotted via Fair Allocation Engine',
         });
         allotted.push(duty);
-
-        if (notifier) {
-          notifier
-            .notifyEmployee(candidate.id, {
-              kind: 'exam.duty.assigned',
-              title: 'Exam Invigilation Duty Assigned',
-              body: `You are allotted exam duty on ${input.date} (${sessionTime}). Reporting: ${reportingTime}.`,
-              link: '/exam-duty',
-            })
-            .catch(() => {});
-        }
       }
+
+      await notifier?.notifyEmployees(
+        allotted.map(({ facultyId }) => ({
+          employeeId: facultyId,
+          kind: 'exam.duty.assigned',
+          title: 'Exam Invigilation Duty Assigned',
+          body: `You are allotted exam duty on ${input.date} (${sessionTime}). Reporting: ${reportingTime}.`,
+          link: '/exam-duty',
+        })),
+      );
 
       return {
         allottedCount: allotted.length,
@@ -320,6 +355,11 @@ export function createExamDutyService(
           'You can only request a swap for your own exam duty.',
         );
       }
+      assertOwnDepartment(
+        access,
+        duty.faculty?.departmentId,
+        'You can only request swaps for exam duty in your own department.',
+      );
 
       if (duty.facultyId === input.swapWithFacultyId) {
         throw new HttpError(
@@ -328,6 +368,7 @@ export function createExamDutyService(
           'Cannot swap duty with yourself.',
         );
       }
+      await findActiveFaculty(input.swapWithFacultyId);
 
       const dutyDate = new Date(duty.date);
 
@@ -363,14 +404,12 @@ export function createExamDutyService(
       });
 
       if (notifier) {
-        notifier
-          .notifyEmployee(input.swapWithFacultyId, {
-            kind: 'exam.duty.swap_request',
-            title: 'Exam Duty Swap Request',
-            body: `A colleague requested an exam duty swap with you on ${dutyDate.toISOString().slice(0, 10)}.`,
-            link: '/exam-duty',
-          })
-          .catch(() => {});
+        await notifier.notifyEmployee(input.swapWithFacultyId, {
+          kind: 'exam.duty.swap_request',
+          title: 'Exam Duty Swap Request',
+          body: `A colleague requested an exam duty swap with you on ${dutyDate.toISOString().slice(0, 10)}.`,
+          link: '/exam-duty',
+        });
       }
 
       return updated;
@@ -390,6 +429,11 @@ export function createExamDutyService(
       if (!duty) {
         throw new HttpError(404, 'NOT_FOUND', 'Exam duty not found.');
       }
+      assertOwnDepartment(
+        access,
+        duty.faculty?.departmentId,
+        'You can only decide swaps in your own department.',
+      );
       if (duty.status !== 'SWAP_REQUESTED' || !duty.swapWithFacultyId) {
         throw new HttpError(
           400,
@@ -397,8 +441,23 @@ export function createExamDutyService(
           'No pending swap request on this duty.',
         );
       }
+      if (
+        access.employeeId === duty.facultyId ||
+        access.employeeId === duty.swapWithFacultyId
+      ) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'You are part of this swap. Ask the Principal or HR Admin to decide it.',
+        );
+      }
 
       if (input.decision === 'APPROVED') {
+        assertOwnDepartment(
+          access,
+          duty.swapWithFaculty?.departmentId,
+          'This swap moves the duty to another department. Ask the Principal or HR Admin to approve it.',
+        );
         const updated = await repo.executeSwap(
           dutyId,
           duty.swapWithFacultyId,
@@ -406,23 +465,19 @@ export function createExamDutyService(
         );
 
         if (notifier) {
-          notifier
-            .notifyEmployee(duty.facultyId, {
-              kind: 'exam.duty.swap_approved',
-              title: 'Exam Duty Swap Approved',
-              body: `Your swap request for ${new Date(duty.date).toISOString().slice(0, 10)} has been approved.`,
-              link: '/exam-duty',
-            })
-            .catch(() => {});
+          await notifier.notifyEmployee(duty.facultyId, {
+            kind: 'exam.duty.swap_approved',
+            title: 'Exam Duty Swap Approved',
+            body: `Your swap request for ${new Date(duty.date).toISOString().slice(0, 10)} has been approved.`,
+            link: '/exam-duty',
+          });
 
-          notifier
-            .notifyEmployee(duty.swapWithFacultyId, {
-              kind: 'exam.duty.assigned',
-              title: 'Exam Duty Reassigned (Swap Approved)',
-              body: `You are now assigned exam duty on ${new Date(duty.date).toISOString().slice(0, 10)}.`,
-              link: '/exam-duty',
-            })
-            .catch(() => {});
+          await notifier.notifyEmployee(duty.swapWithFacultyId, {
+            kind: 'exam.duty.assigned',
+            title: 'Exam Duty Reassigned (Swap Approved)',
+            body: `You are now assigned exam duty on ${new Date(duty.date).toISOString().slice(0, 10)}.`,
+            link: '/exam-duty',
+          });
         }
 
         return updated;
@@ -435,14 +490,12 @@ export function createExamDutyService(
       });
 
       if (notifier) {
-        notifier
-          .notifyEmployee(duty.facultyId, {
-            kind: 'exam.duty.swap_rejected',
-            title: 'Exam Duty Swap Rejected',
-            body: `Your swap request for ${new Date(duty.date).toISOString().slice(0, 10)} was rejected.`,
-            link: '/exam-duty',
-          })
-          .catch(() => {});
+        await notifier.notifyEmployee(duty.facultyId, {
+          kind: 'exam.duty.swap_rejected',
+          title: 'Exam Duty Swap Rejected',
+          body: `Your swap request for ${new Date(duty.date).toISOString().slice(0, 10)} was rejected.`,
+          link: '/exam-duty',
+        });
       }
 
       return updated;

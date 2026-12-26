@@ -87,7 +87,34 @@ function createMemoryCalendarRepository(): AcademicCalendarRepository {
     },
   ];
 
-  return {
+  const repository: AcademicCalendarRepository = {
+    atomically: (work) => work(repository),
+    async audit() {},
+    async countAppraisals() {
+      return 0;
+    },
+    async countOfficialDuty() {
+      return 0;
+    },
+    async deleteAcademicYear(id) {
+      academicYears.splice(
+        academicYears.findIndex((y) => y.id === id),
+        1,
+      );
+    },
+    async deleteSemester(id) {
+      semesters.splice(
+        semesters.findIndex((s) => s.id === id),
+        1,
+      );
+    },
+    async renameRestrictedHolidayYear(from, to) {
+      restrictedHolidays
+        .filter((r) => r.annualYear === from)
+        .forEach((r) => {
+          r.annualYear = to;
+        });
+    },
     async findAcademicYears() {
       return [...academicYears];
     },
@@ -282,36 +309,6 @@ function createMemoryCalendarRepository(): AcademicCalendarRepository {
     async findCalendarDayById(id) {
       return calendarDays.find((d) => d.id === id) ?? null;
     },
-    async findCalendarDayByDate(date, options) {
-      const dateStr = date.toISOString().split('T')[0]!;
-      const matches = calendarDays.filter(
-        (d) => d.date.toISOString().split('T')[0] === dateStr,
-      );
-      if (matches.length === 0) return null;
-
-      const applicableMatches = options?.appliesToEmployeeType
-        ? matches.filter(
-            (d) =>
-              !d.appliesToEmployeeType ||
-              d.appliesToEmployeeType === 'ALL' ||
-              d.appliesToEmployeeType.toUpperCase() ===
-                options.appliesToEmployeeType!.toUpperCase(),
-          )
-        : matches;
-
-      if (applicableMatches.length === 0) return null;
-
-      if (options?.departmentId) {
-        const deptMatch = applicableMatches.find(
-          (d) => d.departmentId === options.departmentId,
-        );
-        if (deptMatch) return deptMatch;
-      }
-      return (
-        applicableMatches.find((d) => d.departmentId === null) ??
-        applicableMatches[0]!
-      );
-    },
     async findCalendarDaysByDateRange(startDate, endDate, options) {
       let matches = calendarDays.filter(
         (d) => d.date >= startDate && d.date <= endDate,
@@ -336,30 +333,10 @@ function createMemoryCalendarRepository(): AcademicCalendarRepository {
       }
       return matches;
     },
-    async createCalendarDay(data: Prisma.CalendarDayCreateInput) {
-      const record: CalendarDayRecord = {
-        id: randomUUID(),
-        date: data.date as Date,
-        academicYearId: data.academicYear.connect!.id!,
-        semesterId: data.semester?.connect?.id ?? null,
-        dayType: data.dayType as CalendarDayType,
-        title: data.title ?? null,
-        description: data.description ?? null,
-        isWorkingDay: data.isWorkingDay,
-        departmentId: data.department?.connect?.id ?? null,
-        appliesToEmployeeType: data.appliesToEmployeeType ?? 'ALL',
-        source: data.source ?? 'MANUAL',
-        createdById: data.createdBy?.connect?.id ?? null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      calendarDays.push(record);
-      return record;
-    },
-    async createManyCalendarDays(daysData) {
+    async createCalendarDays(daysData) {
       for (const d of daysData) {
         calendarDays.push({
-          id: randomUUID(),
+          id: d.id!,
           date: d.date as Date,
           academicYearId: d.academicYearId,
           semesterId: d.semesterId ?? null,
@@ -375,7 +352,6 @@ function createMemoryCalendarRepository(): AcademicCalendarRepository {
           updatedAt: new Date(),
         });
       }
-      return daysData.length;
     },
     async updateCalendarDay(id, data: Prisma.CalendarDayUpdateInput) {
       const idx = calendarDays.findIndex((d) => d.id === id);
@@ -388,6 +364,7 @@ function createMemoryCalendarRepository(): AcademicCalendarRepository {
             : calendarDays[idx]!.departmentId;
       const updated: CalendarDayRecord = {
         ...calendarDays[idx]!,
+        ...(data.date !== undefined ? { date: data.date as Date } : {}),
         ...(data.dayType !== undefined
           ? { dayType: data.dayType as CalendarDayType }
           : {}),
@@ -412,36 +389,45 @@ function createMemoryCalendarRepository(): AcademicCalendarRepository {
       calendarDays[idx] = updated;
       return updated;
     },
-    async deleteCalendarDay(id) {
-      const idx = calendarDays.findIndex((d) => d.id === id);
-      if (idx === -1) throw new Error('Not found');
-      const [deleted] = calendarDays.splice(idx, 1);
-      return deleted!;
+    async deleteCalendarDays(ids) {
+      for (const id of ids) {
+        calendarDays.splice(
+          calendarDays.findIndex((d) => d.id === id),
+          1,
+        );
+        const holiday = restrictedHolidays.findIndex(
+          (r) => r.calendarDayId === id,
+        );
+        if (holiday !== -1) restrictedHolidays.splice(holiday, 1);
+      }
     },
 
-    async findRestrictedHolidays(annualYear) {
-      return annualYear
-        ? restrictedHolidays.filter((r) => r.annualYear === annualYear)
-        : [...restrictedHolidays];
+    async findRestrictedHolidays({ annualYear, startDate, endDate } = {}) {
+      return restrictedHolidays.filter(
+        (r) =>
+          (!annualYear || r.annualYear === annualYear) &&
+          (!startDate || r.date >= startDate) &&
+          (!endDate || r.date <= endDate),
+      );
     },
     async findRestrictedHolidayById(id) {
       return restrictedHolidays.find((r) => r.id === id) ?? null;
     },
-    async createRestrictedHoliday(data: Prisma.RestrictedHolidayCreateInput) {
-      const record: RestrictedHolidayRecord = {
-        id: randomUUID(),
-        calendarDayId: data.calendarDay?.connect?.id ?? null,
-        name: data.name,
-        date: data.date as Date,
-        active: data.active ?? true,
-        annualYear: data.annualYear,
-        eligibleEmployeeTypes: data.eligibleEmployeeTypes ?? 'ALL',
-        description: data.description ?? null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      restrictedHolidays.push(record);
-      return record;
+    async createRestrictedHolidays(rows) {
+      for (const r of rows) {
+        restrictedHolidays.push({
+          id: r.id ?? randomUUID(),
+          calendarDayId: r.calendarDayId ?? null,
+          name: r.name,
+          date: r.date as Date,
+          active: r.active ?? true,
+          annualYear: r.annualYear,
+          eligibleEmployeeTypes: r.eligibleEmployeeTypes ?? 'ALL',
+          description: r.description ?? null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+      }
     },
     async updateRestrictedHoliday(
       id,
@@ -475,8 +461,7 @@ function createMemoryCalendarRepository(): AcademicCalendarRepository {
     async deleteRestrictedHoliday(id) {
       const idx = restrictedHolidays.findIndex((r) => r.id === id);
       if (idx === -1) throw new Error('Not found');
-      const [deleted] = restrictedHolidays.splice(idx, 1);
-      return deleted!;
+      restrictedHolidays.splice(idx, 1);
     },
 
     async getWeeklyWorkingPatterns() {
@@ -506,6 +491,7 @@ function createMemoryCalendarRepository(): AcademicCalendarRepository {
       return record;
     },
   };
+  return repository;
 }
 
 const adminAccess: Access = {
@@ -605,7 +591,7 @@ test('Domain Rules: Special Working Day overrides normal weekly off', async () =
   const repo = createMemoryCalendarRepository();
   const service = createAcademicCalendarService(repo);
 
-  const year = await service.createAcademicYear(adminAccess, {
+  await service.createAcademicYear(adminAccess, {
     name: '2026–27',
     startDate: '2026-08-01',
     endDate: '2027-07-31',
@@ -620,7 +606,6 @@ test('Domain Rules: Special Working Day overrides normal weekly off', async () =
   // Administration declares 2026-11-08 as a SPECIAL_WORKING_DAY (e.g. compensatory working day)
   await service.createCalendarDay(adminAccess, {
     date: '2026-11-08',
-    academicYearId: year.id,
     dayType: 'SPECIAL_WORKING_DAY',
     title: 'Compensatory Working Day for Tech Fest',
     isWorkingDay: true,
@@ -639,7 +624,7 @@ test('Domain Rules: Public Holiday forces isWorkingDay = false', async () => {
   const repo = createMemoryCalendarRepository();
   const service = createAcademicCalendarService(repo);
 
-  const year = await service.createAcademicYear(adminAccess, {
+  await service.createAcademicYear(adminAccess, {
     name: '2026–27',
     startDate: '2026-08-01',
     endDate: '2027-07-31',
@@ -652,7 +637,6 @@ test('Domain Rules: Public Holiday forces isWorkingDay = false', async () => {
   // Administration declares Public Holiday (Deepavali)
   await service.createCalendarDay(adminAccess, {
     date: '2026-11-11',
-    academicYearId: year.id,
     dayType: 'PUBLIC_HOLIDAY',
     title: 'Deepavali',
     isWorkingDay: false,
@@ -671,7 +655,7 @@ test('Domain Rules: Contradictory classifications on same date and scope are rej
   const repo = createMemoryCalendarRepository();
   const service = createAcademicCalendarService(repo);
 
-  const year = await service.createAcademicYear(adminAccess, {
+  await service.createAcademicYear(adminAccess, {
     name: '2026–27',
     startDate: '2026-08-01',
     endDate: '2027-07-31',
@@ -679,7 +663,6 @@ test('Domain Rules: Contradictory classifications on same date and scope are rej
 
   await service.createCalendarDay(adminAccess, {
     date: '2026-11-14',
-    academicYearId: year.id,
     dayType: 'INSTITUTIONAL_EVENT',
     title: 'Annual Sports Day',
     isWorkingDay: true,
@@ -690,7 +673,6 @@ test('Domain Rules: Contradictory classifications on same date and scope are rej
     () =>
       service.createCalendarDay(adminAccess, {
         date: '2026-11-14',
-        academicYearId: year.id,
         dayType: 'PUBLIC_HOLIDAY',
         title: 'Conflicting Holiday',
         isWorkingDay: false,
@@ -703,7 +685,7 @@ test('Domain Rules: Restricted Holiday creates master entry and separates from P
   const repo = createMemoryCalendarRepository();
   const service = createAcademicCalendarService(repo);
 
-  const year = await service.createAcademicYear(adminAccess, {
+  await service.createAcademicYear(adminAccess, {
     name: '2026–27',
     startDate: '2026-08-01',
     endDate: '2027-07-31',
@@ -712,7 +694,6 @@ test('Domain Rules: Restricted Holiday creates master entry and separates from P
   // 2026-11-18 is Wednesday
   await service.createCalendarDay(adminAccess, {
     date: '2026-11-18',
-    academicYearId: year.id,
     dayType: 'RESTRICTED_HOLIDAY',
     title: 'Guru Nanak Jayanti',
     isWorkingDay: true, // institutional calendar day is regular working day unless taken
@@ -731,7 +712,7 @@ test('Domain Rules: Examination period does not automatically mean non-working',
   const repo = createMemoryCalendarRepository();
   const service = createAcademicCalendarService(repo);
 
-  const year = await service.createAcademicYear(adminAccess, {
+  await service.createAcademicYear(adminAccess, {
     name: '2026–27',
     startDate: '2026-08-01',
     endDate: '2027-07-31',
@@ -739,7 +720,6 @@ test('Domain Rules: Examination period does not automatically mean non-working',
 
   await service.createCalendarDay(adminAccess, {
     date: '2026-12-15',
-    academicYearId: year.id,
     dayType: 'EXAMINATION',
     title: 'VTU Theory Examination',
     isWorkingDay: true, // Working for faculty
@@ -754,7 +734,7 @@ test('Integration: getWorkingDaysBetween and getNonWorkingDaysBetween calculatio
   const repo = createMemoryCalendarRepository();
   const service = createAcademicCalendarService(repo);
 
-  const year = await service.createAcademicYear(adminAccess, {
+  await service.createAcademicYear(adminAccess, {
     name: '2026–27',
     startDate: '2026-08-01',
     endDate: '2027-07-31',
@@ -777,7 +757,6 @@ test('Integration: getWorkingDaysBetween and getNonWorkingDaysBetween calculatio
   // Now declare Wednesday (2026-11-11) as PUBLIC_HOLIDAY
   await service.createCalendarDay(adminAccess, {
     date: '2026-11-11',
-    academicYearId: year.id,
     dayType: 'PUBLIC_HOLIDAY',
     title: 'Public Holiday',
     isWorkingDay: false,
@@ -793,7 +772,6 @@ test('Integration: getWorkingDaysBetween and getNonWorkingDaysBetween calculatio
   // Now declare Sunday (2026-11-15) as SPECIAL_WORKING_DAY
   await service.createCalendarDay(adminAccess, {
     date: '2026-11-15',
-    academicYearId: year.id,
     dayType: 'SPECIAL_WORKING_DAY',
     title: 'Special Working Sunday',
     isWorkingDay: true,
@@ -828,7 +806,7 @@ test('Date-Range Entry: Vacation creates days across date range', async () => {
   const repo = createMemoryCalendarRepository();
   const service = createAcademicCalendarService(repo);
 
-  const year = await service.createAcademicYear(adminAccess, {
+  await service.createAcademicYear(adminAccess, {
     name: '2026–27',
     startDate: '2026-08-01',
     endDate: '2027-07-31',
@@ -838,7 +816,6 @@ test('Date-Range Entry: Vacation creates days across date range', async () => {
   const result = await service.createCalendarRange(adminAccess, {
     startDate: '2026-12-25',
     endDate: '2026-12-31',
-    academicYearId: year.id,
     dayType: 'VACATION',
     title: 'Winter Vacation',
     isWorkingDay: false,
@@ -1060,7 +1037,7 @@ test('Vacation & Scope: Vacation scoped to TEACHING does not make date non-worki
   const repo = createMemoryCalendarRepository();
   const service = createAcademicCalendarService(repo);
 
-  const year = await service.createAcademicYear(adminAccess, {
+  await service.createAcademicYear(adminAccess, {
     name: '2026–27',
     startDate: '2026-08-01',
     endDate: '2027-07-31',
@@ -1069,7 +1046,6 @@ test('Vacation & Scope: Vacation scoped to TEACHING does not make date non-worki
   // Declare mid-term vacation for TEACHING staff only on 2026-10-15 (Thursday)
   await service.createCalendarDay(adminAccess, {
     date: '2026-10-15',
-    academicYearId: year.id,
     dayType: 'VACATION',
     title: 'Faculty Mid-Term Recess',
     isWorkingDay: false,
@@ -1167,7 +1143,7 @@ test('Backend Scoping: Faculty cannot access unrelated department-only calendar 
     departmentId: 1, // CSE
   };
 
-  const year = await service.createAcademicYear(adminAccess, {
+  await service.createAcademicYear(adminAccess, {
     name: '2026–27',
     startDate: '2026-08-01',
     endDate: '2027-07-31',
@@ -1176,7 +1152,6 @@ test('Backend Scoping: Faculty cannot access unrelated department-only calendar 
   // Create an institution-wide public holiday
   await service.createCalendarDay(adminAccess, {
     date: '2026-08-15',
-    academicYearId: year.id,
     dayType: 'PUBLIC_HOLIDAY',
     title: 'Independence Day',
     isWorkingDay: false,
@@ -1186,7 +1161,6 @@ test('Backend Scoping: Faculty cannot access unrelated department-only calendar 
   // Create a CSE department-specific event (dept 1)
   const cseEvent = await service.createCalendarDay(adminAccess, {
     date: '2026-09-05',
-    academicYearId: year.id,
     dayType: 'ACADEMIC_EVENT',
     title: 'CSE Hackathon',
     isWorkingDay: true,
@@ -1196,7 +1170,6 @@ test('Backend Scoping: Faculty cannot access unrelated department-only calendar 
   // Create an ECE department-specific event (dept 2)
   const eceEvent = await service.createCalendarDay(adminAccess, {
     date: '2026-09-10',
-    academicYearId: year.id,
     dayType: 'ACADEMIC_EVENT',
     title: 'ECE Robotics Workshop',
     isWorkingDay: true,
@@ -1257,7 +1230,7 @@ test('Backend Scoping: HOD receives appropriate department-scoped records + inst
     departmentId: 2, // ECE
   };
 
-  const year = await service.createAcademicYear(adminAccess, {
+  await service.createAcademicYear(adminAccess, {
     name: '2026–27',
     startDate: '2026-08-01',
     endDate: '2027-07-31',
@@ -1265,7 +1238,6 @@ test('Backend Scoping: HOD receives appropriate department-scoped records + inst
 
   const instHoliday = await service.createCalendarDay(adminAccess, {
     date: '2026-10-02',
-    academicYearId: year.id,
     dayType: 'PUBLIC_HOLIDAY',
     title: 'Gandhi Jayanti',
     isWorkingDay: false,
@@ -1274,7 +1246,6 @@ test('Backend Scoping: HOD receives appropriate department-scoped records + inst
 
   const cseDay = await service.createCalendarDay(adminAccess, {
     date: '2026-10-10',
-    academicYearId: year.id,
     dayType: 'ACADEMIC_EVENT',
     title: 'CSE Symposium',
     isWorkingDay: true,
@@ -1283,7 +1254,6 @@ test('Backend Scoping: HOD receives appropriate department-scoped records + inst
 
   const eceDay = await service.createCalendarDay(adminAccess, {
     date: '2026-10-12',
-    academicYearId: year.id,
     dayType: 'ACADEMIC_EVENT',
     title: 'ECE Circuit Design Expo',
     isWorkingDay: true,
@@ -1329,7 +1299,7 @@ test('Backend Scoping: Non-Teaching staff does not incorrectly receive Teaching-
     departmentId: null,
   };
 
-  const year = await service.createAcademicYear(adminAccess, {
+  await service.createAcademicYear(adminAccess, {
     name: '2026–27',
     startDate: '2026-08-01',
     endDate: '2027-07-31',
@@ -1338,7 +1308,6 @@ test('Backend Scoping: Non-Teaching staff does not incorrectly receive Teaching-
   // Teaching-only vacation
   const teachingVacation = await service.createCalendarDay(adminAccess, {
     date: '2026-12-24',
-    academicYearId: year.id,
     dayType: 'VACATION',
     title: 'Faculty Winter Vacation',
     isWorkingDay: false,
@@ -1348,7 +1317,6 @@ test('Backend Scoping: Non-Teaching staff does not incorrectly receive Teaching-
   // All-staff holiday
   const allStaffVacation = await service.createCalendarDay(adminAccess, {
     date: '2026-12-25',
-    academicYearId: year.id,
     dayType: 'PUBLIC_HOLIDAY',
     title: 'Christmas',
     isWorkingDay: false,
@@ -1358,7 +1326,6 @@ test('Backend Scoping: Non-Teaching staff does not incorrectly receive Teaching-
   // Non-teaching special training day
   const nonTeachingTraining = await service.createCalendarDay(adminAccess, {
     date: '2026-12-26',
-    academicYearId: year.id,
     dayType: 'SPECIAL_WORKING_DAY',
     title: 'Lab Staff Safety Audit',
     isWorkingDay: true,
@@ -1369,7 +1336,6 @@ test('Backend Scoping: Non-Teaching staff does not incorrectly receive Teaching-
   await service.createRestrictedHoliday(adminAccess, {
     name: 'Special Teaching Commemoration',
     date: '2026-09-08',
-    annualYear: '2026–27',
     eligibleEmployeeTypes: 'TEACHING',
   });
 
@@ -1377,7 +1343,6 @@ test('Backend Scoping: Non-Teaching staff does not incorrectly receive Teaching-
   const generalRh = await service.createRestrictedHoliday(adminAccess, {
     name: 'Varamahalakshmi Vrata',
     date: '2026-08-28',
-    annualYear: '2026–27',
     eligibleEmployeeTypes: 'ALL',
   });
 
@@ -1446,7 +1411,7 @@ test('Backend Scoping: Principal, HR Admin, and Super Admin can query across all
     departmentId: null,
   };
 
-  const year = await service.createAcademicYear(superAdminAccess, {
+  await service.createAcademicYear(superAdminAccess, {
     name: '2026–27',
     startDate: '2026-08-01',
     endDate: '2027-07-31',
@@ -1454,7 +1419,6 @@ test('Backend Scoping: Principal, HR Admin, and Super Admin can query across all
 
   const cseDay = await service.createCalendarDay(superAdminAccess, {
     date: '2026-09-01',
-    academicYearId: year.id,
     dayType: 'ACADEMIC_EVENT',
     title: 'CSE Orientation',
     isWorkingDay: true,
@@ -1463,7 +1427,6 @@ test('Backend Scoping: Principal, HR Admin, and Super Admin can query across all
 
   const eceDay = await service.createCalendarDay(superAdminAccess, {
     date: '2026-09-02',
-    academicYearId: year.id,
     dayType: 'ACADEMIC_EVENT',
     title: 'ECE Orientation',
     isWorkingDay: true,
@@ -1472,7 +1435,6 @@ test('Backend Scoping: Principal, HR Admin, and Super Admin can query across all
 
   const teachingDay = await service.createCalendarDay(superAdminAccess, {
     date: '2026-09-03',
-    academicYearId: year.id,
     dayType: 'VACATION',
     title: 'Faculty Research Break',
     isWorkingDay: false,

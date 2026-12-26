@@ -1,6 +1,8 @@
+import { campusDay } from '../../common/campus-time.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { Access } from '../auth/auth.service.js';
+import { hasHodReviewer, type HodReviewer } from '../departments/acting-hod.js';
 import type { RoleName } from '../auth/permissions.js';
 import type { Notifier } from '../notifications/notifications.service.js';
 import type {
@@ -15,12 +17,12 @@ import {
 import { createLeaveRollover } from './leave-rollover.js';
 import {
   APPROVER_CHAIN,
+  applicationDay,
   countCalendarDays,
   countLeaveDays,
   daysByYear,
   hidePrivateDetails,
   isParentalLeave,
-  noticeDays,
   needsApprovedPolicy,
   yearBalance,
 } from './leave.rules.js';
@@ -47,14 +49,22 @@ const changed = () =>
     'This request has just been decided or cancelled. Refresh to see it.',
   );
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** No policy asks for more notice than this (leave.schema.ts allows 60). */
+const NOTICE_WINDOW_DAYS = 366;
+
 const toDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 const formatDays = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`;
 
-/** `viewer` is whoever will read the result; see hidePrivateDetails. */
+/**
+ * `viewer` is whoever will read the result; see hidePrivateDetails.
+ * `canDecide` tells the apps whether this request waits for the viewer.
+ */
 export function toRequestDto(
   record: RequestRecord,
-  viewer: Pick<Access, 'employeeId' | 'role'>,
+  viewer: Pick<Access, 'employeeId' | 'role' | 'actingHod'>,
+  canDecide = false,
 ) {
   const request = hidePrivateDetails(record, viewer);
   const req = request as Record<string, unknown>;
@@ -111,6 +121,7 @@ export function toRequestDto(
         : decision.decider.email,
     })),
     createdAt: request.createdAt,
+    canDecide,
   };
 }
 
@@ -145,6 +156,65 @@ function readScope(access: Access): Prisma.LeaveRequestWhereInput | null {
   }
 }
 
+const categoryOf = (employee: object) =>
+  (employee as { designation?: { category?: string } }).designation?.category ??
+  'TEACHING';
+
+/**
+ * The step `access` may decide now, or null. `final` ends the request when
+ * approved: the Principal's word is final, and HR Admin standing in for a
+ * missing HOD is also the last approver.
+ */
+function stepFor(
+  access: Access,
+  role: string | undefined,
+  request: Pick<
+    RequestRecord,
+    'status' | 'employeeId' | 'departmentId' | 'pendingRole'
+  >,
+  reviewers: HodReviewer[],
+): { role: string; final: boolean } | null {
+  const { pendingRole, departmentId, employeeId } = request;
+  if (
+    request.status !== 'PENDING' ||
+    !pendingRole ||
+    !role ||
+    employeeId === access.employeeId
+  )
+    return null;
+  if (
+    pendingRole === 'HOD'
+      ? (role === 'HOD' || access.actingHod) &&
+        departmentId === access.departmentId
+      : pendingRole === role
+  )
+    return { role: pendingRole, final: false };
+  if (role === 'Principal') return { role, final: true };
+  if (
+    role === 'HR Admin' &&
+    pendingRole === 'HOD' &&
+    !hasHodReviewer(reviewers, departmentId, employeeId)
+  )
+    return { role, final: true };
+  return null;
+}
+
+/** Requests at the HOD step that nobody in the department can take. */
+function withoutHodWhere(
+  reviewers: HodReviewer[],
+): Prisma.LeaveRequestWhereInput {
+  return {
+    pendingRole: 'HOD',
+    OR: [
+      { departmentId: { notIn: reviewers.map((r) => r.departmentId) } },
+      // The only reviewer cannot decide their own request.
+      ...reviewers
+        .filter((r) => !hasHodReviewer(reviewers, r.departmentId, r.employeeId))
+        .map(({ departmentId, employeeId }) => ({ departmentId, employeeId })),
+    ],
+  };
+}
+
 type RequestDto = ReturnType<typeof toRequestDto>;
 
 /** For notifications, which may show on a locked phone. */
@@ -177,15 +247,34 @@ export function createLeaveService(
     return (await repo.user(userId))?.role.name;
   }
 
+  /** The requests as `access` sees them. */
+  async function toDtos(access: Access, rows: RequestRecord[]) {
+    const role = access.role ?? (await roleOf(access.userId));
+    const reviewers =
+      role === 'HR Admin' && rows.some((r) => r.pendingRole === 'HOD')
+        ? await repo.hodReviewers()
+        : [];
+    return rows.map((row) =>
+      toRequestDto(row, access, stepFor(access, role, row, reviewers) !== null),
+    );
+  }
+
   /** Pending requests the user decides next (never their own). */
   async function awaitingWhere(
     access: Access,
   ): Promise<Prisma.LeaveRequestWhereInput> {
-    const role = await roleOf(access.userId);
+    const role = (await roleOf(access.userId)) ?? '-';
     return {
       status: 'PENDING',
-      pendingRole: role ?? '-',
-      ...(role === 'HOD' ? { departmentId: access.departmentId ?? -1 } : {}),
+      OR: [
+        ...(role === 'HOD' ? [] : [{ pendingRole: role }]),
+        ...(role === 'HOD' || access.actingHod
+          ? [{ pendingRole: 'HOD', departmentId: access.departmentId ?? -1 }]
+          : []),
+        ...(role === 'HR Admin'
+          ? [withoutHodWhere(await repo.hodReviewers())]
+          : []),
+      ],
       ...(access.employeeId ? { NOT: { employeeId: access.employeeId } } : {}),
     };
   }
@@ -204,6 +293,67 @@ export function createLeaveService(
     return calendarService.getWorkingDaysBetween(start, end, context);
   }
 
+  /**
+   * Days of notice between now and `start`. Weekly offs and holidays do not
+   * count, so Monday's leave cannot be applied for on Sunday. Vacation days do:
+   * teachers can still apply for later leave during a vacation.
+   */
+  async function noticeDays(start: Date, context: CalendarContext) {
+    const from = applicationDay();
+    const until = new Date(
+      Math.min(
+        start.getTime() - DAY_MS,
+        from.getTime() + NOTICE_WINDOW_DAYS * DAY_MS,
+      ),
+    );
+    if (until < from) return 0;
+    if (!calendarService) return countLeaveDays(from, until, false);
+    const { days, outside } = await calendarService.countVacationDays(
+      from,
+      until,
+      context,
+    );
+    return days + outside.length;
+  }
+
+  /** Vacation Leave days; refused outside the vacations HR declared. */
+  async function vacationDays(
+    start: Date,
+    end: Date,
+    halfDay: boolean,
+    context: CalendarContext,
+  ) {
+    if (!calendarService) return countLeaveDays(start, end, halfDay);
+    const { days, outside } = await calendarService.countVacationDays(
+      start,
+      end,
+      context,
+    );
+    if (outside.length > 0) {
+      throw invalid(
+        `Vacation Leave can be taken only inside a vacation that HR has declared. ${outside[0]} is not in one.`,
+      );
+    }
+    return halfDay ? days / 2 : days;
+  }
+
+  /** The active restricted holiday on `date` that this person may take. */
+  async function restrictedHolidayOn(
+    date: Date,
+    calendar: AcademicCalendarService,
+    { employeeType }: CalendarContext,
+  ) {
+    const holiday = (
+      await calendar.getRestrictedHolidays(date, date, { employeeType })
+    ).find(({ active }) => active);
+    if (!holiday) {
+      throw invalid(
+        `${isoDate(date)} is not a restricted holiday. Choose one from HR's list.`,
+      );
+    }
+    return holiday;
+  }
+
   async function assertTypeFree(
     input: { code?: string; name?: string },
     exceptId?: number,
@@ -218,6 +368,171 @@ export function createLeaveService(
           : `A leave type named ${clash.name} already exists.`,
       );
     }
+  }
+
+  /** Checks a request against the rules and counts its days. */
+  async function checkRequest(access: Access, input: LeaveApplyInput) {
+    const user = await repo.user(access.userId);
+    const employee = user?.employee;
+    if (!employee || employee.status !== 'ACTIVE') {
+      throw forbidden('Your login is not linked to an active employee.');
+    }
+    const category = categoryOf(employee);
+    const usualChain = APPROVER_CHAIN[user.role.name as RoleName];
+    if (!usualChain) throw forbidden('Your role does not apply for leave.');
+    // Without an HOD, or when the applicant is standing in for them, the next
+    // approver starts.
+    const skipsHod =
+      usualChain[0] === 'HOD' &&
+      (access.actingHod ||
+        !hasHodReviewer(
+          await repo.hodReviewers(employee.departmentId),
+          employee.departmentId,
+          employee.id,
+        ));
+    const chain = skipsHod ? usualChain.slice(1) : usualChain;
+    const type = await repo.findType(input.leaveTypeId);
+    if (!type?.active) throw invalid('Choose a leave type in use.');
+    if (input.halfDay && !type.allowHalfDay) {
+      throw invalid(`${type.name} cannot be taken as a half day.`);
+    }
+    // Non-teaching staff use compensatory off instead of OOD and ODE.
+    if (category === 'NON_TEACHING' && type.code in SEMESTER_LIMIT) {
+      throw invalid(`${type.name} is for teaching staff only.`);
+    }
+    const start = toDate(input.startDate);
+    const end = toDate(input.endDate);
+    const context = {
+      departmentId: employee.departmentId,
+      employeeType: category,
+    };
+    const year = start.getUTCFullYear();
+    const parental = isParentalLeave(type.code);
+    if (end.getUTCFullYear() > (parental ? year + 1 : year)) {
+      throw invalid(
+        parental
+          ? 'This leave can continue into the next year only.'
+          : 'Leave across 31 December: apply separately for each year.',
+      );
+    }
+
+    const policy = (
+      await policyService?.getApplicablePolicies(
+        access,
+        employee.id,
+        String(year),
+        start,
+      )
+    )?.find((p) => p.code === type.code);
+    if (
+      policyService &&
+      needsApprovedPolicy(type.code) &&
+      policy?.approvalStatus !== 'APPROVED'
+    ) {
+      throw policyNotApproved(
+        `${type.name} cannot be used on ${isoDate(start)}: no approved policy covers that date. Ask HR.`,
+      );
+    }
+
+    // The policy decides whether Sundays and holidays count.
+    const inCalendarDays = policy?.entitlementUnit === 'CALENDAR_DAYS';
+    if (inCalendarDays && input.halfDay) {
+      throw invalid(
+        `${type.name} counts calendar days, so it cannot be taken as a half day.`,
+      );
+    }
+    if (type.code === 'RH' && input.startDate !== input.endDate) {
+      throw invalid('Apply for one restricted holiday at a time.');
+    }
+    const restrictedHoliday =
+      type.code === 'RH' && calendarService
+        ? await restrictedHolidayOn(start, calendarService, context)
+        : null;
+    const counted = await (type.code === 'VL' ? vacationDays : workingDays)(
+      start,
+      end,
+      input.halfDay !== null,
+      context,
+    );
+    const days = inCalendarDays ? countCalendarDays(start, end) : counted;
+    if (days === 0)
+      throw invalid('Those dates are all Sundays or non-working days.');
+
+    let coverageRequired = input.coverageRequired ?? category === 'TEACHING';
+    if (policyService) {
+      if (policy) {
+        if (
+          start < policy.effectiveFrom ||
+          // Maternity and paternity leave only has to start in the window.
+          (!parental && policy.effectiveTo && end > policy.effectiveTo)
+        ) {
+          throw invalid(
+            `Leave application dates fall outside the active policy window for ${policy.name} (${isoDate(policy.effectiveFrom)} to ${policy.effectiveTo ? isoDate(policy.effectiveTo) : 'open'}).`,
+          );
+        }
+
+        if (!policy.active) {
+          throw invalid(`${policy.name} is currently inactive for your role.`);
+        }
+        if (input.halfDay && !policy.halfDayAllowed) {
+          throw invalid(`${policy.name} cannot be taken as a half day.`);
+        }
+        if (policy.minimumServiceDays) {
+          const served = countCalendarDays(employee.joiningDate, start) - 1;
+          if (served < policy.minimumServiceDays) {
+            throw invalid(
+              `${policy.name} needs at least ${policy.minimumServiceDays} days of service before the first day of leave.`,
+            );
+          }
+        }
+        if (
+          policy.minimumNoticeDays > 0 &&
+          (await noticeDays(start, context)) < policy.minimumNoticeDays
+        ) {
+          throw invalid(
+            `Apply for ${policy.name} at least ${policy.minimumNoticeDays} working ${policy.minimumNoticeDays === 1 ? 'day' : 'days'} before, by 5 pm.`,
+          );
+        }
+        if (
+          policy.maximumConsecutiveDays !== null &&
+          days > policy.maximumConsecutiveDays
+        ) {
+          throw invalid(
+            `${policy.name} allows at most ${policy.maximumConsecutiveDays} consecutive days.`,
+          );
+        }
+        if (category === 'TEACHING') {
+          coverageRequired = policy.requiresAcademicCoverage;
+        } else {
+          coverageRequired = policy.requiresOperationalCoverage;
+        }
+      } else {
+        const allYearPolicies = await policyService.getApplicablePolicies(
+          access,
+          employee.id,
+          String(year),
+        );
+        if (allYearPolicies.some((p) => p.code === type.code)) {
+          throw invalid(
+            `No active policy covers the requested date ${isoDate(start)} for ${type.name}.`,
+          );
+        }
+      }
+    }
+    return {
+      user,
+      employee,
+      category,
+      chain,
+      type,
+      start,
+      end,
+      year,
+      policy,
+      days,
+      coverageRequired,
+      restrictedHoliday,
+    };
   }
 
   return {
@@ -251,153 +566,51 @@ export function createLeaveService(
       });
     },
 
+    /** Days a request would take, or the reason it would be refused. */
+    async preview(access: Access, input: LeaveApplyInput) {
+      const { days } = await checkRequest(access, input);
+      return { days };
+    },
+
+    /** Restricted holidays and vacations the applicant can still take. */
+    async calendarOptions(access: Access) {
+      const employee = (await repo.user(access.userId))?.employee;
+      if (!employee || !calendarService) {
+        return { restrictedHolidays: [], vacations: [] };
+      }
+      const today = campusDay();
+      const until = toDate(`${today.getUTCFullYear() + 1}-12-31`);
+      const context = {
+        departmentId: employee.departmentId,
+        employeeType: categoryOf(employee),
+      };
+      const [holidays, vacations] = await Promise.all([
+        calendarService.getRestrictedHolidays(today, until, context),
+        calendarService.getVacationPeriods(today, until, context),
+      ]);
+      return {
+        restrictedHolidays: holidays
+          .filter(({ active }) => active)
+          .map(({ id, name, date }) => ({ id, name, date: isoDate(date) })),
+        vacations,
+      };
+    },
+
     async apply(access: Access, input: LeaveApplyInput, ip?: string) {
-      const user = await repo.user(access.userId);
-      const employee = user?.employee;
-      if (!employee || employee.status !== 'ACTIVE') {
-        throw forbidden('Your login is not linked to an active employee.');
-      }
-      const category =
-        (employee as { designation?: { category?: string } }).designation
-          ?.category ?? 'TEACHING';
-      const chain = APPROVER_CHAIN[user.role.name as RoleName];
-      if (!chain) throw forbidden('Your role does not apply for leave.');
-      const type = await repo.findType(input.leaveTypeId);
-      if (!type?.active) throw invalid('Choose a leave type in use.');
-      if (input.halfDay && !type.allowHalfDay) {
-        throw invalid(`${type.name} cannot be taken as a half day.`);
-      }
-      // Non-teaching staff use compensatory off instead of OOD and ODE.
-      if (category === 'NON_TEACHING' && type.code in SEMESTER_LIMIT) {
-        throw invalid(`${type.name} is for teaching staff only.`);
-      }
-      const start = toDate(input.startDate);
-      const end = toDate(input.endDate);
-      const year = start.getUTCFullYear();
-      const parental = isParentalLeave(type.code);
-      if (end.getUTCFullYear() > (parental ? year + 1 : year)) {
-        throw invalid(
-          parental
-            ? 'This leave can continue into the next year only.'
-            : 'Leave across 31 December: apply separately for each year.',
-        );
-      }
-
-      const policy = (
-        await policyService?.getApplicablePolicies(
-          access,
-          employee.id,
-          String(year),
-          start,
-        )
-      )?.find((p) => p.code === type.code);
-      if (
-        policyService &&
-        needsApprovedPolicy(type.code) &&
-        policy?.approvalStatus !== 'APPROVED'
-      ) {
-        throw policyNotApproved(
-          `${type.name} cannot be used on ${isoDate(start)}: no approved policy covers that date. Ask HR.`,
-        );
-      }
-
-      // The policy decides whether Sundays and holidays count.
-      const inCalendarDays = policy?.entitlementUnit === 'CALENDAR_DAYS';
-      if (inCalendarDays && input.halfDay) {
-        throw invalid(
-          `${type.name} counts calendar days, so it cannot be taken as a half day.`,
-        );
-      }
-      const days = inCalendarDays
-        ? countCalendarDays(start, end)
-        : await workingDays(start, end, input.halfDay !== null, {
-            departmentId: employee.departmentId,
-            employeeType: category,
-          });
-      if (days === 0)
-        throw invalid('Those dates are all Sundays or non-working days.');
-
-      let coverageRequired = input.coverageRequired ?? category === 'TEACHING';
-      if (policyService) {
-        if (policy) {
-          if (
-            start < policy.effectiveFrom ||
-            // Maternity and paternity leave only has to start in the window.
-            (!parental && policy.effectiveTo && end > policy.effectiveTo)
-          ) {
-            throw invalid(
-              `Leave application dates fall outside the active policy window for ${policy.name} (${isoDate(policy.effectiveFrom)} to ${policy.effectiveTo ? isoDate(policy.effectiveTo) : 'open'}).`,
-            );
-          }
-
-          if (!policy.active) {
-            throw invalid(
-              `${policy.name} is currently inactive for your role.`,
-            );
-          }
-          if (input.halfDay && !policy.halfDayAllowed) {
-            throw invalid(`${policy.name} cannot be taken as a half day.`);
-          }
-          if (policy.minimumServiceDays) {
-            const served = countCalendarDays(employee.joiningDate, start) - 1;
-            if (served < policy.minimumServiceDays) {
-              throw invalid(
-                `${policy.name} needs at least ${policy.minimumServiceDays} days of service before the first day of leave.`,
-              );
-            }
-          }
-          if (
-            policy.minimumNoticeDays > 0 &&
-            noticeDays(start) < policy.minimumNoticeDays
-          ) {
-            throw invalid(
-              `${policy.name} requires at least ${policy.minimumNoticeDays} days of advance notice. A day's applications close at 5 pm.`,
-            );
-          }
-          if (
-            policy.maximumConsecutiveDays !== null &&
-            days > policy.maximumConsecutiveDays
-          ) {
-            throw invalid(
-              `${policy.name} allows at most ${policy.maximumConsecutiveDays} consecutive days.`,
-            );
-          }
-          if (policy.code === 'RH' && calendarService) {
-            const rhs = await calendarService.getRestrictedHolidays(year, {
-              employeeType: category,
-            });
-            const sIso = isoDate(start);
-            const isRh = rhs.some((rh) => {
-              const dStr =
-                typeof rh.date === 'string'
-                  ? rh.date
-                  : (rh.date as Date).toISOString().slice(0, 10);
-              return dStr === sIso && rh.active;
-            });
-            if (!isRh) {
-              throw invalid(
-                `${sIso} is not an approved restricted holiday for ${year}.`,
-              );
-            }
-          }
-          if (category === 'TEACHING') {
-            coverageRequired = policy.requiresAcademicCoverage;
-          } else {
-            coverageRequired = policy.requiresOperationalCoverage;
-          }
-        } else {
-          const allYearPolicies = await policyService.getApplicablePolicies(
-            access,
-            employee.id,
-            String(year),
-          );
-          if (allYearPolicies.some((p) => p.code === type.code)) {
-            throw invalid(
-              `No active policy covers the requested date ${isoDate(start)} for ${type.name}.`,
-            );
-          }
-        }
-      }
+      const {
+        user,
+        employee,
+        category,
+        chain,
+        type,
+        start,
+        end,
+        year,
+        policy,
+        days,
+        coverageRequired,
+        restrictedHoliday,
+      } = await checkRequest(access, input);
 
       // Read the entitlement before opening the transaction. Recount requests
       // inside it so concurrent submissions are checked against current usage.
@@ -432,7 +645,8 @@ export function createLeaveService(
             organisation: input.organisation,
             location: input.location,
             referenceNumber: input.referenceNumber,
-            restrictedHolidayId: input.restrictedHolidayId,
+            restrictedHolidayId:
+              restrictedHoliday?.id ?? input.restrictedHolidayId,
             vacationPeriodId: input.vacationPeriodId,
             coverageRequired,
             operationalCoverageRole:
@@ -494,9 +708,9 @@ export function createLeaveService(
           },
           { actorUserId: access.userId, action: 'leave.apply', ip },
         );
-        const dto = toRequestDto(created, access);
-        await notifyApprovers(dto);
-        return dto;
+        const [dto] = await toDtos(access, [created]);
+        await notifyApprovers(dto!);
+        return dto!;
       } catch (error) {
         if (isWriteConflict(error)) {
           throw new HttpError(
@@ -528,7 +742,7 @@ export function createLeaveService(
           query.month ? overlapsMonth(query.month) : {},
         ],
       });
-      return rows.map((row) => toRequestDto(row, access));
+      return toDtos(access, rows);
     },
 
     async get(access: Access, id: string) {
@@ -540,7 +754,7 @@ export function createLeaveService(
           ? (await repo.list({ AND: [scope, { id }] })).length > 0
           : false);
       if (!request || !visible) throw notFound();
-      return toRequestDto(request, access);
+      return (await toDtos(access, [request]))[0]!;
     },
 
     /** Approves or rejects the step waiting for the caller. */
@@ -558,21 +772,24 @@ export function createLeaveService(
       }
       if (request.status !== 'PENDING') throw changed();
       const role = await roleOf(access.userId);
-      const inDepartment =
-        role !== 'HOD' || request.departmentId === access.departmentId;
-      // The Principal may decide at any step, and that decision is final.
-      const stepsIn = role === 'Principal' && role !== request.pendingRole;
-      if (
-        !role ||
-        (!stepsIn && (role !== request.pendingRole || !inDepartment))
-      ) {
+      const turn = stepFor(
+        access,
+        role,
+        request,
+        role === 'HR Admin'
+          ? await repo.hodReviewers(request.departmentId)
+          : [],
+      );
+      if (!turn) {
         throw forbidden(
           `This request is waiting for the ${request.pendingRole}${request.pendingRole === 'HOD' ? ` of ${request.department.code}` : ''}.`,
         );
       }
       const step = request.decisions.length;
       const next =
-        approved && !stepsIn ? (request.approverRoles[step + 1] ?? null) : null;
+        approved && !turn.final
+          ? (request.approverRoles[step + 1] ?? null)
+          : null;
       const after = await repo.advance(
         request,
         {
@@ -580,7 +797,7 @@ export function createLeaveService(
           pendingRole: next,
           decision: {
             step,
-            role,
+            role: turn.role,
             deciderUserId: access.userId,
             approved,
             note: note || null,
@@ -593,7 +810,7 @@ export function createLeaveService(
         },
       );
       if (!after) throw changed();
-      const dto = toRequestDto(after, access);
+      const dto = (await toDtos(access, [after]))[0]!;
       const link = `/leave?tab=mine&request=${dto.id}`;
       if (notifier) {
         await notifier.notifyEmployee(dto.employee.id, {
@@ -603,7 +820,7 @@ export function createLeaveService(
               ? 'Leave approved'
               : dto.status === 'REJECTED'
                 ? 'Leave rejected'
-                : `Leave approved by the ${role}`,
+                : `Leave approved by the ${turn.role}`,
           body:
             dto.status === 'REJECTED'
               ? isParentalLeave(dto.leaveType.code)

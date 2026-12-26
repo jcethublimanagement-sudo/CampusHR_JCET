@@ -11,7 +11,7 @@
       "autoIncrement": true,
       "env": {
         "APP_VARIANT": "staging",
-        "EXPO_PUBLIC_API_URL": "https://campushr-jcet.vercel.app/api/v1"
+        "EXPO_PUBLIC_API_URL": "https://campushr-jcet-rust.vercel.app/api/v1"
       },
       "android": {
         "buildType": "apk"
@@ -31,7 +31,7 @@
       "autoIncrement": true,
       "env": {
         "APP_VARIANT": "production",
-        "EXPO_PUBLIC_API_URL": "https://campushr-jcet.vercel.app/api/v1"
+        "EXPO_PUBLIC_API_URL": "https://campushr-jcet-rust.vercel.app/api/v1"
       },
       "android": {
         "buildType": "app-bundle"

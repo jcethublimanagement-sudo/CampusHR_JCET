@@ -451,9 +451,19 @@ describe('appraisals (PostgreSQL)', () => {
     );
   });
 
-  test('the facts are for that year and do not change after submitting', async () => {
+  test('the facts are for that year and do not change after submitting', async (test) => {
     const teacher = await person('Faculty');
     const { prisma } = t;
+    // Absences are worked out only from the attendance start date.
+    const settings = await prisma.attendanceSettings.findFirst();
+    await prisma.attendanceSettings.deleteMany();
+    await prisma.attendanceSettings.create({
+      data: { attendanceStartDate: new Date('2024-07-01') },
+    });
+    test.after(async () => {
+      await prisma.attendanceSettings.deleteMany();
+      if (settings) await prisma.attendanceSettings.create({ data: settings });
+    });
     const employeeId = teacher.id;
     const paper = (title: string, y: number) => ({
       employeeId,
@@ -489,7 +499,11 @@ describe('appraisals (PostgreSQL)', () => {
     const { facts, id } = (
       await submit(teacher, (await save(teacher, draft)).data)
     ).data;
-    assert.deepEqual(facts.attendance, { PRESENT: 2 });
+    assert.equal(facts.attendance.PRESENT, 2);
+    assert.ok(
+      facts.attendance.ABSENT > 0,
+      'working days nobody recorded count as absent',
+    );
     assert.deepEqual(
       facts.publications.map((p: { title: string }) => p.title),
       ['Inside'],

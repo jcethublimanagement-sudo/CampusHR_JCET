@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation } from 'react-router-dom';
 import { Check, LoaderCircle, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { SectionHeader } from '@/components/shared/PageHeader';
@@ -26,7 +27,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useSession } from '@/features/auth/hooks/useSession';
-import { listEntries } from '@/features/timetable/api/timetable';
+import { listSwapOptions } from '@/features/timetable/api/timetable';
 import { ApiError, apiRequest } from '@/services/api';
 
 interface SwapItem {
@@ -58,7 +59,7 @@ interface SwapItem {
 
 const SWAP_STATUS_LABEL = {
   PENDING_PEER: 'Awaiting colleague',
-  PENDING_HOD: 'Awaiting HOD',
+  PENDING_HOD: 'Awaiting approval',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
   CANCELLED: 'Cancelled',
@@ -77,8 +78,13 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
   const session = useSession();
   const myEmployeeId =
     session.status === 'signedIn' ? session.user.employeeId : null;
-  const myDeptId =
-    session.status === 'signedIn' ? session.user.departmentId : null;
+
+  // The timetable links straight to this section.
+  const { hash } = useLocation();
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (hash === '#class-swaps') section.current?.scrollIntoView();
+  }, [hash]);
 
   const [open, setOpen] = useState(false);
   const [reqEntryId, setReqEntryId] = useState('');
@@ -95,8 +101,8 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
   });
 
   const entriesQuery = useQuery({
-    queryKey: ['timetable', 'entries', { departmentId: myDeptId }],
-    queryFn: () => listEntries({ departmentId: myDeptId ?? undefined }),
+    queryKey: ['timetable', 'entries', 'swap-options'],
+    queryFn: listSwapOptions,
     enabled: open && Boolean(myEmployeeId),
   });
 
@@ -106,6 +112,15 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
   const peerEntries = (entriesQuery.data ?? []).filter(
     (e) => e.faculty.id !== myEmployeeId,
   );
+
+  const optionsPlaceholder = (count: number, choose: string, none: string) =>
+    entriesQuery.isError
+      ? 'Could not load classes'
+      : !entriesQuery.data
+        ? 'Loading…'
+        : count
+          ? choose
+          : none;
 
   const createSwap = useMutation({
     mutationFn: () =>
@@ -139,7 +154,15 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
     },
   });
 
+  const actionFailed = (err: unknown) =>
+    toast.error(
+      err instanceof ApiError
+        ? err.message
+        : 'Something went wrong. Try again.',
+    );
+
   const respondPeer = useMutation({
+    onError: actionFailed,
     mutationFn: ({ id, accept }: { id: string; accept: boolean }) =>
       apiRequest(`/substitution/swaps/${id}/peer`, {
         method: 'PATCH',
@@ -154,6 +177,7 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
   });
 
   const reviewHod = useMutation({
+    onError: actionFailed,
     mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
       apiRequest(`/substitution/swaps/${id}/review`, {
         method: 'PATCH',
@@ -168,6 +192,7 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
   });
 
   const cancelSwap = useMutation({
+    onError: actionFailed,
     mutationFn: (id: string) =>
       apiRequest(`/substitution/swaps/${id}/cancel`, { method: 'PATCH' }),
     onSuccess: () => {
@@ -197,7 +222,7 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
   const swaps = swapsQuery.data ?? [];
 
   return (
-    <section className="flex flex-col gap-3">
+    <section ref={section} id="class-swaps" className="flex flex-col gap-3">
       <SectionHeader
         title="Mutual class swaps"
         description="Exchange scheduled slots with a department colleague (colleague confirmation, then HOD approval)."
@@ -213,6 +238,18 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
 
       {swapsQuery.isLoading ? (
         <Skeleton className="h-24 w-full rounded-lg" />
+      ) : swapsQuery.isError ? (
+        <Card className="p-4 text-sm">
+          <p role="alert">Couldn’t load class swaps.</p>
+          <Button
+            type="button"
+            variant="outline"
+            className="w-fit"
+            onClick={() => void swapsQuery.refetch()}
+          >
+            Try again
+          </Button>
+        </Card>
       ) : swaps.length === 0 ? (
         <Card className="p-4 text-sm text-muted-foreground">
           No mutual class swap requests recorded.
@@ -270,27 +307,30 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
                       </Button>
                     </>
                   )}
-                  {canReview && s.status === 'PENDING_HOD' && (
-                    <>
-                      <Button
-                        size="sm"
-                        onClick={() =>
-                          reviewHod.mutate({ id: s.id, approve: true })
-                        }
-                      >
-                        Approve
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          reviewHod.mutate({ id: s.id, approve: false })
-                        }
-                      >
-                        Reject
-                      </Button>
-                    </>
-                  )}
+                  {canReview &&
+                    !isPeer &&
+                    !isRequester &&
+                    s.status === 'PENDING_HOD' && (
+                      <>
+                        <Button
+                          size="sm"
+                          onClick={() =>
+                            reviewHod.mutate({ id: s.id, approve: true })
+                          }
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            reviewHod.mutate({ id: s.id, approve: false })
+                          }
+                        >
+                          Reject
+                        </Button>
+                      </>
+                    )}
                   {isRequester &&
                     (s.status === 'PENDING_PEER' ||
                       s.status === 'PENDING_HOD') && (
@@ -323,7 +363,13 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
               <FieldLabel htmlFor="swap-my-entry">Your Class</FieldLabel>
               <Select value={reqEntryId} onValueChange={setReqEntryId}>
                 <SelectTrigger id="swap-my-entry">
-                  <SelectValue placeholder="Select your scheduled class" />
+                  <SelectValue
+                    placeholder={optionsPlaceholder(
+                      myEntries.length,
+                      'Choose your class',
+                      'You have no classes in your department yet',
+                    )}
+                  />
                 </SelectTrigger>
                 <SelectContent>
                   {myEntries.map((e) => (
@@ -351,7 +397,13 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
               </FieldLabel>
               <Select value={peerEntryId} onValueChange={setPeerEntryId}>
                 <SelectTrigger id="swap-peer-entry">
-                  <SelectValue placeholder="Select colleague class" />
+                  <SelectValue
+                    placeholder={optionsPlaceholder(
+                      peerEntries.length,
+                      'Choose a colleague’s class',
+                      'No colleague has a class yet',
+                    )}
+                  />
                 </SelectTrigger>
                 <SelectContent>
                   {peerEntries.map((e) => (

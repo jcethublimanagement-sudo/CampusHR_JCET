@@ -20,7 +20,9 @@ password by email waits for SMTP.
 - `POST /auth/logout` (cookie) → 204; ends the session and clears the cookie.
 - Refresh and logout reject browser requests from origins other than
   `CORS_ORIGIN` with 403 `FORBIDDEN_ORIGIN`.
-- `GET /auth/me` (`Authorization: Bearer <accessToken>`) → `{ user }`.
+- `GET /auth/me` (`Authorization: Bearer <accessToken>`) → `{ user }`. While the
+  person is Acting HOD today, `user.actingHod` is `true` and `user.permissions`
+  has the extra department grants. `user.role` does not change.
   Error: 401 `UNAUTHENTICATED`.
 - `POST /auth/password` (Bearer, plus the refresh cookie) `{ currentPassword,
 newPassword }` (at least 12 characters, at most 72 UTF-8 bytes) → 204. Every other session of the user ends;
@@ -292,26 +294,47 @@ Implemented.
   The HOD must be an active employee of that department. Audit-logged.
 - `GET /designations` (`department.read`) → reference list with
   `category` (`TEACHING` / `NON_TEACHING`).
+- `POST /designations` and `PATCH /designations/:id` (`department.manage`) →
+  add or change a job title.
+- `GET /acting-hod` → delegations with `status`: `ACTIVE`, `UPCOMING`, `EXPIRED`
+  (the last day has passed) or `REVOKED`. Only active and upcoming ones can be
+  revoked. Creating and revoking are audit-logged; 409 for overlapping dates or
+  when someone else changed it at the same time.
 
 ## Attendance
 
-Implemented. Role-scoped (Faculty/Staff see own, HOD sees department, HR/Super Admin see all). Attendance dates and policy calculations currently use UTC. Mobile displays this explicitly; there is no new timezone policy in IOS-006. Missing employee/department scope returns empty lists, never broader access.
+Implemented. Role-scoped (Faculty/Staff see own, HOD sees department, HR/Super Admin see all). Attendance days follow India time. Missing employee/department scope returns empty lists, never broader access.
 
 - `POST /attendance/punch` (`attendance.check_in`) `{ source?: WEB|MOBILE|BIOMETRIC|MANUAL, notes?, action?: CHECK_IN|CHECK_OUT, date?: YYYY-MM-DD }` →
-  records Check-in (first punch of the day, marked LATE if after work start + grace period) or Check-out (subsequent punch; marked HALF_DAY if worked hours < threshold). Mobile sends an explicit action and UTC attendance date. Atomic conditional writes refuse repeated/concurrent explicit actions with 409 `PUNCH_CHANGED`; a stale date is 409 `DATE_CHANGED`. Without `action`, existing browser toggle behavior is retained. After a lost response, read today’s state before choosing another explicit action; do not blindly replay a toggle.
+  records Check-in (first punch of the day, marked LATE if after work start + grace period) or Check-out (subsequent punch; marked HALF_DAY if worked hours < threshold). Mobile sends an explicit action and attendance date. Atomic conditional writes refuse repeated/concurrent explicit actions with 409 `PUNCH_CHANGED`; a stale date is 409 `DATE_CHANGED`. Without `action`, existing browser toggle behavior is retained. After a lost response, read today’s state before choosing another explicit action; do not blindly replay a toggle.
 - `GET /attendance/today` (`attendance.read`) → today's attendance record for the caller or `null`.
-- `GET /attendance?date=&startDate=&endDate=&departmentId=&employeeId=&status=&page=&limit=` (`attendance.read`) →
+- `GET /attendance?date=&startDate=&endDate=&departmentId=&employeeId=&status=&workedOut=&page=&limit=` (`attendance.read`) →
   paged attendance records with employee and department details, scoped to caller.
+  `status` is `PRESENT`, `LATE`, `HALF_DAY`, `ABSENT`, `ON_LEAVE`, `ON_DUTY` or
+  `NOT_PUNCHED`. With `workedOut=true` and a date or a full range, working days
+  nobody recorded are added, from the attendance start date on: their `id` and
+  `source` are `null`, and the status is `ABSENT`, `ON_LEAVE`, `ON_DUTY`,
+  `HALF_DAY` (half-day duty), or for today `NOT_PUNCHED`. Half-day leave with no
+  punch is `NOT_PUNCHED` today and `ABSENT` afterwards. While no start date is
+  set, no day is worked out.
+  Without `workedOut` only stored rows are returned and `ON_DUTY` is sent as
+  `PRESENT`, because mobile apps installed before it cannot read the rest. The
+  same applies to `/attendance/today` and `/attendance/punch`.
+- `GET /attendance/biometric/devices` (`attendance.record`) → each allowed
+  machine as `{ serialNumber, lastContactAt }`; `lastContactAt` is `null` until it
+  connects.
 - `POST /attendance/record` (`attendance.record`) `{ employeeId, date, checkIn?, checkOut?, status, notes? }` →
   201; manual attendance entry by HR Admin or Super Admin.
 - `POST /attendance/corrections` (`attendance_correction.request`) `{ date, requestedCheckIn?, requestedCheckOut?, requestedStatus, reason }` →
-  201; requests punch correction. Notifies the department HOD.
+  201; requests punch correction. Notifies the department HOD; HR Admin when the department has nobody to decide or the applicant is its HOD; the Principal for HR Admin’s own. 400 for a future date or one before the attendance start date.
 - `GET /attendance/corrections?employeeId=&status=&page=&limit=` (`attendance.read`) →
   paged correction requests, filtered by optional employee/status and scoped by role. Own scope always forces the caller’s employee; department scope combines the employee filter with department restrictions. UUID/status/page/limit are validated (page ≥ 1; limit 1–200).
 - `PATCH /attendance/corrections/:id` (`attendance_correction.approve`) `{ status: APPROVED|REJECTED, reviewNote? }` →
-  approves or rejects a correction request (HOD for their department, HR for all). If approved, automatically updates the daily attendance record. Notifies the employee.
-- `GET /attendance/settings` (`attendance.read`) → `{ workDayStart, workDayEnd, gracePeriodMinutes, halfDayHours, fullDayHours }`.
-- `PUT /attendance/settings` (`settings.manage`) → updates attendance policy settings.
+  approves or rejects a correction request (HOD or Acting HOD for their department, HR for all). An HOD’s own request is decided by HR Admin or the Principal; department reviewers get 403. Approving a date outside attendance is 409 `OUTSIDE_DATES`. If approved, automatically updates the daily attendance record. Notifies the employee.
+- `GET /attendance/settings` (`attendance.read`) → `{ workDayStart, workDayEnd, gracePeriodMinutes, halfDayHours, fullDayHours, attendanceStartDate }`; the date is `null` until HR sets it.
+- `PUT /attendance/settings` (`attendance_settings.manage`) → updates attendance policy settings. Without `attendanceStartDate` the saved date stays; `null` clears it.
+- `POST /attendance/biometric/import` (`attendance.record`) and `POST /attendance/biometric/sync` (machine key or `attendance.record`) →
+  counts of what was saved. The earliest time becomes check-in and the latest check-out, together with stored punches; an absence or blank time erases nothing. `skippedCount` counts days left alone, `outsideDatesCount` rows in the future or before the start date, and `ownCount` rows of the signed-in person.
 
 ## Leave
 
@@ -345,8 +368,10 @@ halfDay?: FIRST|SECOND, reason }` (dates `YYYY-MM-DD`) → 201 with `days`,
   otherwise); `COMP_OFF`, `MATERNITY` or `PATERNITY` without an approved policy
   (409 `POLICY_NOT_APPROVED`); two requests saved at once (409 `LEAVE_CHANGED`).
 - `PATCH /leave/requests/:id/approve` `{ note? }` and `/reject` `{ note }`
-  (`leave.approve`) → the request. Only the role in `pendingRole` acts (an
-  HOD only for their department), never on their own leave (403). Approving
+  (`leave.approve`) → the request. The role in `pendingRole` acts (an HOD or
+  Acting HOD only for their department), never on their own leave (403). The
+  Principal may decide at any step. HR may take the HOD step only when the
+  department has nobody else to take it; that decision is final. Approving
   the last step makes it APPROVED. 409 `ALREADY_DECIDED` if it changed
   meanwhile. Audit-logged.
 - `PATCH /leave/requests/:id/cancel` (`leave.cancel`) → the applicant cancels
@@ -354,6 +379,7 @@ halfDay?: FIRST|SECOND, reason }` (dates `YYYY-MM-DD`) → 201 with `days`,
 
 Request: `{ id, employee: { id, employeeCode, name }, department, leaveType,
 startDate, endDate, halfDay, days, reason, status, approverRoles, pendingRole,
+canDecide (the request waits for the caller, or the caller may decide it),
 decisions: [{ step, role, approved, note, decidedAt, decidedBy }], createdAt }`.
 
 Approval chain by the applicant's role: Faculty → HOD → HR Admin;
@@ -399,8 +425,9 @@ policyYear, adjustmentType, days, reason }` → 201. 403 for your own balance, f
 
 ## Timetable
 
-Implemented. Reads need `timetable.read`, changes `timetable.manage`. HODs
-manage their own department; faculty read only the classes they teach.
+Implemented. Reads need `timetable.read`, changes `timetable.manage`. HR
+Admin, Principal and Super Admin manage every class, HODs their own department,
+and faculty only the classes they teach.
 
 - `GET /timetable/periods` → the day's periods `{ number, startTime, endTime }`
   (seeded: seven periods, 09:00–17:00 with breaks).
@@ -409,13 +436,17 @@ manage their own department; faculty read only the classes they teach.
   → 201, 409 if the code exists. HODs add only their department's subjects.
 - `GET /timetable/rooms`; `POST /timetable/rooms` `{ name, kind: CLASSROOM|LAB }`
   → 201, 409 if the name exists. Rooms are shared.
+- `GET /timetable/swap-options` → the classes of the caller's department, to
+  choose from when proposing a class swap.
 - `GET /timetable/entries?departmentId&semester&section&facultyId` → classes
   in the caller's scope, ordered by day and period. Faculty get their own
   classes; HODs their department's plus any they teach.
 - `POST /timetable/entries` `{ departmentId, semester, section, batch?,
 subjectId, facultyId, roomId, day: MON–SAT, startPeriod, endPeriod }` → 201.
 - `PATCH /timetable/entries/:id` (same body, replaces the entry);
-  `DELETE /timetable/entries/:id` → 204.
+  `DELETE /timetable/entries/:id` → 204. Faculty get 409 `CLASS_HAS_COVER` when
+  they delete a class with substitution or swap records, or change anything but
+  the room while it has some from today on.
 
 Rules: the subject must belong to the entry's department and semester; the
 faculty member must be active and teaching; lab subjects need a lab room.
@@ -484,6 +515,18 @@ back to back with one of theirs), department 15 (5 for another department),
 workload 15 (in proportion to hours left under the weekly maximum; 7 with no
 band), experience 10 (years of teaching, up to 10). The substitute gets a
 notification when assigned.
+
+- `POST /substitution/swaps` `{ requesterEntryId, peerEntryId, requesterDate,
+peerDate, reason }` → 201. Each date must fall on the weekday of its class
+  (400 otherwise).
+- `PATCH /substitution/swaps/:id/review` (`substitution.assign`) `{ approve,
+note? }`. 403 for the requester and the colleague; the Principal decides then.
+
+## On-Duty
+
+- `GET /on-duty?view&status` and `GET /on-duty/:id` → requests with `reviewAs`:
+  `RECOMMEND`, `APPROVE` or `null`, the decision the caller can make now.
+  `view=approvals-queue` lists only what waits for the caller.
 
 ## Documents
 

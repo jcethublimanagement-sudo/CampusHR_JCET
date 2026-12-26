@@ -184,6 +184,19 @@ Implemented. An employee with an appraisal cannot be deleted.
 - status
 - source
 
+### attendance_settings
+
+One row: the work day, grace period and half-day and full-day hours, plus
+`attendance_start_date` (nullable), the first day attendance is counted. While
+it is null, nobody is worked out as absent.
+
+### biometric_devices
+- serial_number (primary key)
+- last_contact_at
+
+When each eSSL machine was last heard from. A machine appears after its first
+contact.
+
 ### leave_types
 
 Implemented. JCET's rules are data HR enters (`leave_type.manage`).

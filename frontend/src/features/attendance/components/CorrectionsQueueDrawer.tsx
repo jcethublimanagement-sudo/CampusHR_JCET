@@ -13,7 +13,9 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { useSession } from '@/features/auth/hooks/useSession';
+import { campusClock } from '../api/attendance-summary';
 import {
+  ATTENDANCE_STATUS_MAP,
   listAttendanceCorrections,
   reviewAttendanceCorrection,
   cancelAttendanceCorrection,
@@ -89,14 +91,6 @@ export function CorrectionsQueueDrawer({
     reviewMutation.mutate({ id, status, reviewNote: note });
   };
 
-  const formatTime = (iso?: string | null) => {
-    if (!iso) return '—';
-    return new Date(iso).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
-
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
@@ -149,7 +143,7 @@ export function CorrectionsQueueDrawer({
                     </span>
                   </div>
                   <Badge variant="secondary" className="text-xs">
-                    {item.requestedStatus}
+                    {ATTENDANCE_STATUS_MAP[item.requestedStatus]}
                   </Badge>
                 </div>
 
@@ -164,8 +158,8 @@ export function CorrectionsQueueDrawer({
                   <div className="flex items-center gap-1.5 text-muted-foreground">
                     <Clock className="h-3.5 w-3.5 text-primary" />
                     <span>
-                      {formatTime(item.requestedCheckIn)} –{' '}
-                      {formatTime(item.requestedCheckOut)}
+                      {campusClock(item.requestedCheckIn)} –{' '}
+                      {campusClock(item.requestedCheckOut)}
                     </span>
                   </div>
                 </div>

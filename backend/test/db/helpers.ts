@@ -14,6 +14,7 @@ export const password = 'db-test-password';
 
 export async function startTestApp(
   push: {
+    ESSL_ALLOWED_SNS?: string;
     PUSH_ENABLED?: 'true' | 'false';
     EXPO_PROJECT_ID?: string;
     PASSWORD_RESET_ENABLED?: 'true' | 'false';

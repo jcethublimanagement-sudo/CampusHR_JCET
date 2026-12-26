@@ -33,6 +33,7 @@ describe('create account (PostgreSQL)', () => {
       notices.push({ to, title, body });
       return { id: 'x' };
     },
+    sendNotifications: async () => {},
   };
   const service = (settings: { SIGNUP_CODE?: string; limit?: number } = {}) =>
     createSignupService(

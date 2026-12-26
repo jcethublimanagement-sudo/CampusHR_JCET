@@ -3,9 +3,18 @@ import type { Access } from '../auth/auth.service.js';
 import type {
   DepartmentRecord,
   DepartmentRepository,
+  DesignationRecord,
 } from './department.repository.js';
 
 const notFound = () => new HttpError(404, 'NOT_FOUND', 'Department not found.');
+
+// Sign-up, workload limits, AISHE and the reports look these titles up by name.
+const BUILT_IN_TITLES = [
+  'Principal',
+  'Professor',
+  'Associate Professor',
+  'Assistant Professor',
+];
 
 const toDto = ({ hod, ...department }: DepartmentRecord) => ({
   ...department,
@@ -90,6 +99,45 @@ export function createDepartmentService(repo: DepartmentRepository) {
 
     designations() {
       return repo.designations();
+    },
+
+    createDesignation(
+      access: Access,
+      input: Omit<DesignationRecord, 'id'>,
+      ip?: string,
+    ) {
+      return repo.createDesignation(input, {
+        actorUserId: access.userId,
+        action: 'designation.create',
+        ip,
+      });
+    },
+
+    async updateDesignation(
+      access: Access,
+      id: number,
+      input: Partial<Omit<DesignationRecord, 'id'>>,
+      ip?: string,
+    ) {
+      const before = await repo.findDesignation(id);
+      if (!before) {
+        throw new HttpError(404, 'NOT_FOUND', 'Job title not found.');
+      }
+      const changesMeaning =
+        (input.name !== undefined && input.name !== before.name) ||
+        (input.category !== undefined && input.category !== before.category);
+      if (changesMeaning && BUILT_IN_TITLES.includes(before.name)) {
+        throw new HttpError(
+          409,
+          'BUILT_IN_DESIGNATION',
+          `“${before.name}” is used by reports and workload limits, so its name and type can’t change. Add a new title instead.`,
+        );
+      }
+      return repo.updateDesignation(before, input, {
+        actorUserId: access.userId,
+        action: 'designation.update',
+        ip,
+      });
     },
   };
 }

@@ -396,7 +396,7 @@ export function EditPolicyDialog({
 
             <Field>
               <FieldLabel htmlFor="pol-notice">
-                Advance Notice (Days)
+                Notice (Working Days)
               </FieldLabel>
               <Input
                 id="pol-notice"

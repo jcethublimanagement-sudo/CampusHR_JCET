@@ -671,51 +671,54 @@ export default function WorkAssignmentsScreen() {
               )}
 
               {/* Action Controls for Reviewer / Assigner */}
-              {activeTask.status === 'SUBMITTED' && isAssigner && (
-                <View style={styles.actionSection}>
-                  <Text style={styles.formLabel}>Feedback (Optional)</Text>
-                  <TextInput
-                    accessibilityLabel="Review remarks"
-                    style={styles.formInput}
-                    placeholder="Enter review remarks..."
-                    value={reviewNotes}
-                    onChangeText={setReviewNotes}
-                  />
-                  <View
-                    style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}
-                  >
-                    <Button
-                      variant="secondary"
-                      style={{ flex: 1 }}
-                      loading={reviewMutation.isPending}
-                      onPress={() =>
-                        reviewMutation.mutate({
-                          id: activeTask.id,
-                          status: 'IN_PROGRESS',
-                          feedback:
-                            reviewNotes.trim() || 'Please revise and resubmit.',
-                        })
-                      }
+              {activeTask.status === 'SUBMITTED' &&
+                isAssigner &&
+                activeTask.assignedToId !== user?.employeeId && (
+                  <View style={styles.actionSection}>
+                    <Text style={styles.formLabel}>Feedback (Optional)</Text>
+                    <TextInput
+                      accessibilityLabel="Review remarks"
+                      style={styles.formInput}
+                      placeholder="Enter review remarks..."
+                      value={reviewNotes}
+                      onChangeText={setReviewNotes}
+                    />
+                    <View
+                      style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}
                     >
-                      Request Revisions
-                    </Button>
-                    <Button
-                      variant="accent"
-                      style={{ flex: 1 }}
-                      loading={reviewMutation.isPending}
-                      onPress={() =>
-                        reviewMutation.mutate({
-                          id: activeTask.id,
-                          status: 'COMPLETED',
-                          feedback: reviewNotes.trim() || undefined,
-                        })
-                      }
-                    >
-                      Approve & Complete
-                    </Button>
+                      <Button
+                        variant="secondary"
+                        style={{ flex: 1 }}
+                        loading={reviewMutation.isPending}
+                        onPress={() =>
+                          reviewMutation.mutate({
+                            id: activeTask.id,
+                            status: 'IN_PROGRESS',
+                            feedback:
+                              reviewNotes.trim() ||
+                              'Please revise and resubmit.',
+                          })
+                        }
+                      >
+                        Request Revisions
+                      </Button>
+                      <Button
+                        variant="accent"
+                        style={{ flex: 1 }}
+                        loading={reviewMutation.isPending}
+                        onPress={() =>
+                          reviewMutation.mutate({
+                            id: activeTask.id,
+                            status: 'COMPLETED',
+                            feedback: reviewNotes.trim() || undefined,
+                          })
+                        }
+                      >
+                        Approve & Complete
+                      </Button>
+                    </View>
                   </View>
-                </View>
-              )}
+                )}
             </ScrollView>
           </KeyboardAvoidingView>
         )}

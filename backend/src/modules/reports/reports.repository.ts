@@ -9,6 +9,19 @@ import {
 import { weeklyHours } from '../workload/workload.calc.js';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { campusDay } from '../../common/campus-time.js';
+import {
+  countDays,
+  findMissingDays,
+  loadCalendar,
+  loadWorkingDates,
+  type CalendarPerson,
+  type DayStatus,
+} from '../attendance/attendance-days.js';
+
+export interface LeaveColumn {
+  code: string;
+  name: string;
+}
 
 export interface ReportsRepository {
   getExecutiveSummary(departmentId?: number): Promise<{
@@ -30,19 +43,19 @@ export interface ReportsRepository {
       absent: number;
       late: number;
       onLeave: number;
+      onDuty: number;
+      /** Working today with no punch, leave or duty yet; not in the rate. */
+      notPunched: number;
       totalToday: number;
       departmentAverages: { department: string; rate: number }[];
     };
     leave: {
       monthlyLeaveDays: number;
       activeLeavesToday: number;
-      monthlyTrends: {
-        month: string;
-        CL: number;
-        ML: number;
-        EL: number;
-        other: number;
-      }[];
+      /** The leave types taken in these months. */
+      types: LeaveColumn[];
+      /** Days per leave type code; types not taken are left out. */
+      monthlyTrends: { month: string; days: Record<string, number> }[];
     };
     continuity: {
       affectedClasses: number;
@@ -73,6 +86,7 @@ export interface ReportsRepository {
       halfDay: number;
       absent: number;
       onLeave: number;
+      onDuty: number;
       totalRecorded: number;
       attendanceRate: number;
     }[];
@@ -84,7 +98,8 @@ export interface ReportsRepository {
     departmentId?: number;
   }): Promise<{
     summary: { totalDays: number; totalRequests: number };
-    byType: { type: string; days: number }[];
+    /** Current leave types, and retired ones with days in the range. */
+    byType: (LeaveColumn & { days: number })[];
     records: {
       employeeId: string;
       employeeCode: string;
@@ -93,10 +108,8 @@ export interface ReportsRepository {
       designation: string;
       totalRequests: number;
       totalApprovedDays: number;
-      clDays: number;
-      mlDays: number;
-      elDays: number;
-      otherDays: number;
+      /** Days per leave type code; types not taken are left out. */
+      days: Record<string, number>;
     }[];
   }>;
 
@@ -142,28 +155,91 @@ export interface ReportsRepository {
   }>;
 }
 
-/** The days of one leave that fall between `from` and `to`; either may be open. */
-function daysWithin(
-  leave: {
-    startDate: Date;
-    endDate: Date;
-    halfDay: string | null;
-    days: number;
-    policySnapshot: unknown;
-  },
+interface LeaveSpan {
+  startDate: Date;
+  endDate: Date;
+  halfDay: string | null;
+  days: number;
+  policySnapshot: unknown;
+  leaveType: { code: string };
+}
+
+/**
+ * Counts the days of one leave that fall between two dates; either may be
+ * open. Days are counted as the request was: by the academic calendar, unless
+ * the leave type counts every date.
+ */
+type CountDays = (
+  leave: LeaveSpan,
+  person: CalendarPerson,
+  from?: Date,
+  to?: Date,
+) => Promise<number>;
+
+async function leaveDayCounter(
+  prisma: PrismaClient,
+  leaves: LeaveSpan[],
+  people: CalendarPerson[],
+): Promise<CountDays> {
+  if (leaves.length === 0) return async () => 0;
+  const min = leaves.reduce(
+    (date, leave) => (leave.startDate < date ? leave.startDate : date),
+    leaves[0]!.startDate,
+  );
+  const max = leaves.reduce(
+    (date, leave) => (leave.endDate > date ? leave.endDate : date),
+    leaves[0]!.endDate,
+  );
+  const [workingDates, calendar] = await Promise.all([
+    loadWorkingDates(prisma, min, max, people),
+    loadCalendar(prisma, min, max),
+  ]);
+
+  return async (leave, person, from, to) => {
+    const startsBefore = from !== undefined && leave.startDate < from;
+    const endsAfter = to !== undefined && leave.endDate > to;
+    if (!startsBefore && !endsAfter) return leave.days;
+    const first = startsBefore ? from : leave.startDate;
+    const last = endsAfter ? to : leave.endDate;
+    if (first > last) return 0;
+    const snapshot = leave.policySnapshot as {
+      entitlementUnit?: string;
+    } | null;
+    if (snapshot?.entitlementUnit === 'CALENDAR_DAYS')
+      return countCalendarDays(first, last);
+    if (leave.leaveType.code !== 'VL')
+      return workingDates(person).filter(
+        (date) => date >= first && date <= last,
+      ).length;
+    const vacationDays = async (start: Date, end: Date) =>
+      (
+        await calendar.countVacationDays(start, end, {
+          departmentId: person.departmentId,
+          employeeType: person.designation.category,
+        })
+      ).days;
+    // Older requests were taken when HR had declared no vacation.
+    return (await vacationDays(leave.startDate, leave.endDate)) > 0
+      ? vacationDays(first, last)
+      : countLeaveDays(first, last, false);
+  };
+}
+
+/** Days of these leaves between `from` and `to`, by leave type code. */
+async function daysByType<T extends LeaveSpan>(
+  leaves: T[],
+  countDaysOf: CountDays,
+  personOf: (leave: T) => CalendarPerson,
   from?: Date,
   to?: Date,
 ) {
-  const startsBefore = from !== undefined && leave.startDate < from;
-  const endsAfter = to !== undefined && leave.endDate > to;
-  if (!startsBefore && !endsAfter) return leave.days;
-  const first = startsBefore ? from : leave.startDate;
-  const last = endsAfter ? to : leave.endDate;
-  if (first > last) return 0;
-  const snapshot = leave.policySnapshot as { entitlementUnit?: string } | null;
-  return snapshot?.entitlementUnit === 'CALENDAR_DAYS'
-    ? countCalendarDays(first, last)
-    : countLeaveDays(first, last, leave.halfDay !== null);
+  const totals: Record<string, number> = {};
+  for (const leave of leaves) {
+    const days = await countDaysOf(leave, personOf(leave), from, to);
+    if (days)
+      totals[leave.leaveType.code] = (totals[leave.leaveType.code] ?? 0) + days;
+  }
+  return totals;
 }
 
 export function createReportsRepository(
@@ -225,7 +301,7 @@ export function createReportsRepository(
       // Today's attendance
       const todayStart = campusDay();
 
-      const attendanceToday = await prisma.attendance.findMany({
+      const recorded = await prisma.attendance.findMany({
         where: {
           date: todayStart,
           employee: {
@@ -233,67 +309,34 @@ export function createReportsRepository(
             ...(departmentId ? { departmentId } : {}),
           },
         },
-        include: { employee: true },
+        select: { employeeId: true, date: true, status: true },
       });
+      const days = [
+        ...recorded,
+        ...(await findMissingDays(prisma, {
+          from: todayStart,
+          to: todayStart,
+          people: employees,
+          recorded,
+        })),
+      ];
+      const today = countDays(days);
 
-      let presentCount = 0;
-      let absentCount = 0;
-      let lateCount = 0;
-      let onLeaveCount = 0;
-      let halfDayCount = 0;
-
-      for (const att of attendanceToday) {
-        if (att.status === 'PRESENT') presentCount++;
-        else if (att.status === 'LATE') {
-          presentCount++;
-          lateCount++;
-        } else if (att.status === 'ABSENT') absentCount++;
-        else if (att.status === 'ON_LEAVE') onLeaveCount++;
-        else if (att.status === 'HALF_DAY') halfDayCount++;
-      }
-
-      const totalToday = attendanceToday.length;
-      const todayRate =
-        totalToday > 0
-          ? Math.round(
-              ((presentCount + halfDayCount * 0.5) / totalToday) * 1000,
-            ) / 10
-          : 0;
-
-      // Department attendance averages
-      const deptAttendanceMap = new Map<
-        number,
-        { present: number; total: number; name: string }
-      >();
-      for (const dept of departments) {
-        if (!departmentId || dept.id === departmentId) {
-          deptAttendanceMap.set(dept.id, {
-            present: 0,
-            total: 0,
-            name: dept.code,
-          });
-        }
-      }
-
-      for (const att of attendanceToday) {
-        const item = deptAttendanceMap.get(att.employee.departmentId);
-        if (item) {
-          item.total++;
-          if (att.status === 'PRESENT' || att.status === 'LATE') {
-            item.present++;
-          } else if (att.status === 'HALF_DAY') item.present += 0.5;
-        }
-      }
-
-      const departmentAverages = Array.from(deptAttendanceMap.values())
-        .filter((d) => d.total > 0)
-        .map((d) => ({
-          department: d.name,
-          rate: Math.round((d.present / d.total) * 1000) / 10,
-        }));
+      const departmentOf = new Map(
+        employees.map((employee) => [employee.id, employee.departmentId]),
+      );
+      const departmentAverages = departments
+        .map((dept) => ({
+          department: dept.code,
+          ...countDays(
+            days.filter((day) => departmentOf.get(day.employeeId) === dept.id),
+          ),
+        }))
+        .filter((dept) => dept.total > 0)
+        .map(({ department, rate }) => ({ department, rate }));
 
       // Monthly leave metrics
-      const now = new Date();
+      const now = todayStart;
       const firstDayOfMonth = new Date(
         Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
       );
@@ -310,34 +353,59 @@ export function createReportsRepository(
           endDate: { gte: trendStart },
           ...(departmentId ? { departmentId } : {}),
         },
-        include: { leaveType: true },
+        include: {
+          leaveType: true,
+          employee: {
+            select: {
+              departmentId: true,
+              designation: { select: { category: true } },
+            },
+          },
+        },
       });
-      const monthlyTrends = Array.from({ length: 4 }, (_, index) => {
-        const start = new Date(
-          Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3 + index, 1),
-        );
-        const end = new Date(
-          Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0),
-        );
-        const totals = { CL: 0, ML: 0, EL: 0, other: 0 };
-        for (const leave of monthlyLeaves) {
-          const code = leave.leaveType.code.toUpperCase();
-          const key =
-            code === 'CL' || code === 'ML' || code === 'EL' ? code : 'other';
-          totals[key] += daysWithin(leave, start, end);
-        }
-        return {
-          month: start.toLocaleDateString('en-GB', {
-            month: 'short',
-            year: 'numeric',
-            timeZone: 'UTC',
-          }),
-          ...totals,
-        };
-      });
-      const current = monthlyTrends[3]!;
-      const monthlyLeaveDays =
-        current.CL + current.ML + current.EL + current.other;
+      const countLeave = await leaveDayCounter(
+        prisma,
+        monthlyLeaves,
+        monthlyLeaves.map((leave) => leave.employee),
+      );
+      const monthlyTrends = await Promise.all(
+        Array.from({ length: 4 }, async (_, index) => {
+          const start = new Date(
+            Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3 + index, 1),
+          );
+          const end = new Date(
+            Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0),
+          );
+          return {
+            month: start.toLocaleDateString('en-GB', {
+              month: 'short',
+              year: 'numeric',
+              timeZone: 'UTC',
+            }),
+            days: await daysByType(
+              monthlyLeaves,
+              countLeave,
+              (leave) => leave.employee,
+              start,
+              end,
+            ),
+          };
+        }),
+      );
+      const monthlyLeaveDays = Object.values(monthlyTrends[3]!.days).reduce(
+        (sum, count) => sum + count,
+        0,
+      );
+      const types = [
+        ...new Map(
+          monthlyLeaves.map(({ leaveType: { code, name } }) => [
+            code,
+            { code, name },
+          ]),
+        ).values(),
+      ]
+        .filter(({ code }) => monthlyTrends.some((month) => month.days[code]))
+        .sort((a, b) => a.code.localeCompare(b.code));
 
       const activeLeavesToday = await prisma.leaveRequest.count({
         where: {
@@ -380,17 +448,20 @@ export function createReportsRepository(
           },
         },
         attendance: {
-          todayRate,
-          present: presentCount,
-          absent: absentCount,
-          late: lateCount,
-          onLeave: onLeaveCount,
-          totalToday,
+          todayRate: today.rate,
+          present: today.present + today.late,
+          absent: today.absent,
+          late: today.late,
+          onLeave: today.onLeave,
+          onDuty: today.onDuty,
+          notPunched: today.notPunched,
+          totalToday: today.total,
           departmentAverages,
         },
         leave: {
           monthlyLeaveDays,
           activeLeavesToday,
+          types,
           monthlyTrends,
         },
         continuity: {
@@ -408,11 +479,11 @@ export function createReportsRepository(
       };
     },
 
+    // shortcut: a year for the whole college reads one small row per person
+    // per day; count in SQL if that becomes slow.
     async getAttendanceReport({ from, to, departmentId }) {
-      const dateFilter: { gte?: Date; lte?: Date } = {};
-      if (from) dateFilter.gte = new Date(`${from}T00:00:00.000Z`);
-      if (to) dateFilter.lte = new Date(`${to}T23:59:59.999Z`);
-
+      const today = campusDay();
+      const last = to && toDate(to) < today ? toDate(to) : today;
       const employees = await prisma.employee.findMany({
         where: {
           status: 'ACTIVE',
@@ -423,97 +494,52 @@ export function createReportsRepository(
           employeeCode: true,
           firstName: true,
           lastName: true,
+          departmentId: true,
+          joiningDate: true,
           department: { select: { code: true } },
-          designation: { select: { name: true } },
+          designation: { select: { name: true, category: true } },
         },
         orderBy: [{ department: { name: 'asc' } }, { employeeCode: 'asc' }],
       });
-
-      const employeeIds = employees.map((emp) => emp.id);
-      const grouped =
-        employeeIds.length > 0
-          ? await prisma.attendance.groupBy({
-              by: ['employeeId', 'status'],
-              where: {
-                employeeId: { in: employeeIds },
-                ...(Object.keys(dateFilter).length ? { date: dateFilter } : {}),
-              },
-              _count: { _all: true },
-            })
-          : [];
-
-      const countsByEmployee = new Map<
-        string,
-        {
-          present: number;
-          late: number;
-          halfDay: number;
-          absent: number;
-          onLeave: number;
-          totalRecorded: number;
-        }
-      >();
-
-      for (const row of grouped) {
-        let bucket = countsByEmployee.get(row.employeeId);
-        if (!bucket) {
-          bucket = {
-            present: 0,
-            late: 0,
-            halfDay: 0,
-            absent: 0,
-            onLeave: 0,
-            totalRecorded: 0,
-          };
-          countsByEmployee.set(row.employeeId, bucket);
-        }
-        const count = row._count._all;
-        if (row.status === 'PRESENT') bucket.present += count;
-        else if (row.status === 'LATE') bucket.late += count;
-        else if (row.status === 'HALF_DAY') bucket.halfDay += count;
-        else if (row.status === 'ABSENT') bucket.absent += count;
-        else if (row.status === 'ON_LEAVE') bucket.onLeave += count;
-        bucket.totalRecorded += count;
-      }
+      const recorded = await prisma.attendance.findMany({
+        where: {
+          employeeId: { in: employees.map((emp) => emp.id) },
+          date: { ...(from ? { gte: toDate(from) } : {}), lte: last },
+        },
+        select: { employeeId: true, date: true, status: true },
+      });
+      const missing = await findMissingDays(prisma, {
+        from: from ? toDate(from) : new Date(0),
+        to: last,
+        people: employees,
+        recorded,
+      });
+      const daysOf = new Map<string, { status: DayStatus }[]>(
+        employees.map((emp) => [emp.id, []]),
+      );
+      for (const day of [...recorded, ...missing])
+        daysOf.get(day.employeeId)?.push(day);
 
       let totalRateSum = 0;
       let employeesRecorded = 0;
       const records = employees.map((emp) => {
-        const counts = countsByEmployee.get(emp.id) ?? {
-          present: 0,
-          late: 0,
-          halfDay: 0,
-          absent: 0,
-          onLeave: 0,
-          totalRecorded: 0,
-        };
-
-        // Count half day as 0.5, present and late as 1.0
-        const effectivePresent =
-          counts.present + counts.late + counts.halfDay * 0.5;
-        const attendanceRate =
-          counts.totalRecorded > 0
-            ? Math.round((effectivePresent / counts.totalRecorded) * 1000) / 10
-            : 0;
-
-        if (counts.totalRecorded > 0) {
-          totalRateSum += attendanceRate;
+        const { notPunched, total, rate, ...counts } = countDays(
+          daysOf.get(emp.id)!,
+        );
+        void notPunched;
+        if (total > 0) {
+          totalRateSum += rate;
           employeesRecorded++;
         }
-
         return {
           employeeId: emp.id,
           employeeCode: emp.employeeCode,
           name: `${emp.firstName} ${emp.lastName}`.trim(),
           department: emp.department.code,
           designation: emp.designation.name,
-          present: counts.present,
-          late: counts.late,
-          halfDay: counts.halfDay,
-          absent: counts.absent,
-          onLeave: counts.onLeave,
-          totalRecorded: counts.totalRecorded,
-          attendanceRate,
+          ...counts,
+          totalRecorded: total,
+          attendanceRate: rate,
         };
       });
 
@@ -563,63 +589,56 @@ export function createReportsRepository(
           },
           orderBy: [{ department: { name: 'asc' } }, { employeeCode: 'asc' }],
         }),
-        prisma.leaveType.findMany(),
+        prisma.leaveType.findMany({ orderBy: { id: 'asc' } }),
       ]);
 
-      const typeDaysMap = new Map<string, number>();
-      for (const lt of leaveTypes) {
-        typeDaysMap.set(lt.code, 0);
-      }
+      const countLeave = await leaveDayCounter(
+        prisma,
+        employees.flatMap((emp) => emp.leaveRequests),
+        employees,
+      );
+      const records = await Promise.all(
+        employees.map(async (emp) => {
+          const days = await daysByType(
+            emp.leaveRequests,
+            countLeave,
+            () => emp,
+            dateFilter.gte,
+            dateFilter.lte,
+          );
+          return {
+            employeeId: emp.id,
+            employeeCode: emp.employeeCode,
+            name: `${emp.firstName} ${emp.lastName}`.trim(),
+            department: emp.department.code,
+            designation: emp.designation.name,
+            totalRequests: emp.leaveRequests.length,
+            totalApprovedDays: Object.values(days).reduce(
+              (sum, count) => sum + count,
+              0,
+            ),
+            days,
+          };
+        }),
+      );
 
-      let totalDays = 0;
-      let totalRequests = 0;
-
-      const records = employees.map((emp) => {
-        let clDays = 0;
-        let mlDays = 0;
-        let elDays = 0;
-        let otherDays = 0;
-        let empTotalDays = 0;
-
-        for (const req of emp.leaveRequests) {
-          const days = daysWithin(req, dateFilter.gte, dateFilter.lte);
-          empTotalDays += days;
-          totalDays += days;
-          totalRequests++;
-
-          const code = req.leaveType?.code?.toUpperCase() || '';
-          if (code === 'CL') clDays += days;
-          else if (code === 'ML') mlDays += days;
-          else if (code === 'EL') elDays += days;
-          else otherDays += days;
-
-          typeDaysMap.set(code, (typeDaysMap.get(code) || 0) + days);
-        }
-
-        return {
-          employeeId: emp.id,
-          employeeCode: emp.employeeCode,
-          name: `${emp.firstName} ${emp.lastName}`.trim(),
-          department: emp.department.code,
-          designation: emp.designation.name,
-          totalRequests: emp.leaveRequests.length,
-          totalApprovedDays: empTotalDays,
-          clDays,
-          mlDays,
-          elDays,
-          otherDays,
-        };
-      });
-
-      const byType = Array.from(typeDaysMap.entries()).map(([type, days]) => ({
-        type,
-        days,
-      }));
+      const byType = leaveTypes
+        .map(({ code, name, active }) => ({
+          code,
+          name,
+          active,
+          days: records.reduce((sum, row) => sum + (row.days[code] ?? 0), 0),
+        }))
+        .filter((type) => type.active || type.days > 0)
+        .map(({ code, name, days }) => ({ code, name, days }));
 
       return {
         summary: {
-          totalDays,
-          totalRequests,
+          totalDays: byType.reduce((sum, type) => sum + type.days, 0),
+          totalRequests: records.reduce(
+            (sum, row) => sum + row.totalRequests,
+            0,
+          ),
         },
         byType,
         records,
@@ -706,6 +725,7 @@ export function createReportsRepository(
         include: {
           employee: {
             include: {
+              designation: { select: { category: true } },
               timetable: {
                 where: departmentId ? { departmentId } : {},
                 include: { subject: true, department: true },
@@ -719,12 +739,26 @@ export function createReportsRepository(
       const starts = new Map(
         periods.map((period) => [period.number, period.startTime]),
       );
-      const records = leaves
-        .flatMap((leave) => {
-          const first =
-            start && start > leave.startDate ? start : leave.startDate;
-          const last = end && end < leave.endDate ? end : leave.endDate;
-          return leaveDates(first, last).flatMap((date) =>
+      const spans = leaves.map((leave) => ({
+        leave,
+        first: start && start > leave.startDate ? start : leave.startDate,
+        last: end && end < leave.endDate ? end : leave.endDate,
+      }));
+      const workingDates = spans.length
+        ? await loadWorkingDates(
+            prisma,
+            new Date(Math.min(...spans.map((span) => span.first.getTime()))),
+            new Date(Math.max(...spans.map((span) => span.last.getTime()))),
+            leaves.map((leave) => leave.employee),
+          )
+        : () => [];
+      const records = spans
+        .flatMap(({ leave, first, last }) => {
+          const working = new Set(workingDates(leave.employee).map(isoDate));
+          const dates = leaveDates(first, last).filter((date) =>
+            working.has(date),
+          );
+          return dates.flatMap((date) =>
             leave.employee.timetable
               .filter(
                 (entry) =>

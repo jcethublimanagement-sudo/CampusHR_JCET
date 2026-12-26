@@ -12,6 +12,8 @@ const userSchema = z.object({
   permissions: z.array(z.string()),
   employeeId: z.uuid().nullable(),
   departmentId: z.number().int().nullable(),
+  /** Stands in for the HOD today; the role stays the same. */
+  actingHod: z.boolean().optional(),
   employeeCode: z.string().optional(),
   name: z.string().optional(),
 });

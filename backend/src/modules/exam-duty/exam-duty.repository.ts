@@ -1,4 +1,5 @@
 import type {
+  EmployeeStatus,
   ExamDutyRole,
   ExamDutySession,
   ExamDutyStatus,
@@ -146,6 +147,10 @@ export interface ExamDutyRepository {
       designation: { id: number; name: string };
     }>
   >;
+
+  findFacultyById(
+    id: string,
+  ): Promise<{ departmentId: number; status: EmployeeStatus } | null>;
 
   findFacultyOnLeave(date: Date): Promise<Set<string>>;
 }
@@ -337,6 +342,13 @@ export function createExamDutyRepository(
           designation: { select: { id: true, name: true } },
         },
         orderBy: [{ departmentId: 'asc' }, { employeeCode: 'asc' }],
+      });
+    },
+
+    findFacultyById(id) {
+      return prisma.employee.findUnique({
+        where: { id },
+        select: { departmentId: true, status: true },
       });
     },
 

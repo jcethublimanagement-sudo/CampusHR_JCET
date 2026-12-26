@@ -223,6 +223,13 @@ export const facultyNavigation: {
     group: 'My Academics',
   },
   {
+    path: '/substitution',
+    permission: 'substitution.read',
+    label: 'Cover & Class Swaps',
+    icon: Repeat2,
+    group: 'My Academics',
+  },
+  {
     path: '/exam-duty',
     permission: 'exam_duty.read',
     label: 'My Exam Duties',

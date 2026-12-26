@@ -1,7 +1,16 @@
+import { campusDay } from '../../common/campus-time.js';
 import { escapeCsvCell } from '../../common/csv.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
-import type { Notifier } from '../notifications/notifications.service.js';
+import type { GroupNotifier } from '../notifications/notifications.service.js';
+import {
+  audienceUsers,
+  canChangeCircular,
+  canManageCircular,
+  isLive,
+  type CircularReader,
+  type CircularTarget,
+} from './circulars.audience.js';
 import {
   createCircularSchema,
   queryCircularsSchema,
@@ -37,11 +46,13 @@ export interface CircularService {
   createCircular(
     access: Access,
     input: CreateCircularInput,
+    ip?: string,
   ): Promise<CircularRecord>;
   updateCircular(
     access: Access,
     id: string,
     input: UpdateCircularInput,
+    ip?: string,
   ): Promise<CircularRecord>;
   acknowledgeRead(
     access: Access,
@@ -52,180 +63,235 @@ export interface CircularService {
   exportReceiptsCsv(access: Access, id: string): Promise<string>;
 }
 
+const notFound = () => new HttpError(404, 'NOT_FOUND', 'Circular not found.');
+
+const isUrgent = (circular: CircularRecord) =>
+  circular.priority === 'URGENT' || circular.category === 'URGENT';
+
 export function createCircularService(
   repo: CircularRepository,
-  notifier?: Notifier,
+  notifier?: GroupNotifier,
 ): CircularService {
+  const readerOf = async (access: Access): Promise<CircularReader> => ({
+    scope: access.scope,
+    departmentId: access.departmentId,
+    staffType: await repo.findStaffType(access.userId),
+  });
+
+  const present = (access: Access, circular: CircularRecord) => ({
+    ...circular,
+    canManage: canChangeCircular(access, circular),
+    canSeeReads: canManageCircular(access, circular),
+  });
+
+  async function findManaged(access: Access, id: string) {
+    const circular = await repo.findCircularById(id);
+    if (!circular) throw notFound();
+    if (!canManageCircular(access, circular)) {
+      throw new HttpError(
+        403,
+        'FORBIDDEN',
+        'You can only manage circulars sent to your own department.',
+      );
+    }
+    return circular;
+  }
+
+  async function assertTarget(access: Access, target: CircularTarget) {
+    if (!canManageCircular(access, target)) {
+      throw new HttpError(
+        403,
+        'FORBIDDEN',
+        access.scope === 'department'
+          ? 'HODs can only publish circulars to their own department.'
+          : 'Faculty and staff cannot publish official circulars.',
+      );
+    }
+    if (
+      target.targetAudience === 'DEPARTMENT' &&
+      (target.targetDepartmentId === null ||
+        !(await repo.departmentExists(target.targetDepartmentId)))
+    ) {
+      throw new HttpError(
+        400,
+        'VALIDATION_ERROR',
+        'Choose a valid department.',
+      );
+    }
+  }
+
+  function expiryDate(value: string): Date {
+    const lastDay = campusDay(value);
+    if (lastDay < campusDay()) {
+      throw new HttpError(
+        400,
+        'VALIDATION_ERROR',
+        'The last day must be today or later.',
+      );
+    }
+    return lastDay;
+  }
+
+  /** Alerts everyone the circular is for, except the person who sent it. */
+  async function tellAudience(
+    access: Access,
+    circular: CircularRecord,
+    isCorrection = false,
+  ) {
+    if (!notifier || !isLive(circular)) return;
+    const prefix = `${isUrgent(circular) ? '[URGENT] ' : ''}${isCorrection ? 'Corrected: ' : ''}`;
+    await notifier.notifyUsers(
+      { AND: [audienceUsers(circular), { id: { not: access.userId } }] },
+      {
+        kind: isCorrection ? 'circular.corrected' : 'circular.published',
+        title: `${prefix}${circular.circularNumber}: ${circular.title}`,
+        body:
+          circular.content.slice(0, 150) +
+          (circular.content.length > 150 ? '...' : ''),
+        link: '/circulars',
+      },
+      { email: isUrgent(circular) },
+    );
+  }
+
   return {
     async listCirculars(access, rawQuery) {
       const query = queryCircularsSchema.parse(rawQuery);
-      const isAdmin = access.scope === 'all';
-
-      const filters: Parameters<typeof repo.listCirculars>[0] = {
-        category: query.category,
-        priority: query.priority,
-        targetAudience: query.targetAudience,
-        search: query.search,
-        page: query.page,
-        pageSize: query.pageSize,
-        userScope: {
-          isAdmin,
-          isTeaching: true,
-          departmentId: access.departmentId ?? null,
-        },
-      };
-
-      return repo.listCirculars(filters, access.userId);
+      const { items, total } = await repo.listCirculars(
+        { ...query, reader: await readerOf(access) },
+        access.userId,
+      );
+      return { items: items.map((item) => present(access, item)), total };
     },
 
     async findCircular(access, id, meta) {
-      if (access.userId) {
-        await repo.recordReadReceipt(id, access.userId, meta).catch(() => {});
+      const circular = await repo.findVisibleCircular(
+        id,
+        await readerOf(access),
+        access.userId,
+      );
+      if (!circular) throw notFound();
+      if (circular.hasRead) return present(access, circular);
+      try {
+        await repo.recordReadReceipt(id, access.userId, meta);
+      } catch (error) {
+        console.error('Circular read receipt was not saved.', error);
+        return present(access, circular);
       }
-
-      const circular = await repo.findCircularById(id, access.userId);
-      if (!circular) {
-        throw new HttpError(404, 'NOT_FOUND', 'Circular not found.');
-      }
-
-      return circular;
+      return present(access, {
+        ...circular,
+        hasRead: true,
+        readAt: new Date(),
+      });
     },
 
-    async createCircular(access, rawInput) {
+    async createCircular(access, rawInput, ip) {
       const input = createCircularSchema.parse(rawInput);
-      if (access.scope === 'own') {
-        throw new HttpError(
-          403,
-          'FORBIDDEN',
-          'Faculty and staff cannot publish official circulars.',
-        );
-      }
-
-      // Department HOD can only publish to their own department
-      if (access.scope === 'department') {
-        if (!access.departmentId) {
-          throw new HttpError(
-            403,
-            'FORBIDDEN',
-            'No department assigned to this account.',
-          );
-        }
-        if (
-          input.targetAudience !== 'DEPARTMENT' ||
-          input.targetDepartmentId !== access.departmentId
-        ) {
-          throw new HttpError(
-            403,
-            'FORBIDDEN',
-            'HODs can only publish circulars to their own department.',
-          );
-        }
-      }
-
-      const circularNumber = await repo.getNextCircularNumber();
-      const circular = await repo.createCircular({
-        circularNumber,
-        title: input.title,
-        content: input.content,
-        category: input.category,
-        priority: input.priority,
+      const target = {
         targetAudience: input.targetAudience,
-        targetDepartmentId: input.targetDepartmentId ?? null,
-        attachmentUrl: input.attachmentUrl ?? null,
-        attachmentName: input.attachmentName ?? null,
-        isPublished: input.isPublished ?? true,
-        expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
-        createdById: access.userId,
-      });
-
-      // Notify target audience via notifications & realtime
-      if (notifier) {
-        const priorityPrefix =
-          input.priority === 'URGENT' ? '🚨 [URGENT] ' : '';
-        const note = {
-          kind: 'circular.published',
-          title: `${priorityPrefix}${circularNumber}: ${input.title}`,
-          body:
-            input.content.slice(0, 150) +
-            (input.content.length > 150 ? '...' : ''),
-          link: '/circulars',
-        };
-        const deptId =
+        targetDepartmentId:
           input.targetAudience === 'DEPARTMENT'
             ? (input.targetDepartmentId ?? null)
-            : null;
-        if (input.targetAudience !== 'NON_TEACHING_ONLY') {
-          notifier.notifyRole('Faculty', deptId, note).catch(() => {});
-          notifier.notifyRole('HOD', deptId, note).catch(() => {});
-        }
-        if (input.targetAudience !== 'TEACHING_ONLY') {
-          notifier
-            .notifyRole('Non-Teaching Staff', deptId, note)
-            .catch(() => {});
-        }
-      }
+            : null,
+      };
+      await assertTarget(access, target);
+      const expiresAt = input.expiresAt ? expiryDate(input.expiresAt) : null;
 
-      return circular;
+      const circular = await repo.createCircular(
+        {
+          circularNumber: await repo.getNextCircularNumber(),
+          title: input.title,
+          content: input.content,
+          category: input.category,
+          priority: input.priority,
+          ...target,
+          attachmentUrl: input.attachmentUrl ?? null,
+          attachmentName: input.attachmentName ?? null,
+          isPublished: input.isPublished,
+          expiresAt,
+          createdById: access.userId,
+        },
+        { actorUserId: access.userId, action: 'circular.create', ip },
+      );
+      await tellAudience(access, circular);
+      return present(access, circular);
     },
 
-    async updateCircular(access, id, rawInput) {
+    async updateCircular(access, id, rawInput, ip) {
       const input = updateCircularSchema.parse(rawInput);
-      if (access.scope === 'own') {
+      const existing = await findManaged(access, id);
+      if (!canChangeCircular(access, existing)) {
         throw new HttpError(
           403,
           'FORBIDDEN',
-          'Only circular administrators can edit circulars.',
+          'You can only correct or withdraw circulars sent by your own department.',
         );
       }
+      const targetAudience = input.targetAudience ?? existing.targetAudience;
+      const target = {
+        targetAudience,
+        targetDepartmentId:
+          targetAudience !== 'DEPARTMENT'
+            ? null
+            : input.targetDepartmentId === undefined
+              ? existing.targetDepartmentId
+              : input.targetDepartmentId,
+      };
+      const isTargetChanged =
+        target.targetAudience !== existing.targetAudience ||
+        target.targetDepartmentId !== existing.targetDepartmentId;
+      if (isTargetChanged) await assertTarget(access, target);
 
-      const existing = await repo.findCircularById(id);
-      if (!existing) {
-        throw new HttpError(404, 'NOT_FOUND', 'Circular not found.');
-      }
+      const oldLastDay = existing.expiresAt?.toISOString().slice(0, 10);
+      const expiresAt =
+        input.expiresAt && input.expiresAt !== oldLastDay
+          ? expiryDate(input.expiresAt)
+          : input.expiresAt === null
+            ? null
+            : undefined;
 
-      return repo.updateCircular(id, {
-        title: input.title,
-        content: input.content,
-        category: input.category,
-        priority: input.priority,
-        targetAudience: input.targetAudience,
-        targetDepartmentId: input.targetDepartmentId,
-        attachmentUrl: input.attachmentUrl,
-        attachmentName: input.attachmentName,
-        isPublished: input.isPublished,
-        expiresAt: input.expiresAt ? new Date(input.expiresAt) : undefined,
-      });
+      const updated = await repo.updateCircular(
+        existing,
+        {
+          title: input.title,
+          content: input.content,
+          category: input.category,
+          priority: input.priority,
+          ...target,
+          attachmentUrl: input.attachmentUrl,
+          attachmentName: input.attachmentName,
+          isPublished: input.isPublished,
+          expiresAt,
+        },
+        {
+          actorUserId: access.userId,
+          action:
+            existing.isPublished && input.isPublished === false
+              ? 'circular.withdraw'
+              : 'circular.update',
+          ip,
+        },
+      );
+      await tellAudience(access, updated, existing.isPublished);
+      return present(access, updated);
     },
 
     async acknowledgeRead(access, id, meta) {
-      const circular = await repo.findCircularById(id);
-      if (!circular) {
-        throw new HttpError(404, 'NOT_FOUND', 'Circular not found.');
-      }
+      const circular = await repo.findVisibleCircular(
+        id,
+        await readerOf(access),
+        access.userId,
+      );
+      if (!circular) throw notFound();
       await repo.recordReadReceipt(id, access.userId, meta);
       return { acknowledged: true };
     },
 
     async getCompliance(access, id) {
-      if (access.scope === 'own') {
-        throw new HttpError(
-          403,
-          'FORBIDDEN',
-          'Only administration and HODs can view circular read compliance.',
-        );
-      }
-
-      const circular = await repo.findCircularById(id);
-      if (!circular) {
-        throw new HttpError(404, 'NOT_FOUND', 'Circular not found.');
-      }
-
+      const circular = await findManaged(access, id);
       const [receipts, eligibleCount] = await Promise.all([
-        repo.getReadReceipts(id),
-        repo.countEligibleAudience(
-          circular.targetAudience,
-          circular.targetDepartmentId,
-        ),
+        repo.getReadReceipts(circular),
+        repo.countEligibleAudience(circular),
       ]);
 
       const readCount = receipts.length;

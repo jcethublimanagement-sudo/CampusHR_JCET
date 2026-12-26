@@ -7,7 +7,10 @@ import type {
   WorkAssignmentRepository,
 } from '../src/modules/work-assignments/work-assignments.repository.js';
 import type { Access } from '../src/modules/auth/auth.service.js';
-import type { Notifier } from '../src/modules/notifications/notifications.service.js';
+import type {
+  GroupNotifier,
+  Notifier,
+} from '../src/modules/notifications/notifications.service.js';
 
 const EMP_CSE_1 = randomUUID();
 const EMP_CSE_2 = randomUUID();
@@ -18,7 +21,7 @@ function createMemoryWorkAssignmentRepository(): {
   repo: WorkAssignmentRepository;
   assignments: WorkAssignmentRecord[];
   notificationsSent: Array<{ employeeId: string; note: CapturedNotification }>;
-  notifier: Notifier;
+  notifier: Notifier & GroupNotifier;
 } {
   const assignments: WorkAssignmentRecord[] = [];
   const notificationsSent: Array<{
@@ -154,11 +157,17 @@ function createMemoryWorkAssignmentRepository(): {
     },
   };
 
-  const notifier: Notifier = {
+  const notifier: Notifier & GroupNotifier = {
     async notifyEmployee(employeeId, note) {
       notificationsSent.push({ employeeId, note });
     },
+    async notifyEmployees(alerts) {
+      notificationsSent.push(
+        ...alerts.map(({ employeeId, ...note }) => ({ employeeId, note })),
+      );
+    },
     async notifyRole() {},
+    async notifyUsers() {},
   };
 
   return { repo, assignments, notificationsSent, notifier };
@@ -211,7 +220,8 @@ test('Principal can assign work to any faculty and sends real-time notification'
 });
 
 test('HOD can assign work to own department but is forbidden from other departments', async () => {
-  const { repo, notifier } = createMemoryWorkAssignmentRepository();
+  const { repo, notifier, assignments } =
+    createMemoryWorkAssignmentRepository();
   const service = createWorkAssignmentService(repo, notifier);
 
   // HOD CSE assigns to CSE faculty -> Succeeds
@@ -234,6 +244,18 @@ test('HOD can assign work to own department but is forbidden from other departme
       }),
     { code: 'FORBIDDEN' },
   );
+
+  // One wrong name refuses the whole list, before anything is saved.
+  await assert.rejects(
+    service.createAssignments(hodCseAccess, {
+      title: 'Review lab manuals',
+      description: 'Verify experiments.',
+      assignedToIds: [EMP_CSE_1, EMP_ECE_1],
+      dueDate: '2026-11-10T12:00:00Z',
+    }),
+    { code: 'FORBIDDEN' },
+  );
+  assert.equal(assignments.length, 1);
 
   // Regular faculty cannot delegate official tasks
   await assert.rejects(
@@ -316,4 +338,56 @@ test('assignment totals and items follow the same department and employee scope'
   );
   assert.equal(unassignedHod.total, 0);
   assert.equal(unassignedHod.metrics.assigned, 0);
+});
+
+test('an HOD cannot open, update or review work of another department', async () => {
+  const { repo, notifier } = createMemoryWorkAssignmentRepository();
+  const service = createWorkAssignmentService(repo, notifier);
+  const [ece, cse] = await service.createAssignments(principalAccess, {
+    title: 'Audit file',
+    description: 'Prepare the audit file.',
+    assignedToIds: [EMP_ECE_1, EMP_CSE_1],
+    dueDate: '2026-12-15T17:00:00Z',
+  });
+  for (const run of [
+    () => service.findAssignment(hodCseAccess, ece!.id),
+    () => service.updateStatus(hodCseAccess, ece!.id, { status: 'SUBMITTED' }),
+    () =>
+      service.reviewAssignment(hodCseAccess, ece!.id, { decision: 'APPROVE' }),
+  ])
+    await assert.rejects(run, { status: 403 });
+  await service.updateStatus(facultyCseAccess, cse!.id, {
+    status: 'SUBMITTED',
+  });
+  const reviewed = await service.reviewAssignment(hodCseAccess, cse!.id, {
+    decision: 'REQUEST_REVISION',
+  });
+  assert.equal(reviewed.status, 'IN_PROGRESS');
+});
+
+test('nobody reviews their own work, and only submitted work is reviewed', async () => {
+  const { repo, notifier, assignments } =
+    createMemoryWorkAssignmentRepository();
+  const service = createWorkAssignmentService(repo, notifier);
+  const [task] = await service.createAssignments(principalAccess, {
+    title: 'Audit file',
+    description: 'Prepare the audit file.',
+    assignedToIds: [EMP_CSE_1],
+    dueDate: '2026-12-15T17:00:00Z',
+  });
+  const self = { ...hodCseAccess, employeeId: EMP_CSE_1 };
+  const review = (access: Access, decision: 'APPROVE' | 'REQUEST_REVISION') =>
+    service.reviewAssignment(access, task!.id, { decision });
+
+  await assert.rejects(review(principalAccess, 'APPROVE'), { status: 409 });
+  await service.updateStatus(self, task!.id, { status: 'SUBMITTED' });
+  for (const access of [self, { ...self, scope: 'all' as const }])
+    for (const decision of ['APPROVE', 'REQUEST_REVISION'] as const)
+      await assert.rejects(review(access, decision), { status: 403 });
+  assert.equal(assignments[0]!.status, 'SUBMITTED');
+
+  assert.equal((await review(principalAccess, 'APPROVE')).status, 'COMPLETED');
+  await assert.rejects(review(principalAccess, 'REQUEST_REVISION'), {
+    status: 409,
+  });
 });

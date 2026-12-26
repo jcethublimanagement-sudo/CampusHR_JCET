@@ -7,6 +7,7 @@ import { createApp } from '../src/app.js';
 import { envSchema } from '../src/config/env.js';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
 import type { NotificationRepository } from '../src/modules/notifications/notifications.repository.js';
+import type { EmailService } from '../src/modules/email/email.service.js';
 import { createNotificationService } from '../src/modules/notifications/notifications.service.js';
 import { createOnDutyService } from '../src/modules/on-duty/on-duty.service.js';
 import type {
@@ -19,12 +20,13 @@ import { createMemoryAuthRepository } from './fakes.js';
 test('notification service obeys live emailAlerts and inAppNotifications toggles from settings', async () => {
   const createdInApp: string[][] = [];
   const sentEmails: string[] = [];
+  const deferred: Array<Promise<unknown>> = [];
   let prefs = { emailAlerts: false, inAppNotifications: true };
 
   const service = createNotificationService(
     {
-      async create(userIds: string[]) {
-        createdInApp.push(userIds);
+      async createEach(alerts: Array<{ userId: string }>) {
+        createdInApp.push(alerts.map(({ userId }) => userId));
       },
       async emailsOfUsers(userIds: string[]) {
         return userIds.map((id: string) => ({ id, email: `${id}@jcet.test` }));
@@ -72,12 +74,14 @@ test('notification service obeys live emailAlerts and inAppNotifications toggles
         sentEmails.push(to);
         return { id: '1' };
       },
+      async sendNotifications() {},
     },
     async () => prefs,
+    (work) => deferred.push(work),
   );
 
   await service.sendDirect('u-1', {
-    kind: 'test',
+    kind: 'leave.approved',
     title: 'Hello',
     body: 'World',
   });
@@ -86,7 +90,7 @@ test('notification service obeys live emailAlerts and inAppNotifications toggles
 
   prefs = { emailAlerts: true, inAppNotifications: false };
   await service.sendDirect('u-2', {
-    kind: 'test',
+    kind: 'leave.approved',
     title: 'Hello',
     body: 'World',
   });
@@ -95,7 +99,89 @@ test('notification service obeys live emailAlerts and inAppNotifications toggles
     1,
     'inAppNotifications=false must suppress in-app row',
   );
+  await Promise.all(deferred);
   assert.deepEqual(sentEmails, ['u-2@jcet.test']);
+
+  await service.sendDirect('u-3', {
+    kind: 'circular.published',
+    title: 'Hello',
+    body: 'World',
+  });
+  await Promise.all(deferred);
+  assert.equal(sentEmails.length, 1, 'ordinary notices stay in the app');
+});
+
+test('a large group is emailed in batches, not one by one', async () => {
+  const deferred: Array<Promise<unknown>> = [];
+  const batches: number[] = [];
+  const ids = Array.from({ length: 250 }, (_, index) => `u${index}`);
+  const { notifier } = createNotificationService(
+    {
+      async userIdsWhere() {
+        return ids;
+      },
+      async createEach() {},
+      async emailsOfUsers() {
+        return ids.map((id) => ({ id, email: `${id}@jcet.test` }));
+      },
+    } as unknown as NotificationRepository,
+    {
+      isConfigured: () => true,
+      async sendNotifications(alerts: unknown[]) {
+        batches.push(alerts.length);
+      },
+    } as unknown as EmailService,
+    undefined,
+    (work) => deferred.push(work),
+  );
+  await notifier.notifyUsers(
+    {},
+    { kind: 'circular.published', title: 'Hello', body: 'World' },
+    { email: true },
+  );
+  await Promise.all(deferred);
+  assert.deepEqual(batches, [250]);
+});
+
+test('group emails go out one at a time after the reply, past a failure', async () => {
+  const deferred: Array<Promise<unknown>> = [];
+  const sent: string[] = [];
+  let open = 0;
+  let mostOpen = 0;
+  const { notifier } = createNotificationService(
+    {
+      async userIdsWhere() {
+        return ['a', 'b', 'c'];
+      },
+      async createEach() {},
+      async emailsOfUsers(ids: string[]) {
+        return ids.map((id) => ({ id, email: `${id}@jcet.test` }));
+      },
+    } as unknown as NotificationRepository,
+    {
+      isConfigured: () => true,
+      async sendNotification(to: string) {
+        mostOpen = Math.max(mostOpen, ++open);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        open -= 1;
+        if (to.startsWith('b')) throw new Error('mailbox full');
+        sent.push(to);
+        return { id: to };
+      },
+    } as unknown as EmailService,
+    undefined,
+    (work) => deferred.push(work),
+  );
+  await notifier.notifyUsers(
+    {},
+    { kind: 'circular.published', title: 'Hello', body: 'World' },
+    { email: true },
+  );
+  assert.equal(deferred.length, 1);
+  assert.deepEqual(sent, [], 'the reply does not wait for email');
+  await Promise.all(deferred);
+  assert.deepEqual(sent, ['a@jcet.test', 'c@jcet.test']);
+  assert.equal(mostOpen, 1);
 });
 
 test('on-duty apply and approval exclude calendar holidays when AcademicCalendarService is wired', async () => {
@@ -137,8 +223,11 @@ test('on-duty apply and approval exclude calendar holidays when AcademicCalendar
         },
       };
     },
-    async hasHodReviewer() {
-      return false; // Goes straight to RECOMMENDED for Principal approval
+    async hodReviewers() {
+      return []; // Goes straight to RECOMMENDED for Principal approval
+    },
+    async headIds() {
+      return [];
     },
     async create(data) {
       const record: OnDutyRecord = {

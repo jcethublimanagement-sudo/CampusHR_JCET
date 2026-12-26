@@ -36,11 +36,18 @@ interface DelegationRow {
   startDate: string;
   endDate: string;
   reason: string | null;
-  status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
+  status: 'ACTIVE' | 'UPCOMING' | 'REVOKED' | 'EXPIRED';
   department: { id: number; code: string; name: string };
   hodEmployee: { firstName: string; lastName: string };
   actingEmployee: { firstName: string; lastName: string; employeeCode: string };
 }
+
+const STATUS_LABELS: Record<DelegationRow['status'], string> = {
+  ACTIVE: 'Active',
+  UPCOMING: 'Upcoming',
+  REVOKED: 'Revoked',
+  EXPIRED: 'Ended',
+};
 
 export function ActingHodPanel({ departments }: { departments: Department[] }) {
   const can = useCan();
@@ -112,6 +119,14 @@ export function ActingHodPanel({ departments }: { departments: Department[] }) {
       void queryClient.invalidateQueries({ queryKey: ['acting-hod'] });
       toast.success('Acting HOD delegation ended.');
     },
+    onError: (err) => {
+      void queryClient.invalidateQueries({ queryKey: ['acting-hod'] });
+      toast.error(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not end the delegation. Try again.',
+      );
+    },
   });
 
   function handleSubmit(e: FormEvent) {
@@ -161,13 +176,7 @@ export function ActingHodPanel({ departments }: { departments: Department[] }) {
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge
                     status={row.status === 'ACTIVE' ? 'Active' : 'Inactive'}
-                    label={
-                      row.status === 'ACTIVE'
-                        ? 'Active'
-                        : row.status === 'REVOKED'
-                          ? 'Revoked'
-                          : 'Expired'
-                    }
+                    label={STATUS_LABELS[row.status]}
                   />
                   <span className="font-medium text-foreground">
                     {row.department.code} · {row.actingEmployee.firstName}{' '}
@@ -183,15 +192,16 @@ export function ActingHodPanel({ departments }: { departments: Department[] }) {
                   </p>
                 )}
               </div>
-              {canDelegate && row.status === 'ACTIVE' && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => revoke.mutate(row.id)}
-                >
-                  Revoke
-                </Button>
-              )}
+              {canDelegate &&
+                (row.status === 'ACTIVE' || row.status === 'UPCOMING') && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => revoke.mutate(row.id)}
+                  >
+                    Revoke
+                  </Button>
+                )}
             </div>
           ))}
         </Card>

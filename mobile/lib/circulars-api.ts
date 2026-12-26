@@ -40,7 +40,8 @@ export interface MobileCircular {
   };
   hasRead?: boolean;
   readAt?: string | null;
-  _count?: { receipts: number };
+  /** Whether this person may correct or withdraw it. */
+  canManage?: boolean;
 }
 
 export interface MobileCircularCompliance {
@@ -67,6 +68,28 @@ export interface MobileCircularCompliance {
   }>;
 }
 
+/** The server's own message for people, or `fallback`. */
+async function failure(response: Response, fallback: string): Promise<Error> {
+  const body = (await response.json().catch(() => null)) as {
+    error?: { message?: string };
+  } | null;
+  return new Error(body?.error?.message ?? fallback);
+}
+
+/** Today in India, where the college is, as YYYY-MM-DD. */
+export const campusToday = (): string =>
+  new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+
+/** Why staff can no longer see a circular, or null while they can. */
+export function hiddenLabel(
+  circular: Pick<MobileCircular, 'isPublished' | 'expiresAt'>,
+): 'Withdrawn' | 'Expired' | null {
+  if (!circular.isPublished) return 'Withdrawn';
+  if (!circular.expiresAt) return null;
+  // It shows through its last day.
+  return circular.expiresAt.slice(0, 10) < campusToday() ? 'Expired' : null;
+}
+
 export async function fetchCirculars(params?: {
   category?: string;
   priority?: string;
@@ -86,23 +109,13 @@ export async function fetchCirculars(params?: {
 
   const query = searchParams.toString() ? `?${searchParams.toString()}` : '';
   const response = await apiFetch(`/circulars${query}`);
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(
-      `Failed to load circulars: ${response.status} ${errorText}`,
-    );
-  }
+  if (!response.ok) throw await failure(response, 'Could not load circulars.');
   return response.json();
 }
 
 export async function fetchCircularById(id: string): Promise<MobileCircular> {
   const response = await apiFetch(`/circulars/${id}`);
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(
-      `Failed to fetch circular: ${response.status} ${errorText}`,
-    );
-  }
+  if (!response.ok) throw await failure(response, 'Could not fetch circular.');
   const result = await response.json();
   return result.data;
 }
@@ -113,39 +126,55 @@ export async function acknowledgeCircular(
   const response = await apiFetch(`/circulars/${id}/acknowledge`, {
     method: 'POST',
   });
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(
-      `Failed to acknowledge circular: ${response.status} ${errorText}`,
-    );
-  }
+  if (!response.ok)
+    throw await failure(response, 'Could not acknowledge circular.');
   const result = await response.json();
   return result.data;
 }
 
-export async function createCircular(data: {
+export interface CircularInput {
   title: string;
   content: string;
-  category?: string;
-  priority?: string;
-  targetAudience?: string;
-  targetDepartmentId?: number | null;
-  attachmentUrl?: string;
-  attachmentName?: string;
-  isPublished?: boolean;
-  expiresAt?: string;
-}): Promise<MobileCircular> {
-  const response = await apiFetch('/circulars', {
-    method: 'POST',
+  category: CircularCategory;
+  priority: CircularPriority;
+  targetAudience: CircularAudience;
+  targetDepartmentId: number | null;
+  expiresAt: string | null;
+}
+
+async function saveCircular(
+  path: string,
+  method: 'POST' | 'PATCH',
+  data: object,
+): Promise<MobileCircular> {
+  const response = await apiFetch(path, {
+    method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(
-      `Failed to create circular: ${response.status} ${errorText}`,
-    );
-  }
+  if (!response.ok)
+    throw await failure(response, 'Could not save the circular.');
+  const result = await response.json();
+  return result.data;
+}
+
+export function createCircular(data: CircularInput): Promise<MobileCircular> {
+  return saveCircular('/circulars', 'POST', data);
+}
+
+export function updateCircular(
+  id: string,
+  data: Partial<CircularInput & { isPublished: boolean }>,
+): Promise<MobileCircular> {
+  return saveCircular(`/circulars/${id}`, 'PATCH', data);
+}
+
+export async function fetchDepartments(): Promise<
+  Array<{ id: number; code: string; name: string }>
+> {
+  const response = await apiFetch('/departments');
+  if (!response.ok)
+    throw await failure(response, 'Could not load the departments.');
   const result = await response.json();
   return result.data;
 }
@@ -154,12 +183,8 @@ export async function fetchCircularCompliance(
   id: string,
 ): Promise<MobileCircularCompliance> {
   const response = await apiFetch(`/circulars/${id}/compliance`);
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(
-      `Failed to fetch compliance: ${response.status} ${errorText}`,
-    );
-  }
+  if (!response.ok)
+    throw await failure(response, 'Could not fetch compliance.');
   const result = await response.json();
   return result.data;
 }

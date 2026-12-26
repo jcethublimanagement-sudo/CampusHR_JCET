@@ -27,15 +27,18 @@ function createMockReportsRepository(): ReportsRepository {
           absent: departmentId ? 1 : 4,
           late: 1,
           onLeave: 1,
+          onDuty: 0,
+          notPunched: 0,
           totalToday: departmentId ? 15 : 60,
           departmentAverages: [{ department: 'CSE', rate: 95.5 }],
         },
         leave: {
           monthlyLeaveDays: departmentId ? 8 : 32,
           activeLeavesToday: 1,
+          types: [{ code: 'CL', name: 'Casual Leave' }],
           monthlyTrends: [
-            { month: 'Jul 2026', CL: 12, ML: 4, EL: 2, other: 1 },
-            { month: 'Aug 2026', CL: 14, ML: 5, EL: 3, other: 1 },
+            { month: 'Jul 2026', days: { CL: 12 } },
+            { month: 'Aug 2026', days: { CL: 14 } },
           ],
         },
         continuity: {
@@ -69,6 +72,7 @@ function createMockReportsRepository(): ReportsRepository {
             halfDay: 0,
             absent: 0,
             onLeave: 0,
+            onDuty: 2,
             totalRecorded: 20,
             attendanceRate: 100,
           },
@@ -80,8 +84,8 @@ function createMockReportsRepository(): ReportsRepository {
       return {
         summary: { totalDays: 10, totalRequests: 5 },
         byType: [
-          { type: 'CL', days: 6 },
-          { type: 'ML', days: 4 },
+          { code: 'CL', name: 'Casual Leave', days: 6 },
+          { code: 'SPL_ML', name: 'Medical Leave', days: 4 },
         ],
         records: [
           {
@@ -92,10 +96,7 @@ function createMockReportsRepository(): ReportsRepository {
             designation: 'Assistant Professor',
             totalRequests: 2,
             totalApprovedDays: 4,
-            clDays: 2,
-            mlDays: 2,
-            elDays: 0,
-            otherDays: 0,
+            days: { SPL_ML: 4 },
           },
         ],
       };
@@ -223,6 +224,12 @@ test('Reports service generates valid CSV export when format=csv requested', asy
     format: 'csv',
   });
   assert.ok(result.csv);
+  assert.ok(result.csv.includes('Days On Leave,Days On Duty,Total Recorded'));
+
+  const leave = await service.getLeaveReport(adminAccess, { format: 'csv' });
+  const [header, row] = leave.csv!.split('\r\n');
+  assert.ok(header!.endsWith('Casual Leave (CL),Medical Leave (SPL_ML)'));
+  assert.ok(row!.endsWith(',2,4,0,4'));
   assert.ok(result.csv.includes('Employee Code,Name,Department,Designation'));
   assert.ok(
     result.csv.includes(

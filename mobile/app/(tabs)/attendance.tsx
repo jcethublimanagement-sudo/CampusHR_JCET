@@ -38,8 +38,8 @@ import {
   punchAttendance,
   recordedDuration,
   requestAttendanceCorrection,
+  requestableStatuses,
   shiftMonth,
-  statuses,
   uncertainWrite,
   type Correction,
   type CorrectionInput,
@@ -504,7 +504,9 @@ export default function AttendanceTab() {
                     ? 'Checked out'
                     : record?.checkIn
                       ? 'Checked in'
-                      : 'No record'
+                      : record
+                        ? attendanceStatus[record.status].label
+                        : 'No record'
                 }
                 detail={
                   record?.checkIn
@@ -571,7 +573,9 @@ export default function AttendanceTab() {
                         ? 'Checked out'
                         : record?.checkIn
                           ? 'Checked in'
-                          : 'No attendance record'}
+                          : record
+                            ? attendanceStatus[record.status].label
+                            : 'No attendance record'}
                     </Text>
                     {!!record?.checkIn && (
                       <Text style={styles.punchTime}>
@@ -744,18 +748,18 @@ export default function AttendanceTab() {
               Recent activity
             </Text>
             <Text style={styles.detail}>
-              All records for the selected month · IST
+              Working days in the selected month · IST
             </Text>
             {history.isSuccess && history.data.length === 0 && (
               <Text style={styles.supporting}>
-                Your recorded check-ins and check-outs will appear here.
+                Your working days will appear here.
               </Text>
             )}
             {history.isSuccess &&
               [...history.data]
                 .sort((a, b) => b.date.localeCompare(a.date))
                 .map((item) => (
-                  <View key={item.id} style={styles.activityRow}>
+                  <View key={item.date} style={styles.activityRow}>
                     <View
                       style={[
                         styles.activityIcon,
@@ -766,7 +770,8 @@ export default function AttendanceTab() {
                         name={
                           item.status === 'ON_LEAVE'
                             ? 'leave'
-                            : item.status === 'PRESENT'
+                            : item.status === 'PRESENT' ||
+                                item.status === 'ON_DUTY'
                               ? 'check'
                               : 'clock'
                         }
@@ -798,8 +803,8 @@ export default function AttendanceTab() {
                         {displayTime(item.checkOut)} IST
                       </Text>
                       <Text style={styles.detail}>
-                        {recordedDuration(item) || 'No completed duration'} ·{' '}
-                        {item.source}
+                        {recordedDuration(item) || 'No completed duration'}
+                        {item.source ? ` · ${item.source}` : ''}
                       </Text>
                     </View>
                   </View>
@@ -992,7 +997,7 @@ export default function AttendanceTab() {
 
                   <Text style={styles.label}>Requested status</Text>
                   <View accessibilityRole="radiogroup" style={styles.statuses}>
-                    {statuses.map((status) => (
+                    {requestableStatuses.map((status) => (
                       <Pressable
                         key={status}
                         accessibilityRole="radio"

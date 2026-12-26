@@ -457,8 +457,8 @@ export default function AcademicCalendarScreen() {
               ANNUAL RESTRICTED HOLIDAYS (RH)
             </Text>
             <Text style={styles.sectionDesc}>
-              JCET faculty and staff can elect eligible restricted holidays when
-              submitting Casual Leave applications.
+              The college works on these days. To take one off, apply for
+              Restricted Holiday leave.
             </Text>
 
             {!restrictedQuery.isSuccess ? (
@@ -470,7 +470,7 @@ export default function AcademicCalendarScreen() {
             ) : restrictedHolidays.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyText}>
-                  No restricted holidays declared for this academic cycle.
+                  HR has not published the list yet.
                 </Text>
               </View>
             ) : (

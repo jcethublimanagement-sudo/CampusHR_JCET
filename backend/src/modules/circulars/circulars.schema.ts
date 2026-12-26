@@ -33,11 +33,7 @@ export const createCircularSchema = z
     attachmentUrl: z.string().trim().optional().nullable(),
     attachmentName: z.string().trim().max(120).optional().nullable(),
     isPublished: z.boolean().default(true),
-    expiresAt: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
-      .optional()
-      .nullable(),
+    expiresAt: z.iso.date().optional().nullable(),
   })
   .refine(
     (data) => {
@@ -47,8 +43,7 @@ export const createCircularSchema = z
       return true;
     },
     {
-      message:
-        'targetDepartmentId is required when targetAudience is DEPARTMENT',
+      message: 'Choose a department.',
       path: ['targetDepartmentId'],
     },
   );
@@ -65,11 +60,7 @@ export const updateCircularSchema = z.object({
   attachmentUrl: z.string().trim().optional().nullable(),
   attachmentName: z.string().trim().max(120).optional().nullable(),
   isPublished: z.boolean().optional(),
-  expiresAt: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional()
-    .nullable(),
+  expiresAt: z.iso.date().optional().nullable(),
 });
 export type UpdateCircularInput = z.input<typeof updateCircularSchema>;
 export type UpdateCircularData = z.infer<typeof updateCircularSchema>;
@@ -78,7 +69,6 @@ export const queryCircularsSchema = z.object({
   category: circularCategorySchema.optional(),
   priority: circularPrioritySchema.optional(),
   targetAudience: circularAudienceSchema.optional(),
-  departmentId: z.coerce.number().int().positive().optional(),
   search: z.string().trim().optional(),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(100).default(20),

@@ -36,6 +36,7 @@ import {
   getLeaveRequest,
   type LeaveRequestDto,
 } from '../../lib/leave-api';
+import { actsAsHod } from '../../lib/roles';
 import { useAuth } from '../../lib/auth-context';
 import { getSession } from '../../lib/session';
 import { canReadHome } from '../../lib/home-api';
@@ -130,22 +131,13 @@ export function LeaveDecisionModal({
   }, [choice, reduceMotion]);
   if (!request) return null;
   const isReject = choice === 'REJECT';
-  const isFinalAuthority =
-    user?.role === 'Principal' ||
-    user?.role === 'HR Admin' ||
-    user?.role === 'Super Admin' ||
-    user?.permissions.includes('leave.approve.all');
+  const recommends = request.pendingRole === 'HOD' && actsAsHod(user);
 
   const canDecide =
     current.isSuccess &&
     !current.isFetching &&
-    request.status === 'PENDING' &&
-    ((request.pendingRole === 'HOD' &&
-      user?.role === 'HOD' &&
-      user.employeeId !== request.employee.id &&
-      user.departmentId === request.department.id &&
-      canReadHome(user, 'leave.approve')) ||
-      (isFinalAuthority && canReadHome(user, 'leave.approve')));
+    request.canDecide === true &&
+    canReadHome(user, 'leave.approve');
 
   const selectedBalance = balances.data?.find(
     (balance) => balance.leaveType.id === request.leaveType.id,
@@ -168,8 +160,8 @@ export function LeaveDecisionModal({
     try {
       const fresh = await current.refetch({ throwOnError: true });
       if (
-        fresh.data?.status !== 'PENDING' ||
-        (fresh.data.pendingRole !== 'HOD' && !isFinalAuthority)
+        !fresh.data?.canDecide ||
+        fresh.data.pendingRole !== request.pendingRole
       ) {
         setError(
           'This request has changed. Review its current status before proceeding.',
@@ -511,7 +503,7 @@ export function LeaveDecisionModal({
             <View style={styles.footer}>
               {canDecide || loading ? (
                 !choice ? (
-                  isFinalAuthority ? (
+                  !recommends ? (
                     <View
                       style={[
                         styles.actions,
@@ -600,7 +592,7 @@ export function LeaveDecisionModal({
               )}
               <Text style={styles.footerNote}>
                 {request.status === 'PENDING'
-                  ? request.pendingRole === 'HOD'
+                  ? recommends
                     ? 'HOD review · Recommend approval or arrange coverage'
                     : `Awaiting ${request.pendingRole ?? 'the next reviewer'} · Final approval is still required`
                   : `Request ${request.status.toLowerCase()}`}

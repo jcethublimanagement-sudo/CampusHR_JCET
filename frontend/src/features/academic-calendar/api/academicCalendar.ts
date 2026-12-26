@@ -137,6 +137,10 @@ export async function updateAcademicYear(
   })) as AcademicYear;
 }
 
+export async function deleteAcademicYear(id: string): Promise<void> {
+  await apiRequest(`/academic-years/${id}`, { method: 'DELETE' });
+}
+
 export async function setCurrentAcademicYear(
   id: string,
 ): Promise<AcademicYear> {
@@ -178,6 +182,10 @@ export async function updateSemester(
     method: 'PATCH',
     body: payload,
   })) as Semester;
+}
+
+export async function deleteSemester(id: string): Promise<void> {
+  await apiRequest(`/semesters/${id}`, { method: 'DELETE' });
 }
 
 export async function setCurrentSemester(id: string): Promise<Semester> {
@@ -223,9 +231,61 @@ export async function fetchCalendarDays(filters: {
   )) as CalendarListResponse;
 }
 
+/** Every entry of a month (YYYY-MM), however many pages it takes. */
+export async function fetchMonthDays(month: string): Promise<CalendarDay[]> {
+  const first = await fetchCalendarDays({ month, pageSize: 200 });
+  const pageCount = Math.ceil(first.meta.total / first.meta.pageSize);
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) =>
+      fetchCalendarDays({ month, page: index + 2, pageSize: 200 }),
+    ),
+  );
+  return [first, ...rest].flatMap(({ data }) => data);
+}
+
+export interface CalendarPeriod {
+  startDate: string;
+  endDate: string;
+  days: number;
+}
+
+/** One entry with the whole period it belongs to. */
+export async function fetchCalendarDay(
+  id: string,
+): Promise<CalendarDay & { period: CalendarPeriod }> {
+  return (await apiRequest(`/academic-calendar/${id}`)) as CalendarDay & {
+    period: CalendarPeriod;
+  };
+}
+
+export async function deleteCalendarPeriod(
+  id: string,
+): Promise<CalendarPeriod> {
+  return (await apiRequest(`/academic-calendar/${id}/period`, {
+    method: 'DELETE',
+  })) as CalendarPeriod;
+}
+
+export interface HolidayImportResult {
+  dryRun: boolean;
+  savedCount: number;
+  results: { date: string; name: string; error: string | null }[];
+}
+
+/** Checks many holidays, or saves all of them or none. */
+export async function importHolidays(payload: {
+  dryRun: boolean;
+  dayType: 'PUBLIC_HOLIDAY' | 'RESTRICTED_HOLIDAY';
+  rows: { date: string; name: string }[];
+}): Promise<HolidayImportResult> {
+  return (await apiRequest('/academic-calendar/holidays/bulk', {
+    method: 'POST',
+    body: payload,
+  })) as HolidayImportResult;
+}
+
 export async function createCalendarDay(payload: {
   date: string;
-  academicYearId: string;
   semesterId?: string | null;
   dayType: CalendarDayType;
   title?: string | null;
@@ -243,7 +303,6 @@ export async function createCalendarDay(payload: {
 export async function createCalendarRange(payload: {
   startDate: string;
   endDate: string;
-  academicYearId: string;
   semesterId?: string | null;
   dayType: CalendarDayType;
   title: string;
@@ -293,7 +352,6 @@ export async function fetchRestrictedHolidays(
 export async function createRestrictedHoliday(payload: {
   name: string;
   date: string;
-  annualYear: string;
   eligibleEmployeeTypes?: string;
   description?: string | null;
   active?: boolean;

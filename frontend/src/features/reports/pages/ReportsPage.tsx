@@ -27,6 +27,15 @@ export interface ReportCategory {
   updatedAt: string;
 }
 
+const LEAVE_COLORS = [
+  'var(--chart-1)',
+  'var(--chart-2)',
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+  'var(--muted-foreground)',
+];
+
 export default function ReportsPage() {
   const { data: summary, isLoading, isError, refetch } = useReportsSummary();
   const [selectedReport, setSelectedReport] = useState<ReportCategory | null>(
@@ -56,7 +65,7 @@ export default function ReportsPage() {
       title: 'Attendance Report',
       category: 'Workforce & Compliance',
       description:
-        'Check-ins, late arrivals, half days, and recorded attendance by department.',
+        'Present, late, half days, on duty, leave and absence by department.',
       metricLabel: 'Campus Attendance',
       metricValue: summary?.attendance.totalToday
         ? `${summary.attendance.todayRate}%`
@@ -250,10 +259,10 @@ export default function ReportsPage() {
           <div className="mb-4 flex items-center justify-between">
             <div>
               <h2 className="workspace-section-title">
-                Leave Trend by Quota Category
+                Leave Trend by Leave Type
               </h2>
               <p className="text-xs text-muted-foreground">
-                Monthly utilization of Casual, Medical, and Earned leaves
+                Approved leave days each month
               </p>
             </div>
             <Badge variant="outline">Last 4 months</Badge>
@@ -284,30 +293,17 @@ export default function ReportsPage() {
                     iconType="circle"
                     wrapperStyle={{ fontSize: '12px' }}
                   />
-                  <Bar
-                    dataKey="CL"
-                    stackId="a"
-                    fill="#ea580c"
-                    name="Casual Leave"
-                  />
-                  <Bar
-                    dataKey="ML"
-                    stackId="a"
-                    fill="#0284c7"
-                    name="Medical Leave"
-                  />
-                  <Bar
-                    dataKey="EL"
-                    stackId="a"
-                    fill="#10b981"
-                    name="Earned Leave"
-                  />
-                  <Bar
-                    dataKey="other"
-                    stackId="a"
-                    fill="var(--muted-foreground)"
-                    name="Other Leave"
-                  />
+                  {summary?.leave.types.map(({ code, name }, index) => (
+                    <Bar
+                      key={code}
+                      dataKey={(month: { days: Record<string, number> }) =>
+                        month.days[code] ?? 0
+                      }
+                      stackId="a"
+                      fill={LEAVE_COLORS[index % LEAVE_COLORS.length]}
+                      name={name}
+                    />
+                  ))}
                 </BarChart>
               </ResponsiveContainer>
             </div>

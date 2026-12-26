@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { ApiError, apiFetch, type AuthUser } from './session';
+import { actsAsHod } from './roles';
 import { attendanceSchema, homeUnavailable, canReadHome } from './home-api';
 
-export const statuses = [
+/** What staff may ask for. On duty has its own request and approval. */
+export const requestableStatuses = [
   'PRESENT',
   'ABSENT',
   'HALF_DAY',
@@ -11,8 +13,9 @@ export const statuses = [
 ] as const;
 const timestamp = z.iso.datetime({ offset: true });
 export const recordSchema = attendanceSchema.extend({
-  id: z.uuid(),
-  source: z.enum(['WEB', 'MOBILE', 'BIOMETRIC', 'MANUAL']),
+  // Null for a working day without a record: absent, on leave or not punched.
+  id: z.uuid().nullable(),
+  source: z.enum(['WEB', 'MOBILE', 'BIOMETRIC', 'MANUAL']).nullable(),
   notes: z.string().nullable(),
 });
 const employeeSummarySchema = z.object({
@@ -31,7 +34,7 @@ export const correctionSchema = z.object({
   date: timestamp,
   requestedCheckIn: timestamp.nullable(),
   requestedCheckOut: timestamp.nullable(),
-  requestedStatus: z.enum(statuses),
+  requestedStatus: attendanceSchema.shape.status,
   reason: z.string(),
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']),
   reviewNote: z.string().nullable().optional(),
@@ -85,13 +88,15 @@ function checkOwner<T extends { employeeId: string }>(
     throw new Error('Attendance response belongs to another employee.');
   return record;
 }
+// `workedOut` asks for every status, and for the days nobody recorded. Without
+// it the server answers as older installed apps need.
 export async function getAttendanceToday(
   user: AuthUser | null,
   token: string | null,
   date = attendanceDay(),
 ) {
   const employeeId = own(user, token);
-  const response = await apiFetch('/attendance/today');
+  const response = await apiFetch('/attendance/today?workedOut=true');
   const { data } = z
     .object({ data: recordSchema.nullable() })
     .parse(await response.json());
@@ -107,7 +112,7 @@ export async function getAttendanceHistory(
   const employeeId = own(user, token);
   const range = monthRange(month);
   const response = await apiFetch(
-    `/attendance?${new URLSearchParams({ ...range, employeeId, page: '1', limit: '50' })}`,
+    `/attendance?${new URLSearchParams({ ...range, employeeId, page: '1', limit: '50', workedOut: 'true' })}`,
   );
   const result = z
     .object({ data: z.array(recordSchema), meta: metaSchema })
@@ -169,7 +174,7 @@ export const correctionInputSchema = z
       .string()
       .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
       .or(z.literal('')),
-    requestedStatus: z.enum(statuses),
+    requestedStatus: z.enum(requestableStatuses),
     reason: z
       .string()
       .trim()
@@ -233,7 +238,7 @@ export async function punchAttendance(
   const employeeId = own(user, token, 'attendance.check_in');
   z.enum(['CHECK_IN', 'CHECK_OUT']).parse(action);
   z.iso.date().parse(date);
-  const raw = await write('/attendance/punch', {
+  const raw = await write('/attendance/punch?workedOut=true', {
     source: 'MOBILE',
     action,
     date,
@@ -395,7 +400,8 @@ export function canReviewDepartmentCorrections(
   token: string | null,
 ) {
   return Boolean(
-    user?.role === 'HOD' &&
+    user &&
+    actsAsHod(user) &&
     user.departmentId !== null &&
     !homeUnavailable(user, token, 'attendance.read') &&
     user.permissions.some((permission) =>
@@ -484,6 +490,7 @@ export async function getCorrectionAttendance(
     employeeId: correction.employeeId,
     date,
     limit: '1',
+    workedOut: 'true',
   });
   const response = await apiFetch(`/attendance?${query}`);
   const { data } = z

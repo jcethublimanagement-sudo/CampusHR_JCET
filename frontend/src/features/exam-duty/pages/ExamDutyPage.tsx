@@ -455,30 +455,37 @@ export default function ExamDutyPage() {
                           )}
 
                         {/* Actions for HOD/Admin: Approve/Reject Swap */}
-                        {canManage && d.status === 'SWAP_REQUESTED' && (
-                          <div className="inline-flex items-center gap-1.5">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleDecideSwap(d.id, 'APPROVED')}
-                              title="Approve Swap"
-                            >
-                              <Check className="size-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              aria-label="Reject Swap"
-                              className="text-destructive hover:text-destructive"
-                              onClick={() => handleDecideSwap(d.id, 'REJECTED')}
-                              title="Reject Swap"
-                            >
-                              <X className="size-3.5" />
-                            </Button>
-                          </div>
-                        )}
+                        {canManage &&
+                          d.status === 'SWAP_REQUESTED' &&
+                          d.facultyId !== myEmployeeId &&
+                          d.swapWithFacultyId !== myEmployeeId && (
+                            <div className="inline-flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  handleDecideSwap(d.id, 'APPROVED')
+                                }
+                                title="Approve Swap"
+                              >
+                                <Check className="size-3.5" />
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                aria-label="Reject Swap"
+                                className="text-destructive hover:text-destructive"
+                                onClick={() =>
+                                  handleDecideSwap(d.id, 'REJECTED')
+                                }
+                                title="Reject Swap"
+                              >
+                                <X className="size-3.5" />
+                              </Button>
+                            </div>
+                          )}
                       </td>
                     </tr>
                   ))}

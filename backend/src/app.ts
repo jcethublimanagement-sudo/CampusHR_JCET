@@ -179,6 +179,7 @@ export function createApp(
     createNotificationRepository(prisma, env.PUSH_ENABLED),
     emailService,
     () => readNotificationPrefs(prisma),
+    defer,
   );
   const departments = createDepartmentService(
     createDepartmentRepository(prisma),
@@ -267,7 +268,12 @@ export function createApp(
   );
   app.use(
     '/api/v1/attendance',
-    createAttendanceRouter(auth, attendanceService, env.BIOMETRIC_SYNC_SECRET),
+    createAttendanceRouter(
+      auth,
+      attendanceService,
+      env.BIOMETRIC_SYNC_SECRET,
+      env.ESSL_ALLOWED_SNS,
+    ),
   );
   app.use(
     '/iclock',

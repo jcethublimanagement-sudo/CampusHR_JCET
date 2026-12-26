@@ -456,17 +456,20 @@ export default function ExamDutyScreen() {
                     </Button>
                   )}
 
-                  {duty.status === 'SWAP_REQUESTED' && isManagement && (
-                    <Button
-                      variant="accent"
-                      onPress={() => {
-                        setActiveDuty(duty);
-                        setShowReviewModal(true);
-                      }}
-                    >
-                      Review Swap Decision
-                    </Button>
-                  )}
+                  {duty.status === 'SWAP_REQUESTED' &&
+                    isManagement &&
+                    duty.facultyId !== user?.employeeId &&
+                    duty.swapWithFacultyId !== user?.employeeId && (
+                      <Button
+                        variant="accent"
+                        onPress={() => {
+                          setActiveDuty(duty);
+                          setShowReviewModal(true);
+                        }}
+                      >
+                        Review Swap Decision
+                      </Button>
+                    )}
                 </View>
               </View>
             );

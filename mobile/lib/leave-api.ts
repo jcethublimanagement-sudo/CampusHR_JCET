@@ -69,6 +69,8 @@ export interface LeaveRequestDto {
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
   approverRoles: string[];
   pendingRole: string | null;
+  /** The request waits for the signed-in user, by the server's rules. */
+  canDecide?: boolean;
   decisions: LeaveDecisionDto[];
   createdAt?: string;
   dutyType?: string | null;
@@ -142,6 +144,7 @@ export const requestSchema = z.object({
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']),
   approverRoles: z.array(z.string()),
   pendingRole: z.string().nullable(),
+  canDecide: z.boolean().default(false),
   decisions: z.array(
     z.object({
       step: z.number().int().nonnegative(),
@@ -168,6 +171,20 @@ export const requestSchema = z.object({
   employeeCategory: z.string().optional(),
   affectsTimetable: z.boolean().optional(),
 });
+const leaveCalendarSchema = z.object({
+  restrictedHolidays: z.array(
+    z.object({ id: z.string(), name: z.string(), date: z.iso.date() }),
+  ),
+  vacations: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      startDate: z.iso.date(),
+      endDate: z.iso.date(),
+    }),
+  ),
+});
+export type LeaveCalendar = z.infer<typeof leaveCalendarSchema>;
 export const leaveInputSchema = z
   .object({
     leaveTypeId: z.number().int().positive(),
@@ -197,11 +214,6 @@ export const leaveInputSchema = z
       fail('Apply separately for each calendar year.');
     if (value.halfDay && value.startDate !== value.endDate)
       fail('Half-day leave must cover one date.');
-    if (
-      value.startDate === value.endDate &&
-      new Date(value.startDate).getUTCDay() === 0
-    )
-      fail('Sundays do not count as leave days.');
   });
 export const uncertainLeaveWrite = (error: unknown) =>
   !(
@@ -235,29 +247,19 @@ async function writeLeave(path: string, method: string, body?: unknown) {
 }
 
 // Fixtures are available only to explicitly selected demo sessions.
-export const JCET_RESTRICTED_HOLIDAYS = [
-  { id: 'rh-1', name: 'Maha Shivratri', date: '2026-02-15' },
-  { id: 'rh-2', name: 'Good Friday', date: '2026-04-03' },
-  { id: 'rh-3', name: 'Basava Jayanti', date: '2026-04-20' },
-  { id: 'rh-4', name: 'Varamahalakshmi Vrata', date: '2026-08-21' },
-  { id: 'rh-5', name: 'Anant Chaturdashi', date: '2026-09-24' },
-  { id: 'rh-6', name: 'Guru Nanak Jayanti', date: '2026-11-24' },
-];
-
-export const JCET_VACATION_PERIODS = [
-  {
-    id: 'vp-summer',
-    name: 'Summer Vacation 2026 (Even Sem)',
-    startDate: '2026-07-01',
-    endDate: '2026-07-31',
-  },
-  {
-    id: 'vp-winter',
-    name: 'Winter Vacation 2026 (Odd Sem)',
-    startDate: '2026-12-20',
-    endDate: '2027-01-10',
-  },
-];
+const DEMO_LEAVE_CALENDAR: LeaveCalendar = {
+  restrictedHolidays: [
+    { id: 'demo-rh', name: 'Guru Nanak Jayanti', date: '2026-11-24' },
+  ],
+  vacations: [
+    {
+      id: 'demo-vacation',
+      name: 'Winter vacation',
+      startDate: '2026-12-21',
+      endDate: '2026-12-31',
+    },
+  ],
+};
 
 export const OOD_DUTY_TYPES = [
   'VTU Academic Committee',
@@ -420,6 +422,15 @@ export const INITIAL_DEMO_BALANCES: LeaveBalanceDto[] = [
   },
 ];
 
+const demoDays = ({
+  startDate,
+  endDate,
+  halfDay,
+}: Pick<LeaveApplyPayload, 'startDate' | 'endDate' | 'halfDay'>) =>
+  halfDay
+    ? 0.5
+    : (Date.parse(endDate) - Date.parse(startDate)) / 86_400_000 + 1;
+
 let demoRequestsStore: LeaveRequestDto[] = [
   {
     id: 'req-demo-001',
@@ -453,6 +464,7 @@ let demoRequestsStore: LeaveRequestDto[] = [
     status: 'PENDING',
     approverRoles: ['HOD', 'HR Admin'],
     pendingRole: 'HOD',
+    canDecide: true,
     decisions: [],
   },
   {
@@ -510,6 +522,37 @@ export async function getLeaveTypes(
   const response = await apiFetch('/leave/types');
   return z.object({ data: z.array(typeSchema) }).parse(await response.json())
     .data;
+}
+/** The restricted holidays and vacations HR has published for this person. */
+export async function getLeaveCalendar(
+  token: string | null,
+): Promise<LeaveCalendar> {
+  if (!token) throw new Error('Sign in to load leave records.');
+  if (token.startsWith('demo-')) return DEMO_LEAVE_CALENDAR;
+  const response = await apiFetch('/leave/calendar');
+  return z.object({ data: leaveCalendarSchema }).parse(await response.json())
+    .data;
+}
+/** The days the server would count, or its reason to refuse. */
+export async function getLeaveDays(
+  token: string | null,
+  input: Pick<
+    LeaveApplyPayload,
+    'leaveTypeId' | 'startDate' | 'endDate' | 'halfDay'
+  >,
+): Promise<number> {
+  if (!token) throw new Error('Sign in to load leave records.');
+  if (token.startsWith('demo-')) return demoDays(input);
+  const params = new URLSearchParams({
+    leaveTypeId: String(input.leaveTypeId),
+    startDate: input.startDate,
+    endDate: input.endDate,
+  });
+  if (input.halfDay) params.set('halfDay', input.halfDay);
+  const response = await apiFetch(`/leave/preview?${params}`);
+  return z
+    .object({ data: z.object({ days: z.number() }) })
+    .parse(await response.json()).data.days;
 }
 export async function getLeaveBalances(
   token: string | null,
@@ -600,13 +643,6 @@ export async function applyForLeave(
     return data;
   }
 
-  // Demo calculation: calculate days between start and end
-  const start = new Date(payload.startDate);
-  const end = new Date(payload.endDate);
-  const diffTime = Math.abs(end.getTime() - start.getTime());
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-  const countDays = payload.halfDay ? 0.5 : diffDays;
-
   const type =
     INITIAL_DEMO_TYPES.find((t) => t.id === payload.leaveTypeId) ||
     INITIAL_DEMO_TYPES[0];
@@ -632,7 +668,7 @@ export async function applyForLeave(
     startDate: payload.startDate,
     endDate: payload.endDate,
     halfDay: payload.halfDay || null,
-    days: countDays,
+    days: demoDays(payload),
     reason: payload.reason,
     status: 'PENDING',
     approverRoles: ['HOD', 'HR Admin'],
@@ -734,6 +770,7 @@ export async function decideLeaveRequest(
     ...req,
     status: isReject ? 'REJECTED' : isRecommend ? 'PENDING' : 'APPROVED',
     pendingRole: isRecommend ? 'HR Admin' : null,
+    canDecide: false,
     decisions: [...req.decisions, updatedDecision],
   };
 

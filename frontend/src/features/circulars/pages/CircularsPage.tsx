@@ -16,19 +16,34 @@ import {
   Calendar,
   Eye,
   Check,
+  Pencil,
+  Undo2,
+  X,
 } from 'lucide-react';
 import { useCan } from '@/features/auth/hooks/useCan';
 import { Button } from '@/components/ui/button';
 import {
   acknowledgeCircular,
-  createCircular,
   exportComplianceCsv,
   fetchCircularById,
   fetchCircularCompliance,
   fetchCirculars,
+  updateCircular,
   type Circular,
   type CircularCompliance,
 } from '../api/circulars';
+import { CircularForm } from '../components/CircularForm';
+
+/** Why staff can no longer see a circular, or null while they can. */
+function hiddenLabel(circular: Circular): 'Withdrawn' | 'Expired' | null {
+  if (!circular.isPublished) return 'Withdrawn';
+  if (!circular.expiresAt) return null;
+  // It shows through its last day in India.
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+  }).format();
+  return circular.expiresAt.slice(0, 10) < today ? 'Expired' : null;
+}
 
 const CATEGORIES = [
   { key: '', label: 'All Notices' },
@@ -86,18 +101,9 @@ export default function CircularsPage() {
     useState<CircularCompliance | null>(null);
   const [loadingCompliance, setLoadingCompliance] = useState(false);
 
-  // New Circular Modal State
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [createForm, setCreateForm] = useState({
-    title: '',
-    content: '',
-    category: 'ADMINISTRATIVE',
-    priority: 'NORMAL',
-    targetAudience: 'ALL',
-    targetDepartmentId: '' as string | number,
-    attachmentUrl: '',
-    attachmentName: '',
-  });
+  // The form is open for a new circular, or to correct this one.
+  const [formFor, setFormFor] = useState<Circular | 'new' | null>(null);
+  const [confirmingWithdraw, setConfirmingWithdraw] = useState(false);
 
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -118,6 +124,8 @@ export default function CircularsPage() {
   const handleOpenCircular = async (circ: Circular) => {
     setSelectedCircular(circ);
     setComplianceData(null);
+    setConfirmingWithdraw(false);
+    setActionError(null);
     try {
       // Fetch fresh circular data which automatically records read receipt
       const fresh = await fetchCircularById(circ.id);
@@ -182,32 +190,31 @@ export default function CircularsPage() {
     }
   };
 
-  const handleCreateCircular = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaved = (saved: Circular) => {
+    const isNew = formFor === 'new';
+    setFormFor(null);
+    setSelectedCircular(null);
+    setActionError(null);
+    setActionSuccess(
+      `${saved.circularNumber} ${isNew ? 'was published' : 'was corrected'}.${hiddenLabel(saved) ? '' : ' The staff it is for have been told.'}`,
+    );
+    void queryClient.invalidateQueries({ queryKey: CIRCULAR_LIST_KEY });
+  };
+
+  const handleWithdraw = async (circular: Circular) => {
     setActionError(null);
     try {
-      await createCircular({
-        ...createForm,
-        targetDepartmentId: createForm.targetDepartmentId
-          ? Number(createForm.targetDepartmentId)
-          : null,
-      });
-      setShowCreateModal(false);
-      setCreateForm({
-        title: '',
-        content: '',
-        category: 'ADMINISTRATIVE',
-        priority: 'NORMAL',
-        targetAudience: 'ALL',
-        targetDepartmentId: '',
-        attachmentUrl: '',
-        attachmentName: '',
-      });
-      setActionSuccess('Official circular published and broadcast dispatched.');
+      await updateCircular(circular.id, { isPublished: false });
+      setSelectedCircular(null);
+      setActionSuccess(
+        `${circular.circularNumber} was withdrawn. Staff can no longer see it.`,
+      );
       await queryClient.invalidateQueries({ queryKey: CIRCULAR_LIST_KEY });
     } catch (error) {
       setActionError(
-        error instanceof Error ? error.message : 'Failed to publish circular.',
+        error instanceof Error
+          ? error.message
+          : 'Couldn’t withdraw the circular. Try again.',
       );
     }
   };
@@ -220,7 +227,7 @@ export default function CircularsPage() {
           description="Official JCET administrative circulars, VTU notifications, and read receipt compliance."
           action={
             canManage ? (
-              <Button onClick={() => setShowCreateModal(true)}>
+              <Button onClick={() => setFormFor('new')}>
                 <Plus className="size-4" />
                 Publish Circular
               </Button>
@@ -326,6 +333,12 @@ export default function CircularsPage() {
                     </span>
 
                     <div className="flex items-center gap-1.5">
+                      {hiddenLabel(circ) && (
+                        <StatusBadge
+                          status="Cancelled"
+                          label={hiddenLabel(circ)!}
+                        />
+                      )}
                       {circ.priority === 'URGENT' && (
                         <StatusBadge status="Overloaded" label="Urgent" />
                       )}
@@ -434,25 +447,43 @@ export default function CircularsPage() {
                 <DialogTitle className="mt-2 text-xl font-semibold">
                   {selectedCircular.title}
                 </DialogTitle>
-                <div className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
+                <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                   <span className="tabular-nums">
                     Published on{' '}
                     {new Date(selectedCircular.publishedAt).toLocaleString(
                       'en-IN',
                     )}
                   </span>
+                  {selectedCircular.expiresAt && (
+                    <span className="tabular-nums">
+                      Shown until{' '}
+                      {new Date(selectedCircular.expiresAt).toLocaleDateString(
+                        'en-IN',
+                        { timeZone: 'UTC' },
+                      )}
+                    </span>
+                  )}
+                  {hiddenLabel(selectedCircular) && (
+                    <StatusBadge
+                      status="Cancelled"
+                      label={hiddenLabel(selectedCircular)!}
+                    />
+                  )}
                   {selectedCircular.hasRead && (
                     <StatusBadge status="Approved" label="Acknowledged" />
                   )}
                 </div>
               </div>
 
-              <button
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Close circular"
                 onClick={() => setSelectedCircular(null)}
-                className="p-1 text-muted-foreground hover:text-slate-600 dark:hover:text-slate-200"
               >
-                ✕
-              </button>
+                <X className="size-4" />
+              </Button>
             </div>
 
             {/* Modal Body */}
@@ -482,7 +513,7 @@ export default function CircularsPage() {
               )}
 
               {/* Compliance Section for Admins / HODs */}
-              {canManage && (
+              {selectedCircular.canSeeReads && (
                 <div className="border-t pt-4">
                   <div className="mb-3 flex items-center justify-between">
                     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -552,6 +583,59 @@ export default function CircularsPage() {
               )}
             </div>
 
+            {selectedCircular.canManage && selectedCircular.isPublished && (
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t p-4">
+                {confirmingWithdraw ? (
+                  <>
+                    <p role="alert" className="mr-auto text-sm">
+                      Withdraw this circular? Staff will no longer see it.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      autoFocus
+                      disabled={actionPending}
+                      onClick={() => setConfirmingWithdraw(false)}
+                    >
+                      Keep It
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      disabled={actionPending}
+                      onClick={() =>
+                        void runAction(() => handleWithdraw(selectedCircular))
+                      }
+                    >
+                      Yes, Withdraw
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setFormFor(selectedCircular);
+                        setSelectedCircular(null);
+                      }}
+                    >
+                      <Pencil className="size-4" />
+                      Correct
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      onClick={() => setConfirmingWithdraw(true)}
+                    >
+                      <Undo2 className="size-4" />
+                      Withdraw
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
+
             {/* Modal Footer */}
             <div className="flex items-center justify-between border-t bg-muted/20 p-4">
               <span className="text-xs text-muted-foreground">
@@ -580,206 +664,12 @@ export default function CircularsPage() {
           </WorkflowDialog>
         )}
 
-        {/* Publish Circular Modal */}
-        {showCreateModal && (
-          <WorkflowDialog
-            error={actionError}
-            busy={actionPending}
-            onDismiss={() => setShowCreateModal(false)}
-            className="p-6 sm:max-w-lg"
-          >
-            <DialogTitle className="text-lg font-semibold">
-              Publish Official Circular
-            </DialogTitle>
-
-            <form
-              aria-busy={actionPending}
-              onSubmit={(event) => {
-                event.preventDefault();
-                void runAction(() => handleCreateCircular(event));
-              }}
-              className="mt-4 space-y-4"
-            >
-              <div>
-                <label
-                  htmlFor="circulars-field-1"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-                >
-                  Circular Title
-                </label>
-                <input
-                  id="circulars-field-1"
-                  type="text"
-                  placeholder="e.g. Schedule of VTU Practical & Theory Examinations"
-                  value={createForm.title}
-                  onChange={(e) =>
-                    setCreateForm({ ...createForm, title: e.target.value })
-                  }
-                  required
-                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="circulars-field-2"
-                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-                  >
-                    Category
-                  </label>
-                  <select
-                    id="circulars-field-2"
-                    value={createForm.category}
-                    onChange={(e) =>
-                      setCreateForm({ ...createForm, category: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-                  >
-                    <option value="ADMINISTRATIVE">Administrative</option>
-                    <option value="ACADEMIC">Academic</option>
-                    <option value="VTU_NOTIFICATION">VTU Circular</option>
-                    <option value="EXAMINATION">Examination</option>
-                    <option value="HOLIDAY">Holiday</option>
-                    <option value="EVENT">Event</option>
-                    <option value="URGENT">Urgent Notice</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="circulars-field-3"
-                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-                  >
-                    Priority
-                  </label>
-                  <select
-                    id="circulars-field-3"
-                    value={createForm.priority}
-                    onChange={(e) =>
-                      setCreateForm({ ...createForm, priority: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-                  >
-                    <option value="NORMAL">Normal</option>
-                    <option value="HIGH">High Priority</option>
-                    <option value="URGENT">Urgent / Red Alert</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="circulars-field-4"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-                >
-                  Target Audience
-                </label>
-                <select
-                  id="circulars-field-4"
-                  value={createForm.targetAudience}
-                  onChange={(e) =>
-                    setCreateForm({
-                      ...createForm,
-                      targetAudience: e.target.value,
-                    })
-                  }
-                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-                >
-                  <option value="ALL">
-                    All College (Teaching & Non-Teaching)
-                  </option>
-                  <option value="TEACHING_ONLY">
-                    Faculty & Teaching Staff Only
-                  </option>
-                  <option value="NON_TEACHING_ONLY">
-                    Non-Teaching Staff Only
-                  </option>
-                  <option value="DEPARTMENT">Specific Department</option>
-                </select>
-              </div>
-
-              {createForm.targetAudience === 'DEPARTMENT' && (
-                <div>
-                  <label
-                    htmlFor="circulars-field-5"
-                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-                  >
-                    Department ID
-                  </label>
-                  <input
-                    id="circulars-field-5"
-                    type="number"
-                    placeholder="Enter Department ID (e.g. 1 for CSE)"
-                    value={createForm.targetDepartmentId}
-                    onChange={(e) =>
-                      setCreateForm({
-                        ...createForm,
-                        targetDepartmentId: e.target.value,
-                      })
-                    }
-                    required
-                    className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label
-                  htmlFor="circulars-field-6"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-                >
-                  Circular Content / Body
-                </label>
-                <textarea
-                  id="circulars-field-6"
-                  placeholder="Draft the official notification details..."
-                  rows={5}
-                  value={createForm.content}
-                  onChange={(e) =>
-                    setCreateForm({ ...createForm, content: e.target.value })
-                  }
-                  required
-                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="circulars-field-7"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-                >
-                  Optional Document Attachment URL
-                </label>
-                <input
-                  id="circulars-field-7"
-                  type="text"
-                  placeholder="https://... or /uploads/documents/..."
-                  value={createForm.attachmentUrl}
-                  onChange={(e) =>
-                    setCreateForm({
-                      ...createForm,
-                      attachmentUrl: e.target.value,
-                    })
-                  }
-                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 border-t pt-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowCreateModal(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={actionPending}>
-                  Publish Notice
-                </Button>
-              </div>
-            </form>
-          </WorkflowDialog>
+        {formFor && (
+          <CircularForm
+            circular={formFor === 'new' ? undefined : formFor}
+            onClose={() => setFormFor(null)}
+            onSaved={handleSaved}
+          />
         )}
       </div>
     </PageTransition>

@@ -1,6 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from '@/services/api';
 
+export interface LeaveColumnDto {
+  code: string;
+  name: string;
+}
+
 export interface ExecutiveSummaryDto {
   headcount: {
     total: number;
@@ -20,19 +25,16 @@ export interface ExecutiveSummaryDto {
     absent: number;
     late: number;
     onLeave: number;
+    onDuty: number;
+    notPunched: number;
     totalToday: number;
     departmentAverages: { department: string; rate: number }[];
   };
   leave: {
     monthlyLeaveDays: number;
     activeLeavesToday: number;
-    monthlyTrends: {
-      month: string;
-      CL: number;
-      ML: number;
-      EL: number;
-      other: number;
-    }[];
+    types: LeaveColumnDto[];
+    monthlyTrends: { month: string; days: Record<string, number> }[];
   };
   continuity: {
     affectedClasses: number;
@@ -59,6 +61,7 @@ export interface AttendanceReportDto {
     halfDay: number;
     absent: number;
     onLeave: number;
+    onDuty: number;
     totalRecorded: number;
     attendanceRate: number;
   }[];
@@ -66,7 +69,7 @@ export interface AttendanceReportDto {
 
 export interface LeaveReportDto {
   summary: { totalDays: number; totalRequests: number };
-  byType: { type: string; days: number }[];
+  byType: (LeaveColumnDto & { days: number })[];
   records: {
     employeeId: string;
     employeeCode: string;
@@ -75,10 +78,8 @@ export interface LeaveReportDto {
     designation: string;
     totalRequests: number;
     totalApprovedDays: number;
-    clDays: number;
-    mlDays: number;
-    elDays: number;
-    otherDays: number;
+    /** Days per leave type code; types not taken are left out. */
+    days: Record<string, number>;
   }[];
 }
 

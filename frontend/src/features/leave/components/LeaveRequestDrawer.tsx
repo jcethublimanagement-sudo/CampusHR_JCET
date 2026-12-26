@@ -42,7 +42,6 @@ import {
   formatDays,
   formatLeaveDate,
   getLeaveTheme,
-  isMyTurn,
   isParentalLeave,
   leaveDates,
 } from '../utils/leave';
@@ -135,11 +134,13 @@ function RequestDetails({
   const session = useSession();
   const can = useCan();
   const user = session.status === 'signedIn' ? session.user : null;
-  const isHod = user?.role === 'HOD';
+  const isHodStep =
+    request.pendingRole === 'HOD' &&
+    (user?.role === 'HOD' || user?.actingHod === true);
   const queryClient = useQueryClient();
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState('');
-  const myTurn = user ? isMyTurn(request, user) : false;
+  const myTurn = request.canDecide;
   const mine = user?.employeeId === request.employee.id;
 
   const code = request.leaveType.code;
@@ -548,7 +549,7 @@ function RequestDetails({
             <Textarea
               id="leave-note"
               placeholder={
-                isHod
+                isHodStep
                   ? 'Optional recommendation remarks; required if rejecting.'
                   : 'Optional approval remarks; required if rejecting.'
               }
@@ -566,15 +567,15 @@ function RequestDetails({
             </div>
           )}
 
-          {user?.role !== request.pendingRole && (
+          {user?.role !== request.pendingRole && !isHodStep && (
             <p className="text-xs text-muted-foreground">
-              This is waiting for the {request.pendingRole}. Your decision as
-              Principal is final and skips the remaining steps.
+              This is waiting for the {request.pendingRole}. Your decision is
+              final and skips the remaining steps.
             </p>
           )}
 
           <div className="flex flex-wrap gap-2 pt-1">
-            {isHod ? (
+            {isHodStep ? (
               <>
                 <Button
                   disabled={act.isPending}
@@ -589,6 +590,7 @@ function RequestDetails({
                 </Button>
                 <Button
                   variant="secondary"
+                  className="h-auto min-h-11 max-w-full whitespace-normal"
                   disabled={act.isPending}
                   onClick={() => act.mutate('recommend_coverage')}
                 >

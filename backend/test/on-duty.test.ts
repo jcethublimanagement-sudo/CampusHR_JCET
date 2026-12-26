@@ -206,12 +206,12 @@ function createMemoryOnDutyRepository(
       return updated;
     },
 
-    async hasHodReviewer(departmentId, applicantEmployeeId) {
-      return HODS.some(
-        (h) =>
-          h.departmentId === departmentId &&
-          h.employeeId !== applicantEmployeeId,
-      );
+    async hodReviewers() {
+      return HODS.map((hod) => ({ userId: hod.employeeId, ...hod }));
+    },
+
+    async headIds() {
+      return HODS.map((hod) => hod.employeeId);
     },
 
     async findEmployee(id) {

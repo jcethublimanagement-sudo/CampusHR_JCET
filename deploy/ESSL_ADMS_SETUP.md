@@ -59,9 +59,17 @@ CampusHR automatically matches incoming eSSL `PIN` values against:
 
 If staff are enrolled in `L/BM/01` with numeric IDs (`101`, `102`, ...), set each employee's `biometric_pin` once so punches link automatically.
 
+The first scan of a day is the check-in and the last scan is the check-out, in whatever order they arrive. A second scan within 5 minutes of check-in is ignored. Punches never change a day that is on duty, on leave, or entered or corrected by HR.
+
 ---
 
-## 4. Endpoints Exposed by CampusHR
+## 4. Check That a Machine Is Connected
+
+In CampusHR open **Attendance → Biometric Sync → Machines**. Every serial number in `ESSL_ALLOWED_SNS` is listed with **Last heard from**, or **Never connected**. The time is saved at most once every 5 minutes, and the machine asks for work every 60 seconds.
+
+---
+
+## 5. Endpoints Exposed by CampusHR
 
 | Endpoint | Purpose |
 |---|---|

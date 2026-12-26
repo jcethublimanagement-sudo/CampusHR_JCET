@@ -1,7 +1,8 @@
+import { findMissingDays } from '../attendance/attendance-days.js';
+import type { AttendanceStatus } from '../../generated/prisma/enums.js';
 import { writeAudit } from '../../common/audit.js';
 import { campusDay, campusTime } from '../../common/campus-time.js';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
-import { createOnDutyRepository } from '../on-duty/on-duty.repository.js';
 import { weeklyHours } from '../workload/workload.calc.js';
 import type { AppraisalStatus } from './appraisal.rules.js';
 
@@ -73,10 +74,51 @@ const plain = (date: Date) => date.toISOString().slice(0, 10);
 const nextDay = (date: Date) => new Date(date.getTime() + 86_400_000);
 
 export function createAppraisalRepository(prisma: PrismaClient) {
-  const { hasHodReviewer } = createOnDutyRepository(prisma);
+  /** Days per status, with the absent and leave days nobody records. */
+  async function attendanceBetween(employeeId: string, from: Date, to: Date) {
+    const [person, recorded] = await Promise.all([
+      prisma.employee.findUniqueOrThrow({
+        where: { id: employeeId },
+        select: {
+          id: true,
+          joiningDate: true,
+          departmentId: true,
+          designation: { select: { category: true } },
+        },
+      }),
+      prisma.attendance.findMany({
+        where: { employeeId, date: { gte: from, lte: to } },
+        select: { employeeId: true, date: true, status: true },
+      }),
+    ]);
+    const missing = await findMissingDays(prisma, {
+      from,
+      to,
+      people: [person],
+      recorded,
+    });
+    const counts: Partial<Record<AttendanceStatus, number>> = {};
+    for (const { status } of [...recorded, ...missing]) {
+      if (status !== 'NOT_PUNCHED') counts[status] = (counts[status] ?? 0) + 1;
+    }
+    return counts;
+  }
 
   return {
-    hasHodReviewer,
+    /**
+     * Whether an active HOD other than this employee can review them. An
+     * Acting HOD does not count: they have no part in appraisals.
+     */
+    async hasHodReviewer(departmentId: number, employeeId: string) {
+      const count = await prisma.user.count({
+        where: {
+          status: 'ACTIVE',
+          role: { name: 'HOD' },
+          employee: { departmentId, id: { not: employeeId } },
+        },
+      });
+      return count > 0;
+    },
 
     async list(
       where: Prisma.AppraisalWhereInput,
@@ -233,11 +275,7 @@ export function createAppraisalRepository(prisma: PrismaClient) {
               subject: { select: { kind: true } },
             },
           }),
-          prisma.attendance.groupBy({
-            by: ['status'],
-            where: { employeeId, date: during },
-            _count: true,
-          }),
+          attendanceBetween(employeeId, from, to),
           // Only a calendar year is stored, so both of the year's are included.
           prisma.publication.findMany({
             where: {
@@ -291,9 +329,7 @@ export function createAppraisalRepository(prisma: PrismaClient) {
             kind: subject.kind,
           })),
         ),
-        attendance: Object.fromEntries(
-          attendance.map((group) => [group.status, group._count]),
-        ),
+        attendance,
         publications,
         completedWork: work.map((item) => item.title),
         examDuties,

@@ -100,7 +100,8 @@ This module is designed so that future CampusHR modules can call its integration
 5. **Vacation Periods:** Date-range configured periods that generate calendar records for the entire range.
 6. **Examination Periods:** Examinations are non-instructional but remain configurable working days for faculty invigilators (`isWorkingDay = true` by default).
 7. **Academic Events:** Orientation, FDPs, and College Events do not disrupt attendance unless explicitly configured.
-8. **Institutional Working Week:** Default pattern is Monday–Saturday working, Sunday weekly off, with administrative capability to customize day-of-week rules.
+8. **Leave Notice:** Notice for leave is counted in working days, so Sundays and holidays do not count. Vacation days do count, so staff can apply during a vacation.
+9. **Institutional Working Week:** Default pattern is Monday–Saturday working, Sunday weekly off, with administrative capability to customize day-of-week rules.
 
 ---
 

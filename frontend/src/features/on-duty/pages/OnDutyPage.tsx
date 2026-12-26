@@ -21,8 +21,7 @@ import {
   ExternalLink,
   Upload,
 } from 'lucide-react';
-import { useCan, useScope } from '@/features/auth/hooks/useCan';
-import { useSession } from '@/features/auth/hooks/useSession';
+import { useCan } from '@/features/auth/hooks/useCan';
 import {
   applyOnDuty,
   cancelOnDuty,
@@ -113,18 +112,6 @@ export default function OnDutyPage() {
   const { pending: actionPending, run: runAction } = usePendingAction();
   const can = useCan();
   const canApprove = can('on_duty.approve');
-  // The HOD recommends pending requests; the Principal sanctions recommended ones.
-  const approveScope = useScope()('on_duty.approve');
-  const reviewableStatus =
-    approveScope === 'all'
-      ? 'RECOMMENDED'
-      : approveScope === 'department'
-        ? 'PENDING'
-        : null;
-  const session = useSession();
-  // The Principal may also decide before the HOD does.
-  const user = session.status === 'signedIn' ? session.user : null;
-  const isPrincipal = user?.role === 'Principal';
   const canApply = can('on_duty.apply');
 
   const [activeTab, setActiveTab] = useState<'my-requests' | 'approvals-queue'>(
@@ -222,7 +209,7 @@ export default function OnDutyPage() {
       });
       setShowApplyModal(false);
       setActionSuccess(
-        'On-Duty application submitted! HOD has been notified for scrutiny.',
+        'On-Duty application submitted! Your reviewer has been notified.',
       );
       void onDuty.refetch();
     } catch (error) {
@@ -236,9 +223,8 @@ export default function OnDutyPage() {
 
   const openReviewModal = (req: OnDutyRequest) => {
     setSelectedRequest(req);
-    // If HOD, default to RECOMMEND; if Principal/Admin, default to APPROVE
     setReviewForm({
-      decision: approveScope === 'department' ? 'RECOMMEND' : 'APPROVE',
+      decision: req.reviewAs ?? 'APPROVE',
       note: '',
     });
     setShowReviewModal(true);
@@ -643,16 +629,14 @@ export default function OnDutyPage() {
 
                         <td className="px-4 py-3.5 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            {r.employeeId !== user?.employeeId &&
-                              (r.status === reviewableStatus ||
-                                (isPrincipal && r.status === 'PENDING')) && (
-                                <button
-                                  onClick={() => openReviewModal(r)}
-                                  className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
-                                >
-                                  <span>Scrutinize</span>
-                                </button>
-                              )}
+                            {r.reviewAs && (
+                              <button
+                                onClick={() => openReviewModal(r)}
+                                className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+                              >
+                                <span>Scrutinize</span>
+                              </button>
+                            )}
 
                             {r.status === 'PENDING' && (
                               <button
@@ -996,7 +980,7 @@ export default function OnDutyPage() {
                   Decision *
                 </label>
                 <div className="mt-2 grid grid-cols-2 gap-2">
-                  {approveScope === 'department' ? (
+                  {selectedRequest.reviewAs === 'RECOMMEND' ? (
                     <label
                       className={`flex cursor-pointer items-center justify-center rounded-lg border p-2 text-xs font-semibold ${
                         reviewForm.decision === 'RECOMMEND'

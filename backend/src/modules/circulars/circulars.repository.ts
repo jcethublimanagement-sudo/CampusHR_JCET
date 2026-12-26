@@ -4,7 +4,18 @@ import type {
   CircularPriority,
   Prisma,
   PrismaClient,
+  StaffCategory,
 } from '../../generated/prisma/client.js';
+import { writeAudit, type AuditEntry } from '../../common/audit.js';
+import { HttpError } from '../../common/http-error.js';
+import {
+  audienceUsers,
+  visibleCirculars,
+  type CircularReader,
+  type CircularTarget,
+} from './circulars.audience.js';
+
+type Audit = Pick<AuditEntry, 'actorUserId' | 'action' | 'ip'>;
 
 export interface CircularRecord {
   id: string;
@@ -25,6 +36,7 @@ export interface CircularRecord {
   createdBy?: {
     id: string;
     email: string;
+    role?: { name: string };
     employee?: {
       id: string;
       firstName: string;
@@ -34,7 +46,10 @@ export interface CircularRecord {
   };
   hasRead?: boolean;
   readAt?: Date | null;
-  _count?: { receipts: number };
+  /** Whether the person asking may correct or withdraw it. */
+  canManage?: boolean;
+  /** Whether the person asking may see who has read it. */
+  canSeeReads?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -61,43 +76,48 @@ export interface ReadReceiptRecord {
 }
 
 export interface CircularRepository {
-  findCircularById(
+  findCircularById(id: string): Promise<CircularRecord | null>;
+  /** The circular, if this reader may open it. */
+  findVisibleCircular(
     id: string,
-    currentUserId?: string,
+    reader: CircularReader,
+    userId: string,
   ): Promise<CircularRecord | null>;
+  findStaffType(userId: string): Promise<StaffCategory | null>;
+  departmentExists(id: number): Promise<boolean>;
   listCirculars(
     filters: {
       category?: CircularCategory;
       priority?: CircularPriority;
       targetAudience?: CircularAudience;
-      departmentId?: number;
       search?: string;
-      userScope?: {
-        isTeaching?: boolean;
-        departmentId?: number | null;
-        isAdmin?: boolean;
-      };
+      reader: CircularReader;
       page?: number;
       pageSize?: number;
     },
     currentUserId?: string,
   ): Promise<{ items: CircularRecord[]; total: number }>;
-  createCircular(data: {
-    circularNumber: string;
-    title: string;
-    content: string;
-    category: CircularCategory;
-    priority: CircularPriority;
-    targetAudience: CircularAudience;
-    targetDepartmentId?: number | null;
-    attachmentUrl?: string | null;
-    attachmentName?: string | null;
-    isPublished: boolean;
-    expiresAt?: Date | null;
-    createdById: string;
-  }): Promise<CircularRecord>;
+  /** Saves the circular and its audit row together. */
+  createCircular(
+    data: {
+      circularNumber: string;
+      title: string;
+      content: string;
+      category: CircularCategory;
+      priority: CircularPriority;
+      targetAudience: CircularAudience;
+      targetDepartmentId?: number | null;
+      attachmentUrl?: string | null;
+      attachmentName?: string | null;
+      isPublished: boolean;
+      expiresAt?: Date | null;
+      createdById: string;
+    },
+    audit: Audit,
+  ): Promise<CircularRecord>;
+  /** The same for a change; 409 when `before` is no longer the latest. */
   updateCircular(
-    id: string,
+    before: CircularRecord,
     data: Partial<{
       title: string;
       content: string;
@@ -110,17 +130,18 @@ export interface CircularRepository {
       isPublished: boolean;
       expiresAt: Date | null;
     }>,
+    audit: Audit,
   ): Promise<CircularRecord>;
   recordReadReceipt(
     circularId: string,
     userId: string,
     meta?: { ipAddress?: string; userAgent?: string },
   ): Promise<void>;
-  getReadReceipts(circularId: string): Promise<ReadReceiptRecord[]>;
-  countEligibleAudience(
-    targetAudience: CircularAudience,
-    targetDepartmentId?: number | null,
-  ): Promise<number>;
+  /** Receipts of the people the circular is for; other readers are left out. */
+  getReadReceipts(
+    circular: CircularTarget & { id: string },
+  ): Promise<ReadReceiptRecord[]>;
+  countEligibleAudience(circular: CircularTarget): Promise<number>;
   getNextCircularNumber(): Promise<string>;
 }
 
@@ -144,6 +165,7 @@ const circularSelect = {
     select: {
       id: true,
       email: true,
+      role: { select: { name: true } },
       employee: {
         select: {
           id: true,
@@ -154,7 +176,6 @@ const circularSelect = {
       },
     },
   },
-  _count: { select: { receipts: true } },
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -163,33 +184,39 @@ export function createCircularRepository(
   prisma: PrismaClient,
 ): CircularRepository {
   return {
-    async findCircularById(id, currentUserId) {
-      const circular = await prisma.circular.findUnique({
+    findCircularById(id) {
+      return prisma.circular.findUnique({
         where: { id },
         select: circularSelect,
       });
+    },
+
+    async findVisibleCircular(id, reader, userId) {
+      const circular = await prisma.circular.findFirst({
+        where: { id, AND: visibleCirculars(reader) },
+        select: {
+          ...circularSelect,
+          receipts: { where: { userId }, select: { readAt: true } },
+        },
+      });
       if (!circular) return null;
+      const { receipts, ...rest } = circular;
+      const readAt = receipts[0]?.readAt ?? null;
+      return { ...rest, hasRead: readAt !== null, readAt };
+    },
 
-      let hasRead = false;
-      let readAt: Date | null = null;
-      if (currentUserId) {
-        const receipt = await prisma.circularReadReceipt.findUnique({
-          where: {
-            circularId_userId: { circularId: id, userId: currentUserId },
-          },
-          select: { readAt: true },
-        });
-        if (receipt) {
-          hasRead = true;
-          readAt = receipt.readAt;
-        }
-      }
+    async findStaffType(userId) {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          employee: { select: { designation: { select: { category: true } } } },
+        },
+      });
+      return user?.employee?.designation.category ?? null;
+    },
 
-      return {
-        ...circular,
-        hasRead,
-        readAt,
-      };
+    async departmentExists(id) {
+      return (await prisma.department.count({ where: { id } })) > 0;
     },
 
     async listCirculars(filters, currentUserId) {
@@ -197,10 +224,13 @@ export function createCircularRepository(
       const pageSize = filters.pageSize ?? 20;
       const skip = (page - 1) * pageSize;
 
-      const where: Prisma.CircularWhereInput = { isPublished: true };
+      const where: Prisma.CircularWhereInput = {
+        AND: visibleCirculars(filters.reader),
+      };
 
       if (filters.category) where.category = filters.category;
       if (filters.priority) where.priority = filters.priority;
+      if (filters.targetAudience) where.targetAudience = filters.targetAudience;
 
       if (filters.search) {
         where.OR = [
@@ -208,30 +238,6 @@ export function createCircularRepository(
           { circularNumber: { contains: filters.search, mode: 'insensitive' } },
           { content: { contains: filters.search, mode: 'insensitive' } },
         ];
-      }
-
-      // Audience scoping: if not admin, only show matching audience
-      if (filters.userScope && !filters.userScope.isAdmin) {
-        const audienceConditions: Prisma.CircularWhereInput[] = [
-          { targetAudience: 'ALL' },
-        ];
-
-        if (filters.userScope.isTeaching) {
-          audienceConditions.push({ targetAudience: 'TEACHING_ONLY' });
-        } else {
-          audienceConditions.push({ targetAudience: 'NON_TEACHING_ONLY' });
-        }
-
-        if (filters.userScope.departmentId) {
-          audienceConditions.push({
-            targetAudience: 'DEPARTMENT',
-            targetDepartmentId: filters.userScope.departmentId,
-          });
-        }
-
-        where.AND = [{ OR: audienceConditions }];
-      } else if (filters.targetAudience) {
-        where.targetAudience = filters.targetAudience;
       }
 
       const [items, total] = await Promise.all([
@@ -267,18 +273,48 @@ export function createCircularRepository(
       };
     },
 
-    async createCircular(data) {
-      return prisma.circular.create({
-        data,
-        select: circularSelect,
+    createCircular(data, audit) {
+      return prisma.$transaction(async (tx) => {
+        const saved = await tx.circular.create({
+          data,
+          select: circularSelect,
+        });
+        await writeAudit(tx, {
+          ...audit,
+          resource: 'circular',
+          resourceId: saved.id,
+          after: saved,
+        });
+        return saved;
       });
     },
 
-    async updateCircular(id, data) {
-      return prisma.circular.update({
-        where: { id },
-        data,
-        select: circularSelect,
+    updateCircular(before, data, audit) {
+      return prisma.$transaction(async (tx) => {
+        const saved = await tx.circular
+          .update({
+            // Only while it is as we read it, so `before` is true.
+            where: { id: before.id, updatedAt: before.updatedAt },
+            data,
+            select: circularSelect,
+          })
+          .catch((error: unknown) => {
+            throw (error as { code?: string }).code === 'P2025'
+              ? new HttpError(
+                  409,
+                  'CIRCULAR_CHANGED',
+                  'Someone else changed this circular at the same time. Refresh and try again.',
+                )
+              : error;
+          });
+        await writeAudit(tx, {
+          ...audit,
+          resource: 'circular',
+          resourceId: saved.id,
+          before,
+          after: saved,
+        });
+        return saved;
       });
     },
 
@@ -298,9 +334,9 @@ export function createCircularRepository(
       });
     },
 
-    async getReadReceipts(circularId) {
+    async getReadReceipts(circular) {
       return prisma.circularReadReceipt.findMany({
-        where: { circularId },
+        where: { circularId: circular.id, user: audienceUsers(circular) },
         select: {
           id: true,
           circularId: true,
@@ -329,16 +365,8 @@ export function createCircularRepository(
       });
     },
 
-    async countEligibleAudience(targetAudience, targetDepartmentId) {
-      const where: Prisma.UserWhereInput = { status: 'ACTIVE' };
-      if (targetAudience === 'TEACHING_ONLY') {
-        where.employee = { designation: { category: 'TEACHING' } };
-      } else if (targetAudience === 'NON_TEACHING_ONLY') {
-        where.employee = { designation: { category: 'NON_TEACHING' } };
-      } else if (targetAudience === 'DEPARTMENT' && targetDepartmentId) {
-        where.employee = { departmentId: targetDepartmentId };
-      }
-      return prisma.user.count({ where });
+    countEligibleAudience(circular) {
+      return prisma.user.count({ where: audienceUsers(circular) });
     },
 
     async getNextCircularNumber() {

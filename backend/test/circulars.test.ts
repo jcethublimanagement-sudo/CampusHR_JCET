@@ -6,6 +6,8 @@ import type {
   CircularRepository,
   ReadReceiptRecord,
 } from '../src/modules/circulars/circulars.repository.js';
+import { createNotificationService } from '../src/modules/notifications/notifications.service.js';
+import type { NotificationRepository } from '../src/modules/notifications/notifications.repository.js';
 import type { Access } from '../src/modules/auth/auth.service.js';
 
 function createMemoryCircularRepository(): {
@@ -17,49 +19,41 @@ function createMemoryCircularRepository(): {
   const receipts: ReadReceiptRecord[] = [];
 
   const repo: CircularRepository = {
-    async findCircularById(id, currentUserId) {
-      const c = circulars.find((item) => item.id === id);
-      if (!c) return null;
-      const receipt = receipts.find(
-        (r) => r.circularId === id && r.userId === currentUserId,
-      );
-      return {
-        ...c,
-        hasRead: !!receipt,
-        readAt: receipt ? receipt.readAt : null,
-      };
+    async findCircularById(id) {
+      return circulars.find((item) => item.id === id) ?? null;
     },
 
-    async listCirculars(filters, currentUserId) {
-      let filtered = [...circulars];
-      if (filters.category) {
-        filtered = filtered.filter((c) => c.category === filters.category);
-      }
-      if (filters.userScope && !filters.userScope.isAdmin) {
-        filtered = filtered.filter((c) => {
-          if (c.targetAudience === 'ALL') return true;
-          if (
-            c.targetAudience === 'DEPARTMENT' &&
-            c.targetDepartmentId === filters.userScope?.departmentId
-          ) {
-            return true;
-          }
-          return false;
-        });
-      }
-      return {
-        items: filtered.map((c) => {
+    async findVisibleCircular(id, reader, userId) {
+      const { items } = await repo.listCirculars({ reader }, userId);
+      return items.find((item) => item.id === id) ?? null;
+    },
+
+    async findStaffType() {
+      return 'TEACHING';
+    },
+
+    async departmentExists(id) {
+      return id < 10;
+    },
+
+    // The real filter is checked against PostgreSQL in test/db/circulars.db.test.ts.
+    async listCirculars({ category, reader }, currentUserId) {
+      const items = circulars
+        .filter((c) => !category || c.category === category)
+        .filter(
+          (c) =>
+            reader.scope === 'all' ||
+            c.targetAudience === 'ALL' ||
+            (c.targetAudience === 'DEPARTMENT' &&
+              c.targetDepartmentId === reader.departmentId),
+        )
+        .map((c) => {
           const receipt = receipts.find(
             (r) => r.circularId === c.id && r.userId === currentUserId,
           );
-          return {
-            ...c,
-            hasRead: !!receipt,
-            readAt: receipt ? receipt.readAt : null,
-          };
-        }),
-        total: filtered.length,
-      };
+          return { ...c, hasRead: !!receipt, readAt: receipt?.readAt ?? null };
+        });
+      return { items, total: items.length };
     },
 
     async createCircular(data) {
@@ -85,11 +79,13 @@ function createMemoryCircularRepository(): {
       return record;
     },
 
-    async updateCircular(id, data) {
-      const c = circulars.find((item) => item.id === id);
-      if (!c) throw new Error('Not found');
-      Object.assign(c, data, { updatedAt: new Date() });
-      return c;
+    async updateCircular({ id }, data) {
+      const index = circulars.findIndex((item) => item.id === id);
+      if (index < 0) throw new Error('Not found');
+      const changes = Object.fromEntries(
+        Object.entries(data).filter(([, value]) => value !== undefined),
+      );
+      return (circulars[index] = { ...circulars[index]!, ...changes });
     },
 
     async recordReadReceipt(circularId, userId, meta) {
@@ -120,8 +116,8 @@ function createMemoryCircularRepository(): {
       }
     },
 
-    async getReadReceipts(circularId) {
-      return receipts.filter((r) => r.circularId === circularId);
+    async getReadReceipts({ id }) {
+      return receipts.filter((r) => r.circularId === id);
     },
 
     async countEligibleAudience() {
@@ -247,4 +243,41 @@ test('reading a circular marks read receipt and updates compliance statistics', 
   assert.ok(csv.includes('JCET-STAFF-user-fac1'));
   // A spreadsheet must not read a title as a formula.
   assert.ok(csv.includes(",'=Revised Academic Calendar,"));
+});
+
+test('an alert that cannot be saved does not fail the circular', async () => {
+  const { repo, circulars } = createMemoryCircularRepository();
+  const { notifier } = createNotificationService({
+    async userIdsWhere() {
+      throw new Error('database is busy');
+    },
+  } as unknown as NotificationRepository);
+  await createCircularService(repo, notifier).createCircular(adminAccess, {
+    title: 'Still published',
+    content: 'The alert fails but the circular stays.',
+  });
+  assert.equal(circulars.length, 1);
+});
+
+test('circular alerts are saved before the reply; only urgent ones are emailed', async () => {
+  const { repo } = createMemoryCircularRepository();
+  const saved: Array<{ title: string; email?: boolean }> = [];
+  const service = createCircularService(repo, {
+    async notifyUsers(_where, { title }, options) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      saved.push({ title, email: options?.email });
+    },
+    async notifyEmployees() {},
+  });
+  const content = 'Please read this notice today.';
+  await service.createCircular(adminAccess, { title: 'Ordinary', content });
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0]!.email, false);
+  await service.createCircular(adminAccess, {
+    title: 'Water supply',
+    content,
+    priority: 'URGENT',
+  });
+  assert.equal(saved[1]!.email, true);
+  assert.match(saved[1]!.title, /^\[URGENT\]/);
 });

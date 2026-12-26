@@ -1,6 +1,9 @@
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
-import type { Notifier } from '../notifications/notifications.service.js';
+import type {
+  GroupNotifier,
+  Notifier,
+} from '../notifications/notifications.service.js';
 import {
   createWorkAssignmentSchema,
   queryWorkSchema,
@@ -51,8 +54,12 @@ export interface WorkAssignmentService {
 
 export function createWorkAssignmentService(
   repo: WorkAssignmentRepository,
-  notifier?: Notifier,
+  notifier?: Notifier & GroupNotifier,
 ): WorkAssignmentService {
+  const isOwnDepartment = (access: Access, assignment: WorkAssignmentRecord) =>
+    access.departmentId !== null &&
+    assignment.assignedTo.departmentId === access.departmentId;
+
   return {
     async createAssignments(access, rawInput) {
       const input = createWorkAssignmentSchema.parse(rawInput);
@@ -65,15 +72,15 @@ export function createWorkAssignmentService(
       }
 
       const dueDate = new Date(input.dueDate);
-      const createdAssignments: WorkAssignmentRecord[] = [];
 
+      // Check everyone first, so a refusal never leaves half the list assigned.
       for (const employeeId of input.assignedToIds) {
         const emp = await repo.findEmployeeById(employeeId);
         if (!emp || emp.status !== 'ACTIVE') {
           throw new HttpError(
             404,
             'NOT_FOUND',
-            `Employee with ID ${employeeId} not found or inactive.`,
+            'One of the people you chose is not on the current staff list.',
           );
         }
 
@@ -85,46 +92,49 @@ export function createWorkAssignmentService(
           throw new HttpError(
             403,
             'FORBIDDEN',
-            `HOD can only assign work to staff in their own department (ID: ${access.departmentId}).`,
+            'You can only assign work to staff in your own department.',
           );
         }
+      }
 
-        const assignment = await repo.createAssignment({
-          title: input.title,
-          description: input.description,
-          category: input.category,
-          priority: input.priority,
-          assignedById: access.userId,
-          assignedToId: employeeId,
-          dueDate,
-          attachmentUrl: input.attachmentUrl ?? null,
-          attachmentName: input.attachmentName ?? null,
+      const createdAssignments: WorkAssignmentRecord[] = [];
+      for (const employeeId of input.assignedToIds) {
+        createdAssignments.push(
+          await repo.createAssignment({
+            title: input.title,
+            description: input.description,
+            category: input.category,
+            priority: input.priority,
+            assignedById: access.userId,
+            assignedToId: employeeId,
+            dueDate,
+            attachmentUrl: input.attachmentUrl ?? null,
+            attachmentName: input.attachmentName ?? null,
+          }),
+        );
+      }
+
+      if (notifier) {
+        const priorityTag =
+          input.priority === 'URGENT'
+            ? '🚨 [URGENT] '
+            : input.priority === 'HIGH'
+              ? '⚡ '
+              : '';
+        const dueStr = dueDate.toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
         });
-
-        createdAssignments.push(assignment);
-
-        if (notifier) {
-          const priorityTag =
-            input.priority === 'URGENT'
-              ? '🚨 [URGENT] '
-              : input.priority === 'HIGH'
-                ? '⚡ '
-                : '';
-          const dueStr = dueDate.toLocaleDateString('en-IN', {
-            day: '2-digit',
-            month: 'short',
-            year: 'numeric',
-          });
-
-          notifier
-            .notifyEmployee(employeeId, {
-              kind: 'work.assigned',
-              title: `${priorityTag}New Work Assignment: ${input.title}`,
-              body: `You have been assigned official work due by ${dueStr}. Tap to review instructions.`,
-              link: `/work-assignments?assignment=${assignment.id}`,
-            })
-            .catch(() => {});
-        }
+        await notifier.notifyEmployees(
+          createdAssignments.map((assignment) => ({
+            employeeId: assignment.assignedToId,
+            kind: 'work.assigned',
+            title: `${priorityTag}New Work Assignment: ${input.title}`,
+            body: `You have been assigned official work due by ${dueStr}. Tap to review instructions.`,
+            link: `/work-assignments?assignment=${assignment.id}`,
+          })),
+        );
       }
 
       return createdAssignments;
@@ -181,10 +191,13 @@ export function createWorkAssignmentService(
         throw new HttpError(404, 'NOT_FOUND', 'Work assignment not found.');
       }
 
+      const isMine =
+        assignment.assignedToId === access.employeeId ||
+        assignment.assignedById === access.userId;
       if (
-        access.scope === 'own' &&
-        assignment.assignedToId !== access.employeeId &&
-        assignment.assignedById !== access.userId
+        access.scope !== 'all' &&
+        !isMine &&
+        !(access.scope === 'department' && isOwnDepartment(access, assignment))
       ) {
         throw new HttpError(
           403,
@@ -214,6 +227,17 @@ export function createWorkAssignmentService(
           'Only the assigned faculty can update task progress.',
         );
       }
+      if (
+        access.scope === 'department' &&
+        assignment.assignedToId !== access.employeeId &&
+        !isOwnDepartment(access, assignment)
+      ) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'You can only update work in your own department.',
+        );
+      }
 
       const updateData: Parameters<typeof repo.updateAssignment>[1] = {
         status: input.status,
@@ -232,14 +256,12 @@ export function createWorkAssignmentService(
       if (input.status === 'SUBMITTED' && notifier) {
         const assignerEmpId = assignment.assignedBy.employee?.id;
         if (assignerEmpId) {
-          notifier
-            .notifyEmployee(assignerEmpId, {
-              kind: 'work.submitted',
-              title: 'Work Submitted for Review',
-              body: `${assignment.assignedTo.firstName} ${assignment.assignedTo.lastName} has submitted work for "${assignment.title}".`,
-              link: `/work-assignments?assignment=${id}`,
-            })
-            .catch(() => {});
+          await notifier.notifyEmployee(assignerEmpId, {
+            kind: 'work.submitted',
+            title: 'Work Submitted for Review',
+            body: `${assignment.assignedTo.firstName} ${assignment.assignedTo.lastName} has submitted work for "${assignment.title}".`,
+            link: `/work-assignments?assignment=${id}`,
+          });
         }
       }
 
@@ -253,12 +275,37 @@ export function createWorkAssignmentService(
         throw new HttpError(404, 'NOT_FOUND', 'Work assignment not found.');
       }
 
+      if (assignment.assignedToId === access.employeeId) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'Someone else has to review your own work.',
+        );
+      }
       // Reviewer must be assigner or admin
       if (access.scope === 'own' && assignment.assignedById !== access.userId) {
         throw new HttpError(
           403,
           'FORBIDDEN',
           'Only the assigner or administrator can review completed work.',
+        );
+      }
+      if (
+        access.scope === 'department' &&
+        !isOwnDepartment(access, assignment)
+      ) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'You can only review work in your own department.',
+        );
+      }
+
+      if (assignment.status !== 'SUBMITTED') {
+        throw new HttpError(
+          409,
+          'CONFLICT',
+          'This work is not waiting for review.',
         );
       }
 
@@ -271,18 +318,16 @@ export function createWorkAssignmentService(
       });
 
       if (notifier) {
-        notifier
-          .notifyEmployee(assignment.assignedToId, {
-            kind: isApprove ? 'work.approved' : 'work.revision_requested',
-            title: isApprove
-              ? 'Work Assignment Completed & Approved'
-              : 'Work Revision Requested',
-            body: isApprove
-              ? `Your work on "${assignment.title}" has been approved.`
-              : `Feedback on "${assignment.title}": ${input.feedback || 'Please revise and resubmit.'}`,
-            link: `/work-assignments?assignment=${id}`,
-          })
-          .catch(() => {});
+        await notifier.notifyEmployee(assignment.assignedToId, {
+          kind: isApprove ? 'work.approved' : 'work.revision_requested',
+          title: isApprove
+            ? 'Work Assignment Completed & Approved'
+            : 'Work Revision Requested',
+          body: isApprove
+            ? `Your work on "${assignment.title}" has been approved.`
+            : `Feedback on "${assignment.title}": ${input.feedback || 'Please revise and resubmit.'}`,
+          link: `/work-assignments?assignment=${id}`,
+        });
       }
 
       return updated;

@@ -600,15 +600,26 @@ model AttendanceCorrection {
 }
 
 model AttendanceSettings {
-  id                 Int      @id @default(autoincrement())
-  workDayStart       String   @default("09:00") @map("work_day_start")
-  workDayEnd         String   @default("17:00") @map("work_day_end")
-  gracePeriodMinutes Int      @default(15) @map("grace_period_minutes")
-  halfDayHours       Float    @default(4.0) @map("half_day_hours")
-  fullDayHours       Float    @default(7.0) @map("full_day_hours")
-  updatedAt          DateTime @updatedAt @map("updated_at")
+  id                  Int       @id @default(autoincrement())
+  workDayStart        String    @default("09:00") @map("work_day_start")
+  workDayEnd          String    @default("17:00") @map("work_day_end")
+  gracePeriodMinutes  Int       @default(15) @map("grace_period_minutes")
+  halfDayHours        Float     @default(4.0) @map("half_day_hours")
+  fullDayHours        Float     @default(7.0) @map("full_day_hours")
+  // The first day attendance is counted; null until HR sets it.
+  attendanceStartDate DateTime? @map("attendance_start_date") @db.Date
+  updatedAt           DateTime  @updatedAt @map("updated_at")
 
   @@map("attendance_settings")
+}
+
+// When each allowed biometric machine last reached the server. The allowed
+// serial numbers themselves come from ESSL_ALLOWED_SNS.
+model BiometricDevice {
+  serialNumber  String   @id @map("serial_number")
+  lastContactAt DateTime @map("last_contact_at")
+
+  @@map("biometric_devices")
 }
 
 // Digital Document Management (features/DOCUMENTS.md, tasks/team/ZEESHAN_MADRAS.md).

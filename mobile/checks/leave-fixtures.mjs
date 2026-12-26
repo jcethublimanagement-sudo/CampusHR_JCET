@@ -31,6 +31,7 @@ export const leaveRequest = {
   status: 'PENDING',
   approverRoles: ['HOD', 'HR Admin'],
   pendingRole: 'HOD',
+  canDecide: true,
   decisions: [],
   createdAt: '2026-10-20T00:00:00.000Z',
 };
@@ -105,6 +106,13 @@ export function createLeavePreviewRepository(users = [homeUser]) {
     { ...record(faculty, 'Already with HR'), pendingRole: 'HR Admin' },
   ];
   return {
+    hodReviewers: async () => [
+      {
+        userId: homeUser.id,
+        employeeId: 'other-hod',
+        departmentId: 1,
+      },
+    ],
     types: async () => [
       leaveType,
       {

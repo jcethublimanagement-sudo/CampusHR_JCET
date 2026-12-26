@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { StatusBadge } from '@/components/shared/StatusBadge';
 import { LogIn, LogOut, Clock, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCan } from '@/features/auth/hooks/useCan';
 import { getTodayAttendance, punchAttendance } from '../api/attendance';
+import { campusClock, campusToday } from '../api/attendance-summary';
+import { AttendanceStatusBadge } from './AttendanceStatusBadge';
 import { CorrectionRequestDialog } from './CorrectionRequestDialog';
 
 export function PunchCard() {
@@ -46,14 +47,6 @@ export function PunchCard() {
   const isCheckedIn = Boolean(today?.checkIn);
   const isCheckedOut = Boolean(today?.checkOut);
 
-  const formatTime = (iso?: string | null) => {
-    if (!iso) return '—';
-    return new Date(iso).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
-
   return (
     <>
       {isError && (
@@ -73,26 +66,18 @@ export function PunchCard() {
                 <h3 className="text-base font-semibold text-foreground">
                   Today's Attendance
                 </h3>
-                {today && (
-                  <StatusBadge
-                    status={
-                      today.status === 'PRESENT'
-                        ? 'Present'
-                        : today.status === 'LATE'
-                          ? 'Late'
-                          : today.status === 'HALF_DAY'
-                            ? 'Half Day'
-                            : 'Absent'
-                    }
-                  />
-                )}
+                {today && <AttendanceStatusBadge status={today.status} />}
               </div>
               <p className="text-sm text-muted-foreground">
                 {isCheckedOut
-                  ? `Completed: In at ${formatTime(today?.checkIn)} • Out at ${formatTime(today?.checkOut)}`
+                  ? `Completed: In at ${campusClock(today?.checkIn)} • Out at ${campusClock(today?.checkOut)}`
                   : isCheckedIn
-                    ? `Punched in at ${formatTime(today?.checkIn)} • Shift in progress`
-                    : 'You haven’t checked in for today yet.'}
+                    ? `Punched in at ${campusClock(today?.checkIn)} • Shift in progress`
+                    : today?.status === 'ON_DUTY'
+                      ? 'You are on duty today, so no punch is needed.'
+                      : today?.status === 'ON_LEAVE'
+                        ? 'You are on leave today.'
+                        : 'You haven’t checked in for today yet.'}
               </p>
             </div>
           </div>
@@ -149,7 +134,7 @@ export function PunchCard() {
       <CorrectionRequestDialog
         open={correctionOpen}
         onOpenChange={setCorrectionOpen}
-        defaultDate={new Date().toISOString().split('T')[0]}
+        defaultDate={campusToday()}
       />
     </>
   );

@@ -95,6 +95,16 @@ try {
     });
   });
 
+  // The server counts the days; these dates have no weekly off or holiday.
+  await get('leave/preview?*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const days =
+      (Date.parse(query.get('endDate')) - Date.parse(query.get('startDate'))) /
+        86_400_000 +
+      1;
+    return answer(route, { data: { days } });
+  });
+
   // Applying ahead: a type set up for next year only is offered.
   state.user = facultyUser;
   await page.goto(`${base}/leave`);
@@ -114,6 +124,7 @@ try {
     return route.fulfill({ status: 400, headers, json: {} });
   });
   await dialog.locator('#leave-end').fill(`${NEXT}-03-12`);
+  await dialog.getByText('3 days of leave').waitFor();
   await dialog.locator('#leave-reason').fill('Worked on a Sunday');
   await dialog.getByRole('button', { name: 'Submit Leave Request' }).click();
   const alert = dialog.getByRole('alert');
@@ -161,6 +172,7 @@ try {
         status: 'PENDING',
         approverRoles: ['HOD', 'HR Admin'],
         pendingRole: 'HR Admin',
+        canDecide: true,
         decisions: [],
         createdAt: `${THIS}-12-20T10:00:00.000Z`,
       },

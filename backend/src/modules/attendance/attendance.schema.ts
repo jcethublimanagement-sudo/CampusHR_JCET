@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  MAX_REPORT_RANGE_DAYS,
+  reportRangeDays,
+} from '../reports/reports.schema.js';
 
 export const punchSchema = z.object({
   action: z.enum(['CHECK_IN', 'CHECK_OUT']).optional(),
@@ -13,7 +17,7 @@ export const manualRecordSchema = z.object({
   checkIn: z.string().datetime().optional().nullable(),
   checkOut: z.string().datetime().optional().nullable(),
   status: z
-    .enum(['PRESENT', 'ABSENT', 'HALF_DAY', 'ON_LEAVE', 'LATE'])
+    .enum(['PRESENT', 'ABSENT', 'HALF_DAY', 'ON_LEAVE', 'LATE', 'ON_DUTY'])
     .default('PRESENT'),
   notes: z.string().max(250).optional().nullable(),
 });
@@ -33,35 +37,60 @@ export const reviewCorrectionSchema = z.object({
   reviewNote: z.string().max(500).optional().nullable(),
 });
 
-export const listAttendanceQuerySchema = z.object({
-  date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
-  startDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
-  endDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
-  departmentId: z.coerce.number().int().positive().optional(),
-  employeeId: z.string().uuid().optional(),
-  status: z
-    .enum(['PRESENT', 'ABSENT', 'HALF_DAY', 'ON_LEAVE', 'LATE'])
-    .optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-});
+export const listAttendanceQuerySchema = z
+  .object({
+    date: z.iso.date().optional(),
+    startDate: z.iso.date().optional(),
+    endDate: z.iso.date().optional(),
+    departmentId: z.coerce.number().int().positive().optional(),
+    employeeId: z.string().uuid().optional(),
+    status: z
+      .enum([
+        'PRESENT',
+        'ABSENT',
+        'HALF_DAY',
+        'ON_LEAVE',
+        'LATE',
+        'ON_DUTY',
+        'NOT_PUNCHED',
+      ])
+      .optional(),
+    // Sent by clients that can show every status, and days without a record.
+    workedOut: z
+      .stringbool({ truthy: ['true'], falsy: ['false'] })
+      .default(false),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+  })
+  .refine(
+    ({ startDate, endDate }) =>
+      !startDate ||
+      !endDate ||
+      reportRangeDays(startDate, endDate) <= MAX_REPORT_RANGE_DAYS,
+    {
+      path: ['endDate'],
+      message: `Date range cannot exceed ${MAX_REPORT_RANGE_DAYS} days.`,
+    },
+  );
 
-export const attendanceSettingsSchema = z.object({
-  workDayStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-  workDayEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-  gracePeriodMinutes: z.coerce.number().int().min(0).max(120),
-  halfDayHours: z.coerce.number().min(1).max(12),
-  fullDayHours: z.coerce.number().min(2).max(16),
-});
+export const attendanceSettingsSchema = z
+  .object({
+    workDayStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    workDayEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    gracePeriodMinutes: z.coerce.number().int().min(0).max(120),
+    halfDayHours: z.coerce.number().min(1).max(12),
+    fullDayHours: z.coerce.number().min(2).max(16),
+    // Left out, the saved date stays; null clears it.
+    attendanceStartDate: z.iso.date().nullable().optional(),
+  })
+  .refine((value) => value.workDayStart < value.workDayEnd, {
+    path: ['workDayEnd'],
+    message: 'The end time must be after the start time.',
+  })
+  .refine((value) => value.halfDayHours <= value.fullDayHours, {
+    path: ['halfDayHours'],
+    message: 'Half-day hours cannot be more than full-day hours.',
+  });
 
 export type PunchInput = z.infer<typeof punchSchema>;
 export type ManualRecordInput = z.infer<typeof manualRecordSchema>;
@@ -96,19 +125,32 @@ export const biometricSyncPayloadSchema = z.object({
     .max(5000),
 });
 
+// The offset is required: without one the server would guess the time zone.
+const importTime = z.iso
+  .datetime({
+    offset: true,
+    message: 'Write times like 2026-11-04T09:00:00+05:30',
+  })
+  .nullish();
+
 export const biometricImportPayloadSchema = z.object({
   deviceId: z.string().optional().default('CSV_IMPORT'),
   rows: z
     .array(
       z.object({
         employeeCode: z.string().min(1),
-        date: z
-          .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
-        checkIn: z.string().optional().nullable(),
-        checkOut: z.string().optional().nullable(),
+        date: z.iso.date('Date must be YYYY-MM-DD'),
+        checkIn: importTime,
+        checkOut: importTime,
         status: z
-          .enum(['PRESENT', 'ABSENT', 'HALF_DAY', 'ON_LEAVE', 'LATE'])
+          .enum([
+            'PRESENT',
+            'ABSENT',
+            'HALF_DAY',
+            'ON_LEAVE',
+            'LATE',
+            'ON_DUTY',
+          ])
           .optional(),
         notes: z.string().max(250).optional().nullable(),
       }),

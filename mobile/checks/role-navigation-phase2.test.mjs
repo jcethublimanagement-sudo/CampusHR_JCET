@@ -27,7 +27,9 @@ mock.module('../lib/api-config.ts', {
 
 const {
   ROLES,
+  actsAsHod,
   canAccessApprovals,
+  canDecideRequests,
   canSeePersonalAttendanceAndLeaveTabs,
   canSeeTimetableTab,
   isExecutiveRole,
@@ -65,6 +67,16 @@ test('Faculty navigation shows Home, Timetable, Attendance, Leave, Profile (no A
   assert.equal(canAccessApprovals(faculty), false);
   assert.equal(isHod(faculty), false);
   assert.equal(isExecutiveRole(faculty), false);
+});
+
+test('an Acting HOD gets the approval queues but no other HOD screen', () => {
+  const acting = { ...makeUser(ROLES.FACULTY), actingHod: true };
+  assert.equal(canDecideRequests(acting), true);
+  assert.equal(actsAsHod(acting), true);
+  assert.equal(isHod(acting), false);
+  assert.equal(canAccessApprovals(acting), false);
+  assert.equal(canDecideRequests(makeUser(ROLES.FACULTY)), false);
+  assert.equal(canDecideRequests(makeUser(ROLES.HR_ADMIN)), true);
 });
 
 test('HOD navigation shows Home, Approvals, Timetable, Workload, Profile', () => {

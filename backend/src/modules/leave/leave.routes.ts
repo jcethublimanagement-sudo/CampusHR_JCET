@@ -59,6 +59,16 @@ export function createLeaveRouter(auth: AuthService, leave: LeaveService) {
       const query = parse(balanceQuerySchema, req.query);
       res.json({ data: await leave.balances(access(res), query) });
     })
+    .get('/calendar', ...canRead, async (_req, res) => {
+      res.json({ data: await leave.calendarOptions(access(res)) });
+    })
+    .get('/preview', ...canApply, async (req, res) => {
+      const input = parse(leaveApplySchema, {
+        ...req.query,
+        leaveTypeId: Number(req.query.leaveTypeId),
+      });
+      res.json({ data: await leave.preview(access(res), input) });
+    })
     .get('/requests', ...canRead, async (req, res) => {
       const query = parse(leaveListSchema, req.query);
       res.json({ data: await leave.list(access(res), query) });

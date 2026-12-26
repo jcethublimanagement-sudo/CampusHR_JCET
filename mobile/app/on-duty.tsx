@@ -17,7 +17,7 @@ import { DetailScreen } from '../components/ui/DetailScreen';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { useAuth } from '../lib/auth-context';
 import { Alert, confirmAction } from '../lib/dialogs';
-import { canAccessApprovals, isExecutiveRole } from '../lib/roles';
+import { canDecideRequests } from '../lib/roles';
 import {
   applyOnDuty,
   cancelOnDuty,
@@ -76,10 +76,8 @@ export default function OnDutyScreen() {
   // user asks for the full list.
   const focusId =
     linkedRequestId && UUID_RE.test(linkedRequestId) ? linkedRequestId : null;
-  const canApprove = canReadHome(user, 'on_duty.approve');
   const canApply = canReadHome(user, 'on_duty.apply');
-  const isApprover = canAccessApprovals(user);
-  const isPrincipal = isExecutiveRole(user);
+  const isApprover = canDecideRequests(user);
 
   const [activeTab, setActiveTab] = useState<ViewFilter>(
     isApprover ? 'pending' : 'my',
@@ -97,13 +95,7 @@ export default function OnDutyScreen() {
             ? 'APPROVED'
             : activeTab === 'rejected'
               ? 'REJECTED'
-              : activeTab !== 'pending'
-                ? undefined
-                : isPrincipal
-                  ? 'RECOMMENDED'
-                  : user?.role === 'HOD'
-                    ? 'PENDING'
-                    : undefined,
+              : undefined,
         pageSize: 50,
       }),
     retry: false,
@@ -451,15 +443,6 @@ export default function OnDutyScreen() {
                   ? 'Awaiting Principal'
                   : statusCfg.label;
               const isOwn = r.employeeId === user?.employeeId;
-              const canReviewThis =
-                canApprove &&
-                !isOwn &&
-                ((user?.role === 'HOD' && r.status === 'PENDING') ||
-                  // The server sanctions only after the HOD step.
-                  (isPrincipal && r.status === 'RECOMMENDED') ||
-                  // Only the Principal may decide before the HOD does.
-                  (user?.role === 'Principal' && r.status === 'PENDING'));
-
               return (
                 <View key={r.id} style={styles.card}>
                   <View style={styles.cardHeader}>
@@ -553,20 +536,18 @@ export default function OnDutyScreen() {
 
                   {/* Actions Bar */}
                   <View style={styles.cardActions}>
-                    {canReviewThis && (
+                    {r.reviewAs && (
                       <Pressable
                         style={styles.reviewBtn}
                         accessibilityRole="button"
                         onPress={() => {
                           setSelectedRequest(r);
-                          setDecision(
-                            user?.role === 'HOD' ? 'RECOMMEND' : 'APPROVE',
-                          );
+                          setDecision(r.reviewAs!);
                           setShowReviewModal(true);
                         }}
                       >
                         <Text style={styles.reviewBtnText}>
-                          {user?.role === 'HOD'
+                          {r.reviewAs === 'RECOMMEND'
                             ? 'Recommend / Review'
                             : 'Final Approval'}
                         </Text>
@@ -763,9 +744,9 @@ export default function OnDutyScreen() {
         >
           <View style={styles.modalCard} accessibilityViewIsModal>
             <Text accessibilityRole="header" style={styles.modalTitle}>
-              {user?.role === 'HOD'
+              {selectedRequest?.reviewAs === 'RECOMMEND'
                 ? 'HOD Recommendation'
-                : 'Principal Final Approval'}
+                : 'Final Approval'}
             </Text>
             <Text style={styles.modalSubtitle}>
               {selectedRequest?.title} · {selectedRequest?.totalDays} working
@@ -773,7 +754,7 @@ export default function OnDutyScreen() {
             </Text>
 
             <View style={styles.decisionRow}>
-              {user?.role === 'HOD' ? (
+              {selectedRequest?.reviewAs === 'RECOMMEND' ? (
                 <>
                   <Pressable
                     style={[

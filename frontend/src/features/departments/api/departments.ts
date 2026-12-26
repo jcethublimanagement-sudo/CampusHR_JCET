@@ -38,6 +38,24 @@ export async function listDesignations() {
     .parse(await apiRequest('/designations')).data;
 }
 
+export async function createDesignation(input: Omit<Designation, 'id'>) {
+  return z
+    .object({ data: designationSchema })
+    .parse(await apiRequest('/designations', { method: 'POST', body: input }))
+    .data;
+}
+
+export async function updateDesignation(
+  id: number,
+  input: Partial<Omit<Designation, 'id'>>,
+) {
+  return z
+    .object({ data: designationSchema })
+    .parse(
+      await apiRequest(`/designations/${id}`, { method: 'PATCH', body: input }),
+    ).data;
+}
+
 export async function createDepartment(input: { code: string; name: string }) {
   return z
     .object({ data: departmentSchema })

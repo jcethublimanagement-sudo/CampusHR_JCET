@@ -1,12 +1,13 @@
-import type {
-  AcademicYear,
-  CalendarDay,
-  CalendarDayType,
+import { writeAudit, type AuditEntry } from '../../common/audit.js';
+import {
   Prisma,
-  PrismaClient,
-  RestrictedHoliday,
-  Semester,
-  WeeklyWorkingPattern,
+  type AcademicYear,
+  type CalendarDay,
+  type CalendarDayType,
+  type PrismaClient,
+  type RestrictedHoliday,
+  type Semester,
+  type WeeklyWorkingPattern,
 } from '../../generated/prisma/client.js';
 
 export type AcademicYearRecord = AcademicYear & {
@@ -52,6 +53,15 @@ export interface CalendarDayFilter {
 }
 
 export interface AcademicCalendarRepository {
+  /**
+   * Runs checks and writes in one serializable transaction, so two changes at
+   * once cannot both pass a check.
+   */
+  atomically<T>(
+    work: (repository: AcademicCalendarRepository) => Promise<T>,
+  ): Promise<T>;
+  audit(entry: AuditEntry): Promise<void>;
+
   // Academic Years
   findAcademicYears(): Promise<AcademicYearRecord[]>;
   findAcademicYearById(id: string): Promise<AcademicYearRecord | null>;
@@ -65,6 +75,8 @@ export interface AcademicCalendarRepository {
     data: Prisma.AcademicYearUpdateInput,
   ): Promise<AcademicYearRecord>;
   setCurrentAcademicYear(id: string): Promise<AcademicYearRecord>;
+  countAppraisals(academicYearId: string): Promise<number>;
+  deleteAcademicYear(id: string): Promise<void>;
 
   // Semesters
   findSemesters(academicYearId?: string): Promise<SemesterRecord[]>;
@@ -76,6 +88,9 @@ export interface AcademicCalendarRepository {
     data: Prisma.SemesterUpdateInput,
   ): Promise<SemesterRecord>;
   setCurrentSemester(id: string): Promise<SemesterRecord>;
+  /** Live OOD, ODE and On Duty requests, which count towards a semester. */
+  countOfficialDuty(startDate: Date, endDate: Date): Promise<number>;
+  deleteSemester(id: string): Promise<void>;
 
   // Calendar Days
   findCalendarDays(filter: CalendarDayFilter): Promise<{
@@ -83,13 +98,6 @@ export interface AcademicCalendarRepository {
     total: number;
   }>;
   findCalendarDayById(id: string): Promise<CalendarDayRecord | null>;
-  findCalendarDayByDate(
-    date: Date,
-    options?: {
-      departmentId?: number | null;
-      appliesToEmployeeType?: string | null;
-    },
-  ): Promise<CalendarDayRecord | null>;
   findCalendarDaysByDateRange(
     startDate: Date,
     endDate: Date,
@@ -98,33 +106,33 @@ export interface AcademicCalendarRepository {
       appliesToEmployeeType?: string | null;
     },
   ): Promise<CalendarDayRecord[]>;
-  createCalendarDay(
-    data: Prisma.CalendarDayCreateInput,
-  ): Promise<CalendarDayRecord>;
-  createManyCalendarDays(
-    data: Prisma.CalendarDayCreateManyInput[],
-  ): Promise<number>;
+  createCalendarDays(data: Prisma.CalendarDayCreateManyInput[]): Promise<void>;
   updateCalendarDay(
     id: string,
     data: Prisma.CalendarDayUpdateInput,
   ): Promise<CalendarDayRecord>;
-  deleteCalendarDay(id: string): Promise<CalendarDayRecord>;
+  /** Deletes entries together with their restricted holidays. */
+  deleteCalendarDays(ids: string[]): Promise<void>;
 
   // Restricted Holidays
-  findRestrictedHolidays(
-    annualYear?: string,
-  ): Promise<RestrictedHolidayRecord[]>;
+  findRestrictedHolidays(filter?: {
+    annualYear?: string;
+    startDate?: Date;
+    endDate?: Date;
+  }): Promise<RestrictedHolidayRecord[]>;
   findRestrictedHolidayById(
     id: string,
   ): Promise<RestrictedHolidayRecord | null>;
-  createRestrictedHoliday(
-    data: Prisma.RestrictedHolidayCreateInput,
-  ): Promise<RestrictedHolidayRecord>;
+  createRestrictedHolidays(
+    data: Prisma.RestrictedHolidayCreateManyInput[],
+  ): Promise<void>;
+  /** Restricted holidays carry the name of their academic year. */
+  renameRestrictedHolidayYear(from: string, to: string): Promise<void>;
   updateRestrictedHoliday(
     id: string,
     data: Prisma.RestrictedHolidayUpdateInput,
   ): Promise<RestrictedHolidayRecord>;
-  deleteRestrictedHoliday(id: string): Promise<RestrictedHolidayRecord>;
+  deleteRestrictedHoliday(id: string): Promise<void>;
 
   // Weekly Working Patterns
   getWeeklyWorkingPatterns(): Promise<WeeklyWorkingPatternRecord[]>;
@@ -141,7 +149,28 @@ export interface AcademicCalendarRepository {
 export function createAcademicCalendarRepository(
   prisma: PrismaClient,
 ): AcademicCalendarRepository {
+  return bindRepository(prisma, (work) =>
+    prisma.$transaction(
+      (tx) => {
+        const inside = bindRepository(tx, (nested) => nested(inside));
+        return work(inside);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
+  );
+}
+
+function bindRepository(
+  prisma: Prisma.TransactionClient,
+  atomically: AcademicCalendarRepository['atomically'],
+): AcademicCalendarRepository {
   return {
+    atomically,
+
+    audit(entry) {
+      return writeAudit(prisma, entry);
+    },
+
     async findAcademicYears() {
       return prisma.academicYear.findMany({
         orderBy: { startDate: 'desc' },
@@ -241,6 +270,14 @@ export function createAcademicCalendarRepository(
       });
     },
 
+    async countAppraisals(academicYearId) {
+      return prisma.appraisal.count({ where: { academicYearId } });
+    },
+
+    async deleteAcademicYear(id) {
+      await prisma.academicYear.delete({ where: { id } });
+    },
+
     async findSemesters(academicYearId?: string) {
       return prisma.semester.findMany({
         where: academicYearId ? { academicYearId } : undefined,
@@ -316,6 +353,28 @@ export function createAcademicCalendarRepository(
         data: { isCurrent: true },
         include: { academicYear: true },
       });
+    },
+
+    async countOfficialDuty(startDate, endDate) {
+      const date = { gte: startDate, lte: endDate };
+      const leave = await prisma.leaveRequest.count({
+        where: {
+          startDate: date,
+          status: { in: ['PENDING', 'APPROVED'] },
+          leaveType: { code: { in: ['OOD', 'ODE'] } },
+        },
+      });
+      const onDuty = await prisma.onDutyRequest.count({
+        where: {
+          startDate: date,
+          status: { in: ['PENDING', 'RECOMMENDED', 'APPROVED'] },
+        },
+      });
+      return leave + onDuty;
+    },
+
+    async deleteSemester(id) {
+      await prisma.semester.delete({ where: { id } });
     },
 
     async findCalendarDays(filter: CalendarDayFilter) {
@@ -409,56 +468,6 @@ export function createAcademicCalendarRepository(
       });
     },
 
-    async findCalendarDayByDate(
-      date: Date,
-      options?: {
-        departmentId?: number | null;
-        appliesToEmployeeType?: string | null;
-      },
-    ) {
-      // Find candidate matches for that date
-      const days = await prisma.calendarDay.findMany({
-        where: {
-          date,
-        },
-        include: {
-          academicYear: true,
-          semester: true,
-          department: {
-            select: { id: true, code: true, name: true },
-          },
-          restrictedHoliday: true,
-        },
-      });
-
-      if (days.length === 0) return null;
-
-      // Filter by employeeType if specified
-      const applicableDays = options?.appliesToEmployeeType
-        ? days.filter(
-            (d) =>
-              !d.appliesToEmployeeType ||
-              d.appliesToEmployeeType === 'ALL' ||
-              d.appliesToEmployeeType.toUpperCase() ===
-                options.appliesToEmployeeType!.toUpperCase(),
-          )
-        : days;
-
-      if (applicableDays.length === 0) return null;
-
-      if (options?.departmentId) {
-        const deptSpecific = applicableDays.find(
-          (d) => d.departmentId === options.departmentId,
-        );
-        if (deptSpecific) return deptSpecific;
-      }
-
-      return (
-        applicableDays.find((d) => d.departmentId === null) ??
-        applicableDays[0]!
-      );
-    },
-
     async findCalendarDaysByDateRange(
       startDate: Date,
       endDate: Date,
@@ -509,25 +518,8 @@ export function createAcademicCalendarRepository(
       });
     },
 
-    async createCalendarDay(data) {
-      return prisma.calendarDay.create({
-        data,
-        include: {
-          academicYear: true,
-          semester: true,
-          department: {
-            select: { id: true, code: true, name: true },
-          },
-          restrictedHoliday: true,
-        },
-      });
-    },
-
-    async createManyCalendarDays(data) {
-      const result = await prisma.calendarDay.createMany({
-        data,
-      });
-      return result.count;
+    async createCalendarDays(data) {
+      await prisma.calendarDay.createMany({ data });
     },
 
     async updateCalendarDay(id, data) {
@@ -545,15 +537,16 @@ export function createAcademicCalendarRepository(
       });
     },
 
-    async deleteCalendarDay(id: string) {
-      return prisma.calendarDay.delete({
-        where: { id },
+    async deleteCalendarDays(ids) {
+      await prisma.restrictedHoliday.deleteMany({
+        where: { calendarDayId: { in: ids } },
       });
+      await prisma.calendarDay.deleteMany({ where: { id: { in: ids } } });
     },
 
-    async findRestrictedHolidays(annualYear?: string) {
+    async findRestrictedHolidays({ annualYear, startDate, endDate } = {}) {
       return prisma.restrictedHoliday.findMany({
-        where: annualYear ? { annualYear } : undefined,
+        where: { annualYear, date: { gte: startDate, lte: endDate } },
         orderBy: { date: 'asc' },
         include: {
           calendarDay: true,
@@ -570,12 +563,14 @@ export function createAcademicCalendarRepository(
       });
     },
 
-    async createRestrictedHoliday(data) {
-      return prisma.restrictedHoliday.create({
-        data,
-        include: {
-          calendarDay: true,
-        },
+    async createRestrictedHolidays(data) {
+      await prisma.restrictedHoliday.createMany({ data });
+    },
+
+    async renameRestrictedHolidayYear(from, to) {
+      await prisma.restrictedHoliday.updateMany({
+        where: { annualYear: from },
+        data: { annualYear: to },
       });
     },
 
@@ -589,8 +584,8 @@ export function createAcademicCalendarRepository(
       });
     },
 
-    async deleteRestrictedHoliday(id: string) {
-      return prisma.restrictedHoliday.delete({
+    async deleteRestrictedHoliday(id) {
+      await prisma.restrictedHoliday.delete({
         where: { id },
       });
     },

@@ -17,13 +17,10 @@ export const institutionSettingsSchema = z
         workloadAssistantProf: z.number().int().min(4).max(40),
         workloadAssociateProf: z.number().int().min(4).max(40),
         workloadProfessor: z.number().int().min(4).max(40),
-        leaveApprovalLevels: z.string().trim().min(2).max(120),
-        workingHoursStart: z.string().trim().min(2).max(30),
-        workingHoursEnd: z.string().trim().min(2).max(30),
-        biometricGracePeriodMinutes: z.number().int().min(0).max(120),
-        minimumAttendanceThreshold: z.number().int().min(0).max(100),
       })
-      .strict(),
+      // Settings saved before these rules were removed still hold extra keys;
+      // drop them instead of refusing the whole document.
+      .strip(),
     notifications: z
       .object({
         emailAlerts: z.boolean(),
@@ -50,11 +47,6 @@ export const DEFAULT_INSTITUTION_SETTINGS: InstitutionSettings = {
     workloadAssistantProf: 18,
     workloadAssociateProf: 16,
     workloadProfessor: 14,
-    leaveApprovalLevels: 'Two-Level (HOD → HR Admin)',
-    workingHoursStart: '08:30 AM',
-    workingHoursEnd: '04:30 PM',
-    biometricGracePeriodMinutes: 15,
-    minimumAttendanceThreshold: 75,
   },
   notifications: {
     emailAlerts: true,

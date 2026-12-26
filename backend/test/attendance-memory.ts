@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { HttpError } from '../src/common/http-error.js';
-import type {
-  AttendanceRecord,
-  AttendanceRepository,
-  CorrectionRecord,
+import {
+  dayKey,
+  type AttendanceRecord,
+  type AttendanceRepository,
+  type AttendanceSettingsData,
+  type CorrectionRecord,
 } from '../src/modules/attendance/attendance.repository.js';
 
 function mockEmployee() {
@@ -18,12 +19,13 @@ function mockEmployee() {
 }
 
 export function createMemoryAttendanceRepository(): AttendanceRepository {
-  let settings = {
+  let settings: AttendanceSettingsData = {
     workDayStart: '09:00',
     workDayEnd: '17:00',
     gracePeriodMinutes: 15,
     halfDayHours: 4.0,
     fullDayHours: 7.0,
+    attendanceStartDate: null,
   };
   const attendanceRecords: AttendanceRecord[] = [];
   const corrections: CorrectionRecord[] = [];
@@ -33,7 +35,7 @@ export function createMemoryAttendanceRepository(): AttendanceRepository {
       return { ...settings };
     },
     async updateSettings(data) {
-      settings = { ...data };
+      settings = { ...settings, ...data };
       return { ...settings };
     },
     async findByEmployeeAndDate(employeeId: string, date: Date) {
@@ -49,6 +51,22 @@ export function createMemoryAttendanceRepository(): AttendanceRepository {
     async findById(id: string) {
       return attendanceRecords.find((r) => r.id === id) ?? null;
     },
+    async punch({ employeeId, date }, next) {
+      const stored = await this.findByEmployeeAndDate(employeeId, date);
+      const data = next(stored);
+      if (stored) return Object.assign(stored, data, { updatedAt: new Date() });
+      const created: AttendanceRecord = {
+        id: randomUUID(),
+        employeeId,
+        date,
+        ...data,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        employee: mockEmployee(),
+      };
+      attendanceRecords.push(created);
+      return created;
+    },
     async recordPunch(params) {
       const dStr = params.date.toISOString().split('T')[0];
       const idx = attendanceRecords.findIndex(
@@ -56,18 +74,6 @@ export function createMemoryAttendanceRepository(): AttendanceRepository {
           r.employeeId === params.employeeId &&
           new Date(r.date).toISOString().split('T')[0] === dStr,
       );
-      const current = idx >= 0 ? attendanceRecords[idx] : null;
-      if (
-        (params.action === 'CHECK_IN' &&
-          (current?.checkIn || current?.checkOut)) ||
-        (params.action === 'CHECK_OUT' &&
-          (!current?.checkIn || current.checkOut))
-      )
-        throw new HttpError(
-          409,
-          'PUNCH_CHANGED',
-          'Attendance changed. Refresh.',
-        );
       if (idx >= 0) {
         attendanceRecords[idx] = {
           ...attendanceRecords[idx],
@@ -169,28 +175,36 @@ export function createMemoryAttendanceRepository(): AttendanceRepository {
         total: items.length,
       };
     },
-    async updateCorrection(id, data) {
-      const idx = corrections.findIndex((c) => c.id === id);
-      if (idx < 0) throw new Error('Not found');
-      corrections[idx] = {
-        ...corrections[idx],
-        status: data.status,
-        reviewedByUserId: data.reviewedByUserId ?? null,
-        reviewedAt: data.reviewedAt ?? null,
-        reviewNote: data.reviewNote ?? null,
-        updatedAt: new Date(),
-      };
-      return corrections[idx];
+    async hodReviewers() {
+      return [];
     },
-    async applyCorrection(params) {
-      return this.recordPunch({
-        employeeId: params.employeeId,
-        date: params.date,
-        checkIn: params.checkIn ?? undefined,
-        checkOut: params.checkOut ?? undefined,
-        status: params.status,
-        source: 'MANUAL',
+    async headIds() {
+      return [];
+    },
+    async cancelCorrection(id) {
+      const correction = corrections.find((c) => c.id === id);
+      if (correction?.status !== 'PENDING') return null;
+      return Object.assign(correction, { status: 'CANCELLED' });
+    },
+    async decideCorrection(id, { status, reviewNote }, actor) {
+      const correction = corrections.find((c) => c.id === id);
+      if (correction?.status !== 'PENDING') return null;
+      Object.assign(correction, {
+        status,
+        reviewedByUserId: actor.actorUserId,
+        reviewedAt: new Date(),
+        reviewNote: reviewNote ?? null,
       });
+      if (status === 'APPROVED')
+        await this.recordPunch({
+          employeeId: correction.employeeId,
+          date: correction.date,
+          checkIn: correction.requestedCheckIn ?? undefined,
+          checkOut: correction.requestedCheckOut ?? undefined,
+          status: correction.requestedStatus,
+          source: 'MANUAL',
+        });
+      return correction;
     },
     async findEmployeesByCodes(codes: string[]) {
       const upperCodes = new Set(codes.map((c) => c.trim().toUpperCase()));
@@ -209,40 +223,33 @@ export function createMemoryAttendanceRepository(): AttendanceRepository {
       }
       return [];
     },
-    async upsertBiometricAttendance(params) {
-      const dStr = params.date.toISOString().split('T')[0];
-      const idx = attendanceRecords.findIndex(
-        (r) =>
-          r.employeeId === params.employeeId &&
-          new Date(r.date).toISOString().split('T')[0] === dStr,
+    async saveMachineDays(_wanted, merge) {
+      const days = merge(
+        new Map(attendanceRecords.map((row) => [dayKey(row), row])),
       );
-      if (idx >= 0) {
-        attendanceRecords[idx] = {
-          ...attendanceRecords[idx],
-          checkIn: params.checkIn,
-          checkOut: params.checkOut ?? attendanceRecords[idx].checkOut,
-          status: params.status,
-          source: params.source,
-          notes: params.notes ?? attendanceRecords[idx].notes,
+      for (const day of days) {
+        const saved = await this.findByEmployeeAndDate(
+          day.employeeId,
+          day.date,
+        );
+        const update = {
+          ...day,
+          source: 'BIOMETRIC' as const,
           updatedAt: new Date(),
         };
-        return attendanceRecords[idx];
+        if (saved) Object.assign(saved, update);
+        else
+          attendanceRecords.push({
+            id: randomUUID(),
+            createdAt: new Date(),
+            employee: mockEmployee(),
+            ...update,
+          });
       }
-      const newRec: AttendanceRecord = {
-        id: randomUUID(),
-        employeeId: params.employeeId,
-        date: params.date,
-        checkIn: params.checkIn,
-        checkOut: params.checkOut ?? null,
-        status: params.status,
-        source: params.source,
-        notes: params.notes ?? null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        employee: mockEmployee(),
-      };
-      attendanceRecords.push(newRec);
-      return newRec;
+      return days.length;
+    },
+    async machineContacts() {
+      return [];
     },
     async getBiometricStats(today: Date) {
       const dStr = today.toISOString().split('T')[0];

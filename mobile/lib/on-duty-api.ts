@@ -40,6 +40,8 @@ export interface MobileOnDutyRequest {
   endDate: string;
   totalDays: number;
   status: OnDutyStatus;
+  /** The decision the server accepts from the signed-in user now. */
+  reviewAs?: 'RECOMMEND' | 'APPROVE' | null;
   attachmentUrl: string | null;
   attachmentName: string | null;
   attendanceCertificateUrl: string | null;

@@ -7,21 +7,35 @@ export const ATTENDANCE_STATUS_MAP = {
   HALF_DAY: 'Half Day',
   ON_LEAVE: 'On Leave',
   LATE: 'Late',
+  ON_DUTY: 'On duty',
+  NOT_PUNCHED: 'Not punched yet',
 } as const;
 
-export type AttendanceStatusKey = keyof typeof ATTENDANCE_STATUS_MAP;
+/** What a list row can show. NOT_PUNCHED is worked out, never stored. */
+export type DayStatusKey = keyof typeof ATTENDANCE_STATUS_MAP;
+export type AttendanceStatusKey = Exclude<DayStatusKey, 'NOT_PUNCHED'>;
+
+const STORED_STATUSES = [
+  'PRESENT',
+  'ABSENT',
+  'HALF_DAY',
+  'ON_LEAVE',
+  'LATE',
+  'ON_DUTY',
+] as const satisfies AttendanceStatusKey[];
 
 export const attendanceRecordSchema = z.object({
-  id: z.string(),
+  // Null for a working day without a record: absent, on leave or not punched.
+  id: z.string().nullable(),
   employeeId: z.string(),
   date: z.string(),
   checkIn: z.string().nullable().optional(),
   checkOut: z.string().nullable().optional(),
-  status: z.enum(['PRESENT', 'ABSENT', 'HALF_DAY', 'ON_LEAVE', 'LATE']),
-  source: z.enum(['WEB', 'MOBILE', 'BIOMETRIC', 'MANUAL']),
+  status: z.enum([...STORED_STATUSES, 'NOT_PUNCHED']),
+  source: z.enum(['WEB', 'MOBILE', 'BIOMETRIC', 'MANUAL']).nullable(),
   notes: z.string().nullable().optional(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
+  createdAt: z.string().nullable(),
+  updatedAt: z.string().nullable(),
   employee: z.object({
     id: z.string(),
     employeeCode: z.string(),
@@ -45,13 +59,7 @@ export const correctionRecordSchema = z.object({
   date: z.string(),
   requestedCheckIn: z.string().nullable().optional(),
   requestedCheckOut: z.string().nullable().optional(),
-  requestedStatus: z.enum([
-    'PRESENT',
-    'ABSENT',
-    'HALF_DAY',
-    'ON_LEAVE',
-    'LATE',
-  ]),
+  requestedStatus: z.enum(STORED_STATUSES),
   reason: z.string(),
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']),
   reviewedByUserId: z.string().nullable().optional(),
@@ -122,7 +130,7 @@ export interface ListAttendanceFilters {
   endDate?: string;
   departmentId?: number;
   employeeId?: string;
-  status?: AttendanceStatusKey;
+  status?: DayStatusKey;
   page?: number;
   limit?: number;
 }
@@ -133,6 +141,8 @@ export interface AttendanceSettings {
   gracePeriodMinutes: number;
   halfDayHours: number;
   fullDayHours: number;
+  /** The first day attendance is counted, `YYYY-MM-DD`; null until HR sets it. */
+  attendanceStartDate: string | null;
 }
 
 const oneAttendance = z.object({ data: attendanceRecordSchema.nullable() });
@@ -156,8 +166,10 @@ const listCorrectionResponse = z.object({
   }),
 });
 
+// `workedOut` asks for every status, and for the days nobody recorded. Without
+// it the server answers as older installed apps need.
 export async function punchAttendance(input: PunchInput = {}) {
-  const res = await apiRequest('/attendance/punch', {
+  const res = await apiRequest('/attendance/punch?workedOut=true', {
     method: 'POST',
     body: input,
   });
@@ -165,12 +177,12 @@ export async function punchAttendance(input: PunchInput = {}) {
 }
 
 export async function getTodayAttendance(): Promise<AttendanceRecord | null> {
-  const res = await apiRequest('/attendance/today');
+  const res = await apiRequest('/attendance/today?workedOut=true');
   return oneAttendance.parse(res).data;
 }
 
 export async function listAttendance(filters: ListAttendanceFilters = {}) {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ workedOut: 'true' });
   if (filters.date) params.set('date', filters.date);
   if (filters.startDate) params.set('startDate', filters.startDate);
   if (filters.endDate) params.set('endDate', filters.endDate);
@@ -181,8 +193,7 @@ export async function listAttendance(filters: ListAttendanceFilters = {}) {
   if (filters.page) params.set('page', String(filters.page));
   if (filters.limit) params.set('limit', String(filters.limit));
 
-  const url = `/attendance${params.toString() ? `?${params.toString()}` : ''}`;
-  const res = await apiRequest(url);
+  const res = await apiRequest(`/attendance?${params}`);
   return listAttendanceResponse.parse(res);
 }
 
@@ -254,29 +265,6 @@ export async function updateAttendanceSettings(
   return (res as { data: AttendanceSettings }).data;
 }
 
-export interface BiometricPunchItem {
-  employeeCode: string;
-  timestamp: string;
-  punchType?: 'IN' | 'OUT' | 'AUTO';
-  deviceId?: string;
-  verificationType?: 'FINGERPRINT' | 'FACE' | 'RFID' | 'MANUAL';
-}
-
-export interface BiometricSyncPayload {
-  deviceId?: string;
-  location?: string;
-  punches: BiometricPunchItem[];
-}
-
-export interface BiometricSyncResult {
-  syncedCount: number;
-  unmatchedCount: number;
-  unmatchedCodes: string[];
-  recordsCreatedOrUpdated: number;
-  datesAffected: string[];
-  deviceId: string;
-}
-
 export interface BiometricImportPayload {
   deviceId?: string;
   rows: Array<{
@@ -284,7 +272,7 @@ export interface BiometricImportPayload {
     date: string;
     checkIn?: string | null;
     checkOut?: string | null;
-    status?: 'PRESENT' | 'ABSENT' | 'HALF_DAY' | 'ON_LEAVE' | 'LATE';
+    status?: AttendanceStatusKey;
     notes?: string | null;
   }>;
 }
@@ -294,34 +282,24 @@ export interface BiometricImportResult {
   unmatchedCount: number;
   unmatchedCodes: string[];
   recordsCreatedOrUpdated: number;
+  /** Days left alone: on duty, on leave, entered by hand, or nothing to add. */
+  skippedCount: number;
+  /** Rows dated in the future or before the attendance start date. */
+  outsideDatesCount: number;
+  /** Rows of the signed-in person, who cannot import their own. */
+  ownCount: number;
 }
 
 export interface BiometricDevice {
-  id: string;
-  name: string;
-  location: string;
-  ipAddress?: string;
-  status: 'ONLINE' | 'OFFLINE';
-  lastSyncAt: string | null;
-  model: string;
+  serialNumber: string;
+  lastContactAt: string | null;
 }
 
 export interface BiometricStatsResult {
   todayBiometricCount: number;
   totalAttendanceToday: number;
   recentPunches: AttendanceRecord[];
-  activeDevicesCount: number;
   lastSyncTime: string | null;
-}
-
-export async function syncBiometricPunches(
-  payload: BiometricSyncPayload,
-): Promise<BiometricSyncResult> {
-  const res = await apiRequest('/attendance/biometric/sync', {
-    method: 'POST',
-    body: payload,
-  });
-  return (res as { data: BiometricSyncResult }).data;
 }
 
 export async function importBiometricRows(

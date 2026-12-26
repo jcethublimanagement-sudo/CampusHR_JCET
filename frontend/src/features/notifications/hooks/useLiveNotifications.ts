@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSession } from '@/features/auth/hooks/useSession';
 
-const POLL_INTERVAL_MS = 30_000;
+const POLL_INTERVAL_MS = 60_000;
 
 /** Refreshes notification data on an interval while the tab is visible. */
 export function useLiveNotifications() {

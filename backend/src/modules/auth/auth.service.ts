@@ -28,6 +28,8 @@ export interface PublicUser {
   permissions: string[];
   employeeId: string | null;
   departmentId: number | null;
+  /** Present during the dates someone is Acting HOD of their department. */
+  actingHod?: boolean;
   name?: string;
 }
 
@@ -38,6 +40,8 @@ export interface Access {
   role?: string;
   employeeId: string | null;
   departmentId: number | null;
+  /** Acting HOD of `departmentId` today (departments/acting-hod.ts). */
+  actingHod?: boolean;
 }
 
 export interface AuthResult {
@@ -77,6 +81,7 @@ const toPublic = ({
   permissions,
   employeeId,
   departmentId,
+  actingHod,
   name,
 }: AuthUser): PublicUser => ({
   id,
@@ -85,6 +90,7 @@ const toPublic = ({
   permissions,
   employeeId,
   departmentId,
+  ...(actingHod && { actingHod }),
   ...(name && { name }),
 });
 
@@ -204,6 +210,7 @@ export function createAuthService(
         role: user.role,
         employeeId: user.employeeId,
         departmentId: user.departmentId,
+        ...(user.actingHod && { actingHod: true }),
       };
     },
 

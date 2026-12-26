@@ -25,10 +25,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { listEmployees } from '@/features/employees/api/employees';
+import type { Department } from '@/features/departments/api/departments';
 import { ApiError } from '@/services/api';
 import {
   DAYS,
+  SECTIONS,
+  SEMESTERS,
   deleteEntry,
   listRooms,
   listSubjects,
@@ -37,12 +39,15 @@ import {
   type Entry,
   type Period,
 } from '../api/timetable';
+import { useTeachers } from '../hooks/useTeachers';
 
 export interface EntryTarget {
-  departmentId: number;
-  departmentCode: string;
-  semester: number;
-  section: string;
+  departmentId?: number;
+  /** Left out when a teacher's week is open: the form asks for the class. */
+  semester?: number;
+  section?: string;
+  /** Whose week is open; the class can't be given to anyone else. */
+  teacher?: { id: string; name: string };
   day: Day;
   period: number;
   entry?: Entry;
@@ -57,18 +62,34 @@ const message = (error: unknown) =>
 export function EntryDialog({
   target,
   periods,
+  departments,
+  canAddReferences,
   onClose,
 }: {
   target: EntryTarget;
   periods: Period[];
+  /** The departments whose classes the user may change. */
+  departments: Department[];
+  /** Whether the user may add subjects and rooms. */
+  canAddReferences: boolean;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const { entry } = target;
+  const { entry, teacher } = target;
+  const [departmentId, setDepartmentId] = useState(
+    entry?.department.id ?? target.departmentId,
+  );
+  const [semester, setSemester] = useState(entry?.semester ?? target.semester);
+  const [section, setSection] = useState(entry?.section ?? target.section);
+  const [teacherDepartmentId, setTeacherDepartmentId] = useState(
+    target.departmentId,
+  );
   const [subjectId, setSubjectId] = useState(
     entry ? String(entry.subject.id) : '',
   );
-  const [facultyId, setFacultyId] = useState(entry?.faculty.id ?? '');
+  const [facultyId, setFacultyId] = useState(
+    teacher?.id ?? entry?.faculty.id ?? '',
+  );
   const [roomId, setRoomId] = useState(entry ? String(entry.room.id) : '');
   const [day, setDay] = useState<Day>(entry?.day ?? target.day);
   const [startPeriod, setStartPeriod] = useState(
@@ -80,36 +101,24 @@ export function EntryDialog({
   const [missing, setMissing] = useState(false);
 
   const subjects = useQuery({
-    queryKey: ['timetable', 'subjects', target.departmentId, target.semester],
-    queryFn: () => listSubjects(target.departmentId, target.semester),
+    queryKey: ['timetable', 'subjects', departmentId, semester],
+    queryFn: () => listSubjects(departmentId!, semester!),
+    enabled: departmentId !== undefined && semester !== undefined,
   });
   const rooms = useQuery({
     queryKey: ['timetable', 'rooms'],
     queryFn: listRooms,
   });
-  const faculty = useQuery({
-    queryKey: [
-      'employees',
-      { departmentId: target.departmentId, category: 'TEACHING' },
-    ],
-    queryFn: () =>
-      listEmployees({
-        departmentId: target.departmentId,
-        category: 'TEACHING',
-        status: 'ACTIVE',
-        page: 1,
-        pageSize: 100,
-      }),
-  });
+  const faculty = useTeachers(teacherDepartmentId, !teacher);
 
   const refresh = () =>
     void queryClient.invalidateQueries({ queryKey: ['timetable', 'entries'] });
   const save = useMutation({
     mutationFn: () =>
       saveEntry(entry?.id, {
-        departmentId: target.departmentId,
-        semester: target.semester,
-        section: target.section,
+        departmentId: departmentId!,
+        semester: semester!,
+        section: section!,
         batch: batch.trim() || null,
         subjectId: Number(subjectId),
         facultyId,
@@ -139,18 +148,41 @@ export function EntryDialog({
   const roomChoices = rooms.data?.filter(
     (room) => subject?.kind !== 'LAB' || room.kind === 'LAB',
   );
-  const label = `${target.departmentCode} ${target.semester}${target.section}`;
+  const department = departments.find((row) => row.id === departmentId);
+  const label = teacher
+    ? teacher.name
+    : `${department?.code ?? ''} ${semester}${section}`;
+  // The class's own teacher may belong to another department's list.
+  const teacherChoices = [
+    ...(entry &&
+    !faculty.data?.data.some((person) => person.id === entry.faculty.id)
+      ? [entry.faculty]
+      : []),
+    ...(faculty.data?.data ?? []).map((person) => ({
+      id: person.id,
+      employeeCode: person.employeeCode,
+      name: `${person.firstName} ${person.lastName}`,
+    })),
+  ];
+  const incomplete =
+    !departmentId ||
+    !semester ||
+    !section ||
+    !subjectId ||
+    !facultyId ||
+    !roomId;
+  const canChooseSubject = departmentId !== undefined && semester !== undefined;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             {entry ? `Edit ${entry.subject.code}` : 'Add class'} · {label}
           </DialogTitle>
           <DialogDescription>
-            CampusHR refuses a class that clashes with the faculty member’s, the
-            room’s or this section’s other classes.
+            CampusHR refuses a class that clashes with the teacher’s, the room’s
+            or the section’s other classes.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -158,20 +190,102 @@ export function EntryDialog({
           className="grid gap-4 sm:grid-cols-2"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!subjectId || !facultyId || !roomId) {
+            if (incomplete) {
               setMissing(true);
               return;
             }
             save.mutate();
           }}
         >
+          {teacher && (
+            <>
+              <Field
+                className="sm:col-span-2"
+                data-invalid={missing && !departmentId}
+              >
+                <FieldLabel htmlFor="entry-department">Department</FieldLabel>
+                <Select
+                  value={departmentId ? String(departmentId) : ''}
+                  onValueChange={(value) => {
+                    setDepartmentId(Number(value));
+                    setSubjectId('');
+                  }}
+                >
+                  <SelectTrigger id="entry-department">
+                    <SelectValue placeholder="Choose a department" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {departments.map((row) => (
+                      <SelectItem key={row.id} value={String(row.id)}>
+                        {row.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldDescription>
+                  The department of the class being taught.
+                </FieldDescription>
+              </Field>
+              <Field data-invalid={missing && !semester}>
+                <FieldLabel htmlFor="entry-semester">Semester</FieldLabel>
+                <Select
+                  value={semester ? String(semester) : ''}
+                  onValueChange={(value) => {
+                    setSemester(Number(value));
+                    setSubjectId('');
+                  }}
+                >
+                  <SelectTrigger id="entry-semester">
+                    <SelectValue placeholder="Choose" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SEMESTERS.map((value) => (
+                      <SelectItem key={value} value={String(value)}>
+                        Semester {value}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field data-invalid={missing && !section}>
+                <FieldLabel htmlFor="entry-section">Section</FieldLabel>
+                <Select value={section ?? ''} onValueChange={setSection}>
+                  <SelectTrigger id="entry-section">
+                    <SelectValue placeholder="Choose" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {[
+                      ...new Set([
+                        ...SECTIONS,
+                        ...(entry ? [entry.section] : []),
+                      ]),
+                    ].map((value) => (
+                      <SelectItem key={value} value={value}>
+                        Section {value}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </>
+          )}
           <Field className="sm:col-span-2" data-invalid={missing && !subjectId}>
             <FieldLabel htmlFor="entry-subject">Subject</FieldLabel>
-            <Select value={subjectId} onValueChange={setSubjectId}>
+            <Select
+              value={subjectId}
+              onValueChange={setSubjectId}
+              disabled={!canChooseSubject}
+            >
               <SelectTrigger id="entry-subject">
                 <SelectValue
                   placeholder={
-                    subjects.isPending ? 'Loading…' : 'Choose a subject'
+                    !canChooseSubject
+                      ? 'Choose the department and semester first'
+                      : subjects.isPending
+                        ? 'Loading…'
+                        : subjects.isError
+                          ? 'Could not load subjects'
+                          : 'Choose a subject'
                   }
                 />
               </SelectTrigger>
@@ -184,39 +298,85 @@ export function EntryDialog({
                 ))}
               </SelectContent>
             </Select>
-            {subjects.data?.length === 0 && (
+            {canAddReferences && subjects.data?.length === 0 && (
               <FieldDescription>
-                No subjects for semester {target.semester} yet. Add them with
+                No subjects for semester {semester} yet. Add them with
                 “Subjects” on the timetable page.
               </FieldDescription>
             )}
           </Field>
-          <Field className="sm:col-span-2" data-invalid={missing && !facultyId}>
-            <FieldLabel htmlFor="entry-faculty">Faculty</FieldLabel>
-            <Select value={facultyId} onValueChange={setFacultyId}>
-              <SelectTrigger id="entry-faculty">
-                <SelectValue
-                  placeholder={
-                    faculty.isPending ? 'Loading…' : 'Choose faculty'
-                  }
-                />
-              </SelectTrigger>
-              <SelectContent>
-                {faculty.data?.data.map((employee) => (
-                  <SelectItem key={employee.id} value={employee.id}>
-                    {employee.firstName} {employee.lastName} ·{' '}
-                    {employee.employeeCode}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
+          {teacher ? (
+            <Field className="sm:col-span-2">
+              <FieldLabel htmlFor="entry-teacher">Teacher</FieldLabel>
+              <Input id="entry-teacher" value={teacher.name} readOnly />
+            </Field>
+          ) : (
+            <>
+              {departments.length > 1 && (
+                <Field>
+                  <FieldLabel htmlFor="entry-teacher-department">
+                    Teacher’s department
+                  </FieldLabel>
+                  <Select
+                    value={String(teacherDepartmentId ?? '')}
+                    onValueChange={(value) => {
+                      setTeacherDepartmentId(Number(value));
+                      setFacultyId('');
+                    }}
+                  >
+                    <SelectTrigger id="entry-teacher-department">
+                      <SelectValue placeholder="Choose" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {departments.map((row) => (
+                        <SelectItem key={row.id} value={String(row.id)}>
+                          {row.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+              <Field
+                className={departments.length > 1 ? undefined : 'sm:col-span-2'}
+                data-invalid={missing && !facultyId}
+              >
+                <FieldLabel htmlFor="entry-faculty">Teacher</FieldLabel>
+                <Select value={facultyId} onValueChange={setFacultyId}>
+                  <SelectTrigger id="entry-faculty">
+                    <SelectValue
+                      placeholder={
+                        faculty.isPending
+                          ? 'Loading…'
+                          : faculty.isError
+                            ? 'Could not load teachers'
+                            : 'Choose a teacher'
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {teacherChoices.map((person) => (
+                      <SelectItem key={person.id} value={person.id}>
+                        {person.name} · {person.employeeCode}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </>
+          )}
           <Field data-invalid={missing && !roomId}>
             <FieldLabel htmlFor="entry-room">Room</FieldLabel>
             <Select value={roomId} onValueChange={setRoomId}>
               <SelectTrigger id="entry-room">
                 <SelectValue
-                  placeholder={rooms.isPending ? 'Loading…' : 'Choose a room'}
+                  placeholder={
+                    rooms.isPending
+                      ? 'Loading…'
+                      : rooms.isError
+                        ? 'Could not load rooms'
+                        : 'Choose a room'
+                  }
                 />
               </SelectTrigger>
               <SelectContent>
@@ -292,9 +452,16 @@ export function EntryDialog({
               </Field>
             ))}
           </div>
-          {missing && (!subjectId || !facultyId || !roomId) && (
+          {!canAddReferences && (
+            <FieldDescription className="sm:col-span-2">
+              Subject or room not listed? Ask your HOD or an admin to add it.
+            </FieldDescription>
+          )}
+          {missing && incomplete && (
             <FieldError className="sm:col-span-2">
-              Choose a subject, faculty member and room.
+              {teacher
+                ? 'Choose the department, semester, section, subject and room.'
+                : 'Choose a subject, teacher and room.'}
             </FieldError>
           )}
           {save.isError && (

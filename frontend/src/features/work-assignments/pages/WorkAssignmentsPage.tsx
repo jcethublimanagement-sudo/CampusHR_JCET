@@ -24,6 +24,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useCan } from '@/features/auth/hooks/useCan';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { listEmployees } from '@/features/employees/api/employees';
 import {
   createWorkAssignments,
@@ -48,6 +49,9 @@ export default function WorkAssignmentsPage() {
   const { pending: actionPending, run: runAction } = usePendingAction();
   const can = useCan();
   const canAssign = can('work_assignment.assign');
+  const session = useSession();
+  const myEmployeeId =
+    session.status === 'signedIn' ? session.user.employeeId : null;
 
   const [activeView, setActiveView] = useState<
     'assigned-to-me' | 'assigned-by-me'
@@ -488,7 +492,8 @@ export default function WorkAssignmentsPage() {
 
                   {/* Assigner Actions */}
                   {activeView === 'assigned-by-me' &&
-                    task.status === 'SUBMITTED' && (
+                    task.status === 'SUBMITTED' &&
+                    task.assignedToId !== myEmployeeId && (
                       <Button
                         size="sm"
                         onClick={() => {

@@ -51,6 +51,7 @@ test('HOD Home reads only their own employee summaries using the existing contra
     ).searchParams.get('facultyId'),
     employeeId,
   );
+  assert.ok(paths.includes('/attendance/today?workedOut=true'));
   assert.ok(paths.includes(`/workload/faculty/${employeeId}`));
   assert.ok(!paths.includes('/workload'));
 });

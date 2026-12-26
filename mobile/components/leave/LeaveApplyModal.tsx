@@ -25,11 +25,11 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import { useRouter } from 'expo-router';
 import { Input } from '../ui/Input';
 import {
-  JCET_RESTRICTED_HOLIDAYS,
-  JCET_VACATION_PERIODS,
   OOD_DUTY_TYPES,
   ODE_DUTY_TYPES,
   applyForLeave,
+  getLeaveCalendar,
+  getLeaveDays,
   getLeaveRequests,
   leaveInputSchema,
   uncertainLeaveWrite,
@@ -42,12 +42,8 @@ import {
   getPeriods,
   type TimetableEntryDto,
 } from '../../lib/timetable-api';
-import { getSession } from '../../lib/session';
-import {
-  leaveDates,
-  LeaveStatus,
-  LeaveTypeBadge,
-} from './LeavePresentation';
+import { ApiError, getSession } from '../../lib/session';
+import { leaveDates, LeaveStatus, LeaveTypeBadge } from './LeavePresentation';
 import {
   findRecordedLeaveIntent,
   isAmbiguousLeaveIntent,
@@ -59,6 +55,8 @@ import {
 import { campusClock } from '../../lib/home-api';
 import { committedFeedback } from '../../lib/feedback';
 import { theme } from '../../lib/theme';
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 interface LeaveApplyModalProps {
   visible: boolean;
@@ -134,10 +132,57 @@ export function LeaveApplyModal({
   const isVacation = code === 'VL';
   const isNonTeaching = currentUser.role === 'Non-Teaching Staff';
 
-  const selectedBalance = balances?.find((b) => b.leaveType.id === selectedType?.id);
-  const requiresOperationalCoverage = Boolean(
-    selectedBalance?.requiresOperationalCoverage ?? (code === 'CL' || code === 'EL' || code === 'SPL_ML'),
+  const selectedBalance = balances?.find(
+    (b) => b.leaveType.id === selectedType?.id,
   );
+  const requiresOperationalCoverage = Boolean(
+    selectedBalance?.requiresOperationalCoverage ??
+    (code === 'CL' || code === 'EL' || code === 'SPL_ML'),
+  );
+
+  const leaveCalendar = useQuery({
+    queryKey: ['leave', currentUser.id, 'calendar'],
+    queryFn: () => getLeaveCalendar(token),
+    enabled: visible && !!token && (isRestrictedHoliday || isVacation),
+  });
+  const restrictedHolidays = leaveCalendar.data?.restrictedHolidays ?? [];
+  const vacations = leaveCalendar.data?.vacations ?? [];
+  const halfDay =
+    isHalfDay &&
+    selectedType?.allowHalfDay &&
+    !isRestrictedHoliday &&
+    !isVacation
+      ? halfDaySession
+      : null;
+  const daysInput = {
+    leaveTypeId: selectedType?.id ?? 0,
+    startDate,
+    endDate,
+    halfDay,
+  };
+  const canCountDays =
+    visible &&
+    !!token &&
+    !!selectedType &&
+    ISO_DATE.test(startDate) &&
+    ISO_DATE.test(endDate) &&
+    endDate >= startDate &&
+    (!isRestrictedHoliday || !!restrictedHolidayId) &&
+    (!isVacation || !!vacationPeriodId);
+  const leaveDays = useQuery({
+    queryKey: ['leave', currentUser.id, 'days', daysInput],
+    queryFn: () => getLeaveDays(token, daysInput),
+    enabled: canCountDays,
+    retry: false,
+  });
+
+  /** Fills in a reason without replacing one the applicant wrote. */
+  const suggestReason = (text: string) =>
+    setReason((current) =>
+      !current || /^(Restricted Holiday|Vacation Leave): /.test(current)
+        ? text
+        : current,
+    );
 
   const timetableQuery = useQuery({
     queryKey: ['timetable', currentUser.id, 'entries'],
@@ -154,22 +199,20 @@ export function LeaveApplyModal({
   const periods = periodsQuery.data ?? JCET_PERIODS;
 
   const affectedClasses = useMemo(() => {
-    if (isNonTeaching || !timetableQuery.data || !startDate || !endDate || endDate < startDate)
+    if (
+      isNonTeaching ||
+      !timetableQuery.data ||
+      !startDate ||
+      !endDate ||
+      endDate < startDate
+    )
       return [];
     const classes: {
       date: string;
       entry: TimetableEntryDto;
       periodTiming: string;
     }[] = [];
-    const WEEKDAYS = [
-      'SUN',
-      'MON',
-      'TUE',
-      'WED',
-      'THU',
-      'FRI',
-      'SAT',
-    ] as const;
+    const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
     for (
       let at = new Date(`${startDate}T00:00:00Z`);
       at <= new Date(`${endDate}T00:00:00Z`);
@@ -181,9 +224,7 @@ export function LeaveApplyModal({
           const startPeriod = periods.find(
             (p) => p.number === entry.startPeriod,
           );
-          const endPeriod = periods.find(
-            (p) => p.number === entry.endPeriod,
-          );
+          const endPeriod = periods.find((p) => p.number === entry.endPeriod);
           const periodTiming =
             startPeriod && endPeriod
               ? `${startPeriod.startTime}–${endPeriod.endTime}`
@@ -199,7 +240,9 @@ export function LeaveApplyModal({
     return classes;
   }, [timetableQuery.data, periods, startDate, endDate, isNonTeaching]);
 
-  const coverageRequired = isNonTeaching ? requiresOperationalCoverage : affectedClasses.length > 0;
+  const coverageRequired = isNonTeaching
+    ? requiresOperationalCoverage
+    : affectedClasses.length > 0;
 
   const busy = useRef(false);
   const [blockedIntents, setBlockedIntents] = useState<ReadonlySet<string>>(
@@ -218,7 +261,7 @@ export function LeaveApplyModal({
         leaveTypeId: selectedType.id,
         startDate,
         endDate,
-        halfDay: isHalfDay && selectedType.allowHalfDay ? halfDaySession : null,
+        halfDay,
         reason,
       })
     : null;
@@ -243,24 +286,20 @@ export function LeaveApplyModal({
       leaveTypeId: selectedType?.id,
       startDate,
       endDate,
-      halfDay:
-        isHalfDay &&
-        selectedType?.allowHalfDay &&
-        !isRestrictedHoliday &&
-        !isVacation
-          ? halfDaySession
-          : null,
+      halfDay,
       reason,
       dutyType: isOfficialDuty ? dutyType : undefined,
       organisation: isOfficialDuty ? organisation : undefined,
       location: isOfficialDuty ? location : undefined,
       referenceNumber: isOfficialDuty ? referenceNumber : undefined,
-      restrictedHolidayId: isRestrictedHoliday ? restrictedHolidayId : undefined,
+      restrictedHolidayId: isRestrictedHoliday
+        ? restrictedHolidayId
+        : undefined,
       vacationPeriodId: isVacation ? vacationPeriodId : undefined,
       coverageRequired,
       operationalCoverageRole:
         isNonTeaching && coverageRequired
-          ? (currentUser.role || 'Staff')
+          ? currentUser.role || 'Staff'
           : undefined,
     });
     if (!value.success) {
@@ -562,6 +601,9 @@ export function LeaveApplyModal({
                         onPress={() => {
                           setSelectedTypeId(type.id);
                           setTypesOpen(false);
+                          setRestrictedHolidayId('');
+                          setVacationPeriodId('');
+                          suggestReason('');
                           if (!type.allowHalfDay) setIsHalfDay(false);
                         }}
                       >
@@ -587,7 +629,7 @@ export function LeaveApplyModal({
                 <View style={[styles.dynamicHelpBanner, styles.rhBanner]}>
                   <Icon name="clock" size={16} color="#B45309" />
                   <Text style={[styles.dynamicHelpText, { color: '#B45309' }]}>
-                    Restricted Holiday — select an approved institutional holiday.
+                    Choose a holiday from HR’s list.
                   </Text>
                 </View>
               )}
@@ -595,7 +637,7 @@ export function LeaveApplyModal({
                 <View style={[styles.dynamicHelpBanner, styles.vlBanner]}>
                   <Icon name="school" size={16} color="#0369A1" />
                   <Text style={[styles.dynamicHelpText, { color: '#0369A1' }]}>
-                    Vacation Leave follows JCET institutional vacation schedules.
+                    Choose a vacation that HR has declared.
                   </Text>
                 </View>
               )}
@@ -603,15 +645,21 @@ export function LeaveApplyModal({
               {/* Restricted Holiday Picker */}
               {isRestrictedHoliday && (
                 <View style={styles.section}>
-                  <Text style={styles.sectionLabel}>Eligible restricted holiday</Text>
+                  <Text style={styles.sectionLabel}>
+                    Eligible restricted holiday
+                  </Text>
+                  <PublishedListState
+                    query={leaveCalendar}
+                    empty={!restrictedHolidays.length}
+                  />
                   <Button
                     variant="outline"
-                    disabled={working}
+                    disabled={working || !restrictedHolidays.length}
                     onPress={() => setHolidayPickerOpen(!holidayPickerOpen)}
                   >
                     <Text style={[styles.body, styles.grow]}>
                       {restrictedHolidayId
-                        ? JCET_RESTRICTED_HOLIDAYS.find(
+                        ? restrictedHolidays.find(
                             (h) => h.id === restrictedHolidayId,
                           )?.name
                         : 'Choose restricted holiday…'}
@@ -624,7 +672,7 @@ export function LeaveApplyModal({
                   </Button>
                   {holidayPickerOpen && (
                     <View style={styles.typeOptions}>
-                      {JCET_RESTRICTED_HOLIDAYS.map((holiday) => (
+                      {restrictedHolidays.map((holiday) => (
                         <Button
                           key={holiday.id}
                           variant={
@@ -638,13 +686,13 @@ export function LeaveApplyModal({
                             setStartDate(holiday.date);
                             setEndDate(holiday.date);
                             setHolidayPickerOpen(false);
-                            if (!reason)
-                              setReason(
-                                `Restricted Holiday: ${holiday.name}`,
-                              );
+                            suggestReason(
+                              `Restricted Holiday: ${holiday.name}`,
+                            );
                           }}
                         >
-                          {holiday.name} · {holiday.date}
+                          {holiday.name} ·{' '}
+                          {leaveDates(holiday.date, holiday.date)}
                         </Button>
                       ))}
                     </View>
@@ -655,17 +703,26 @@ export function LeaveApplyModal({
               {/* Vacation Period Picker */}
               {isVacation && (
                 <View style={styles.section}>
-                  <Text style={styles.sectionLabel}>Eligible vacation period</Text>
+                  <Text style={styles.sectionLabel}>
+                    Eligible vacation period
+                  </Text>
+                  <PublishedListState
+                    query={leaveCalendar}
+                    empty={!vacations.length}
+                  />
+                  {!!vacationPeriodId && (
+                    <Text style={styles.detail}>
+                      Change the dates below to take only part of it.
+                    </Text>
+                  )}
                   <Button
                     variant="outline"
-                    disabled={working}
+                    disabled={working || !vacations.length}
                     onPress={() => setVacationPickerOpen(!vacationPickerOpen)}
                   >
                     <Text style={[styles.body, styles.grow]}>
                       {vacationPeriodId
-                        ? JCET_VACATION_PERIODS.find(
-                            (v) => v.id === vacationPeriodId,
-                          )?.name
+                        ? vacations.find((v) => v.id === vacationPeriodId)?.name
                         : 'Choose vacation period…'}
                     </Text>
                     <Icon
@@ -676,7 +733,7 @@ export function LeaveApplyModal({
                   </Button>
                   {vacationPickerOpen && (
                     <View style={styles.typeOptions}>
-                      {JCET_VACATION_PERIODS.map((vp) => (
+                      {vacations.map((vp) => (
                         <Button
                           key={vp.id}
                           variant={
@@ -688,11 +745,10 @@ export function LeaveApplyModal({
                             setStartDate(vp.startDate);
                             setEndDate(vp.endDate);
                             setVacationPickerOpen(false);
-                            if (!reason)
-                              setReason(`Vacation Leave: ${vp.name}`);
+                            suggestReason(`Vacation Leave: ${vp.name}`);
                           }}
                         >
-                          {vp.name} ({vp.startDate} to {vp.endDate})
+                          {vp.name} · {leaveDates(vp.startDate, vp.endDate)}
                         </Button>
                       ))}
                     </View>
@@ -778,7 +834,7 @@ export function LeaveApplyModal({
               >
                 <View style={styles.dateCol}>
                   <DateField
-                    disabled={working || isRestrictedHoliday || isVacation}
+                    disabled={working || isRestrictedHoliday}
                     label="Start date"
                     value={startDate}
                     onChangeText={setStartDate}
@@ -786,7 +842,7 @@ export function LeaveApplyModal({
                 </View>
                 <View style={styles.dateCol}>
                   <DateField
-                    disabled={working || isRestrictedHoliday || isVacation}
+                    disabled={working || isRestrictedHoliday}
                     label="End date"
                     value={endDate}
                     onChangeText={setEndDate}
@@ -794,44 +850,72 @@ export function LeaveApplyModal({
                 </View>
               </View>
 
-              {selectedType?.allowHalfDay && !isRestrictedHoliday && !isVacation && (
-                <View style={styles.section}>
-                  <View style={styles.halfDayRow}>
-                    <View style={styles.grow}>
-                      <Text style={styles.sectionLabel}>Half day</Text>
-                      <Text style={styles.detail}>
-                        Mark this if applying for half a day.
-                      </Text>
-                    </View>
-                    <Switch
-                      value={isHalfDay}
-                      disabled={working}
-                      onValueChange={setIsHalfDay}
-                      accessibilityLabel="Apply for half-day leave"
-                      hitSlop={theme.spacing.sm}
-                      trackColor={{ true: theme.colors.violet }}
-                    />
-                  </View>
-                  {isHalfDay &&
-                    (working ? (
-                      <Text style={styles.detail}>
-                        {halfDaySession === 'FIRST'
-                          ? 'First half'
-                          : 'Second half'}
+              {canCountDays && (
+                <View accessibilityLiveRegion="polite">
+                  {leaveDays.isPending ? (
+                    <Text style={styles.detail}>Counting the days…</Text>
+                  ) : leaveDays.isError ? (
+                    leaveDays.error instanceof ApiError &&
+                    leaveDays.error.status === 400 ? (
+                      <Text style={styles.errorText}>
+                        {leaveDays.error.message}
                       </Text>
                     ) : (
-                      <SegmentedControl
-                        options={[
-                          { value: 'FIRST', label: 'First half' },
-                          { value: 'SECOND', label: 'Second half' },
-                        ]}
-                        value={halfDaySession}
-                        onChange={setHalfDaySession}
-                        label="Half-day session"
-                      />
-                    ))}
+                      <Text style={styles.detail}>
+                        Couldn’t count the days now. They are checked when you
+                        submit.
+                      </Text>
+                    )
+                  ) : (
+                    <Text style={styles.sectionLabel}>
+                      {leaveDays.data === 0.5
+                        ? 'Half a day of leave'
+                        : `${leaveDays.data} ${leaveDays.data === 1 ? 'day' : 'days'} of leave`}
+                    </Text>
+                  )}
                 </View>
               )}
+
+              {selectedType?.allowHalfDay &&
+                !isRestrictedHoliday &&
+                !isVacation && (
+                  <View style={styles.section}>
+                    <View style={styles.halfDayRow}>
+                      <View style={styles.grow}>
+                        <Text style={styles.sectionLabel}>Half day</Text>
+                        <Text style={styles.detail}>
+                          Mark this if applying for half a day.
+                        </Text>
+                      </View>
+                      <Switch
+                        value={isHalfDay}
+                        disabled={working}
+                        onValueChange={setIsHalfDay}
+                        accessibilityLabel="Apply for half-day leave"
+                        hitSlop={theme.spacing.sm}
+                        trackColor={{ true: theme.colors.violet }}
+                      />
+                    </View>
+                    {isHalfDay &&
+                      (working ? (
+                        <Text style={styles.detail}>
+                          {halfDaySession === 'FIRST'
+                            ? 'First half'
+                            : 'Second half'}
+                        </Text>
+                      ) : (
+                        <SegmentedControl
+                          options={[
+                            { value: 'FIRST', label: 'First half' },
+                            { value: 'SECOND', label: 'Second half' },
+                          ]}
+                          value={halfDaySession}
+                          onChange={setHalfDaySession}
+                          label="Half-day session"
+                        />
+                      ))}
+                  </View>
+                )}
 
               <Input
                 disabled={working}
@@ -848,10 +932,15 @@ export function LeaveApplyModal({
 
               {/* Real-time Workforce Impact Detection */}
               <View style={styles.impact}>
-                <Icon name={isNonTeaching ? 'coverage' : 'school'} color={theme.colors.primary} />
+                <Icon
+                  name={isNonTeaching ? 'coverage' : 'school'}
+                  color={theme.colors.primary}
+                />
                 <View style={styles.grow}>
                   <Text style={styles.impactTitle}>
-                    {isNonTeaching ? 'Operational Coverage Impact' : 'Academic Impact'}
+                    {isNonTeaching
+                      ? 'Operational Coverage Impact'
+                      : 'Academic Impact'}
                   </Text>
                   {isNonTeaching ? (
                     <>
@@ -903,8 +992,7 @@ export function LeaveApplyModal({
                         ))}
                         {affectedClasses.length > 4 && (
                           <Text style={styles.detail}>
-                            +{affectedClasses.length - 4} more scheduled
-                            classes
+                            +{affectedClasses.length - 4} more scheduled classes
                           </Text>
                         )}
                       </View>
@@ -944,8 +1032,8 @@ export function LeaveApplyModal({
               </Button>
               <Text style={styles.footerNote}>
                 {currentUser.role === 'Faculty'
-                  ? 'Sends to HOD, then HR · Sundays excluded'
-                  : 'Follows your approval chain · Sundays excluded'}
+                  ? 'Sends to HOD, then HR'
+                  : 'Follows your approval chain'}
               </Text>
             </View>
           </KeyboardAvoidingView>
@@ -953,6 +1041,31 @@ export function LeaveApplyModal({
       </SafeAreaProvider>
     </Modal>
   );
+}
+
+/** Says why there is nothing to choose; quiet once HR's list is there. */
+function PublishedListState({
+  query,
+  empty,
+}: {
+  query: { isPending: boolean; isError: boolean; refetch: () => unknown };
+  empty: boolean;
+}) {
+  if (query.isPending)
+    return <Text style={styles.detail}>Loading HR’s list…</Text>;
+  if (query.isError)
+    return (
+      <>
+        <Text accessibilityRole="alert" style={styles.errorText}>
+          Could not load HR’s list.
+        </Text>
+        <Button variant="outline" onPress={() => void query.refetch()}>
+          Try again
+        </Button>
+      </>
+    );
+  if (!empty) return null;
+  return <Text style={styles.detail}>HR has not published the list yet.</Text>;
 }
 
 const styles = StyleSheet.create({

@@ -8,6 +8,8 @@ const sessionUserSchema = z.object({
   permissions: z.array(z.string()),
   employeeId: z.string().nullable(),
   departmentId: z.number().nullable(),
+  /** Stands in for the HOD today; the role stays the same. */
+  actingHod: z.boolean().optional(),
 });
 const sessionSchema = z.object({
   accessToken: z.string(),

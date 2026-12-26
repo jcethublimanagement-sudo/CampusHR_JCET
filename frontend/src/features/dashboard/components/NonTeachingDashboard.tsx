@@ -44,6 +44,7 @@ import { PunchCard } from '@/features/attendance/components/PunchCard';
 import { TodayAtJcet } from './TodayAtJcet';
 import { queueDetail } from './queueDetail';
 import { useAssignedWorkSummary } from './useAssignedWorkSummary';
+import { useLeaveWaiting } from '@/features/leave/hooks/useLeaveWaiting';
 import { useCan } from '@/features/auth/hooks/useCan';
 import { NotificationsPreview } from './NotificationsPreview';
 
@@ -60,6 +61,7 @@ interface MaintenanceTicket {
 export function NonTeachingDashboard() {
   const can = useCan();
   const work = useAssignedWorkSummary();
+  const waiting = useLeaveWaiting();
 
   // State for interactive lab readiness checklist
   const [checklist, setChecklist] = useState({
@@ -141,6 +143,17 @@ export function NonTeachingDashboard() {
             href: '/work-assignments',
             permission: 'work_assignment.read',
             primary: true,
+          },
+          {
+            label: 'Leave to decide as Acting HOD',
+            detail: queueDetail(
+              waiting.data?.length,
+              waiting.isPending,
+              waiting.isError,
+              'waiting',
+            ),
+            href: '/leave',
+            permission: 'leave.approve',
           },
           {
             label: 'Your attendance',

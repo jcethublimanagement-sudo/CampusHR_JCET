@@ -56,102 +56,13 @@ export function countLeaveDays(
 /** JCET takes a day's leave applications until 5 pm. */
 const NOTICE_CUTOFF_HOUR = 17;
 
-/** Days of notice given by applying `now`; after 5 pm it counts as tomorrow. */
-export const noticeDays = (start: Date, now = new Date()) =>
-  (start.getTime() -
-    campusDay(
-      new Date(now.getTime() + (24 - NOTICE_CUTOFF_HOUR) * 3_600_000),
-    ).getTime()) /
-  DAY_MS;
+/** The date an application counts from; after 5 pm it is tomorrow. */
+export const applicationDay = (now = new Date()) =>
+  campusDay(new Date(now.getTime() + (24 - NOTICE_CUTOFF_HOUR) * 3_600_000));
 
 /** Every date in an inclusive range, for leave counted in calendar days. */
 export const countCalendarDays = (start: Date, end: Date) =>
   Math.floor((end.getTime() - start.getTime()) / DAY_MS) + 1;
-
-/**
- * Approved Restricted Holiday (RH) calendar for JCET Hubballi.
- * Faculty pick from eligible restricted holidays rather than entering arbitrary dates.
- */
-export interface RestrictedHolidayOption {
-  id: string;
-  name: string;
-  date: string;
-  dayOfWeek: string;
-}
-
-export const JCET_RESTRICTED_HOLIDAYS: readonly RestrictedHolidayOption[] = [
-  {
-    id: 'rh-shivaratri',
-    name: 'Maha Shivaratri',
-    date: '2026-02-16',
-    dayOfWeek: 'Monday',
-  },
-  {
-    id: 'rh-ugadi',
-    name: 'Chandramana Ugadi',
-    date: '2026-03-20',
-    dayOfWeek: 'Friday',
-  },
-  {
-    id: 'rh-good-friday',
-    name: 'Good Friday',
-    date: '2026-04-03',
-    dayOfWeek: 'Friday',
-  },
-  {
-    id: 'rh-varamahalakshmi',
-    name: 'Varamahalakshmi Vrata',
-    date: '2026-08-28',
-    dayOfWeek: 'Friday',
-  },
-  {
-    id: 'rh-janmashtami',
-    name: 'Krishna Janmashtami',
-    date: '2026-09-04',
-    dayOfWeek: 'Friday',
-  },
-  {
-    id: 'rh-guru-nanak',
-    name: 'Guru Nanak Jayanti',
-    date: '2026-11-24',
-    dayOfWeek: 'Tuesday',
-  },
-  {
-    id: 'rh-christmas-eve',
-    name: 'Christmas Eve',
-    date: '2026-12-24',
-    dayOfWeek: 'Thursday',
-  },
-];
-
-/**
- * Institutional vacation windows declared by JCET Hubballi / VTU.
- */
-export interface VacationPeriodOption {
-  id: string;
-  name: string;
-  startDate: string;
-  endDate: string;
-  description: string;
-}
-
-export const JCET_VACATION_PERIODS: readonly VacationPeriodOption[] = [
-  {
-    id: 'vac-summer-2026',
-    name: 'Even Semester Summer Vacation 2026',
-    startDate: '2026-06-15',
-    endDate: '2026-07-15',
-    description:
-      'Annual summer vacation for eligible teaching faculty upon completion of semester exams.',
-  },
-  {
-    id: 'vac-winter-2026',
-    name: 'Odd Semester Winter Vacation 2026',
-    startDate: '2026-12-15',
-    endDate: '2026-12-31',
-    description: 'Winter vacation between odd and even semesters.',
-  },
-];
 
 /**
  * Leave that JCET has to approve first. These types never fall back to the
@@ -187,14 +98,22 @@ export function hidePrivateDetails<
     operationalCoverageNote: string | null;
     decisions: { note: string | null }[];
   },
->(request: T, viewer: { employeeId: string | null; role?: string } | null): T {
+>(
+  request: T,
+  viewer: {
+    employeeId: string | null;
+    role?: string;
+    actingHod?: boolean;
+  } | null,
+): T {
   if (!isParentalLeave(request.leaveType.code)) return request;
   const role = viewer?.role ?? '';
   if (
     viewer?.employeeId === request.employee.id ||
     role === 'HR Admin' ||
     hasFullAccess(role) ||
-    request.approverRoles.includes(role)
+    request.approverRoles.includes(role) ||
+    (viewer?.actingHod && request.approverRoles.includes('HOD'))
   ) {
     return request;
   }

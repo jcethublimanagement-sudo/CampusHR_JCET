@@ -54,7 +54,6 @@ export function PrincipalHome() {
     queryKey: ['on-duty', user?.id, 'principal-home-queue'],
     queryFn: () =>
       fetchOnDutyRequests({
-        status: 'RECOMMENDED',
         view: 'approvals-queue',
         pageSize: 20,
       }),
@@ -250,7 +249,9 @@ export function PrincipalHome() {
           totalAwaiting === 0 && (
             <View style={styles.emptyBox}>
               <Icon name="attendance" color={theme.colors.mintInk} size={24} />
-              <Text style={styles.body}>All Executive Approvals Up to Date</Text>
+              <Text style={styles.body}>
+                All Executive Approvals Up to Date
+              </Text>
               <Text style={styles.detail}>
                 No pending leave escalations or HOD-recommended On-Duty requests
                 awaiting sanction.
@@ -285,16 +286,13 @@ export function PrincipalHome() {
                 : 'Faculty Member'}
             </Text>
             <Text style={styles.detail}>
-              On-Duty ({od.status}) · {od.title} · {od.startDate.slice(0, 10)} to{' '}
-              {od.endDate.slice(0, 10)} ({od.totalDays}d)
+              On-Duty ({od.status}) · {od.title} · {od.startDate.slice(0, 10)}{' '}
+              to {od.endDate.slice(0, 10)} ({od.totalDays}d)
             </Text>
             <Text style={styles.body} numberOfLines={2}>
               {od.venue}
             </Text>
-            <Button
-              variant="secondary"
-              onPress={() => router.push('/on-duty')}
-            >
+            <Button variant="secondary" onPress={() => router.push('/on-duty')}>
               Sanction On-Duty
             </Button>
           </View>
@@ -379,16 +377,10 @@ export function PrincipalHome() {
           >
             Work Delegation
           </Button>
-          <Button
-            variant="outline"
-            onPress={() => router.push('/circulars')}
-          >
+          <Button variant="outline" onPress={() => router.push('/circulars')}>
             Circulars
           </Button>
-          <Button
-            variant="outline"
-            onPress={() => router.push('/calendar')}
-          >
+          <Button variant="outline" onPress={() => router.push('/calendar')}>
             Academic Calendar
           </Button>
         </View>

@@ -1,3 +1,4 @@
+import { findHodReviewers } from '../departments/acting-hod.js';
 import { writeAudit, type AuditEntry } from '../../common/audit.js';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
 import { hidePrivateDetails } from './leave.rules.js';
@@ -85,6 +86,9 @@ type Audit = Omit<AuditEntry, 'resource' | 'resourceId' | 'before' | 'after'>;
 
 export function createLeaveRepository(prisma: PrismaClient) {
   return {
+    /** HODs and Acting HODs who can take the HOD step today. */
+    hodReviewers: (departmentId?: number) =>
+      findHodReviewers(prisma, departmentId),
     types() {
       return prisma.leaveType.findMany({ orderBy: { code: 'asc' } });
     },

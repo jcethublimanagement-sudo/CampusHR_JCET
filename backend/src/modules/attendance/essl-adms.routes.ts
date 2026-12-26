@@ -9,6 +9,7 @@ export interface ParsedEsslPunch {
   verificationType: 'FINGERPRINT' | 'FACE' | 'RFID' | 'MANUAL';
 }
 
+const CONTACT_SAVE_MS = 5 * 60_000;
 const ESSL_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})$/;
 
 function mapVerifyMode(
@@ -98,8 +99,33 @@ export function createEsslAdmsRouter(
   allowedSerialsRaw?: string,
 ) {
   const allowedSerials = parseAllowedSerials(allowedSerialsRaw);
+  const contactSavedAt = new Map<string, number>();
 
-  function verifySerial(req: Request, res: Response): string | null {
+  /**
+   * Notes that a machine reached us. Machines ask every minute, so it is saved
+   * at most every five. A failure here must never cost a punch.
+   */
+  async function noteContact(serialNumber: string) {
+    const now = Date.now();
+    if (now - (contactSavedAt.get(serialNumber) ?? 0) < CONTACT_SAVE_MS) return;
+    contactSavedAt.set(serialNumber, now);
+    try {
+      const lastContactAt = new Date(now);
+      await prisma.biometricDevice.upsert({
+        where: { serialNumber },
+        update: { lastContactAt },
+        create: { serialNumber, lastContactAt },
+      });
+    } catch (error) {
+      contactSavedAt.delete(serialNumber);
+      console.error('Could not save the biometric machine contact', error);
+    }
+  }
+
+  async function verifySerial(
+    req: Request,
+    res: Response,
+  ): Promise<string | null> {
     if (allowedSerials.size === 0) {
       res
         .status(503)
@@ -114,6 +140,7 @@ export function createEsslAdmsRouter(
       res.status(403).type('text/plain').send('Unauthorized device serial.');
       return null;
     }
+    await noteContact(sn);
     return sn;
   }
 
@@ -121,8 +148,8 @@ export function createEsslAdmsRouter(
   router.use(express.text({ type: '*/*', limit: '1mb' }));
 
   // 1. Device handshake / option pull
-  router.get('/cdata', (req, res) => {
-    const sn = verifySerial(req, res);
+  router.get('/cdata', async (req, res) => {
+    const sn = await verifySerial(req, res);
     if (!sn) return;
 
     const reply = [
@@ -131,7 +158,7 @@ export function createEsslAdmsRouter(
       'OPERLOGStamp=9999',
       'ATTPHOTOStamp=9999',
       'ErrorDelay=60',
-      'Delay=10',
+      'Delay=60',
       'TransTimes=00:00;14:05',
       'TransInterval=1',
       'TransFlag=TransData AttLog',
@@ -146,7 +173,7 @@ export function createEsslAdmsRouter(
   // 2. Live punch ingestion
   router.post('/cdata', async (req, res, next) => {
     try {
-      const sn = verifySerial(req, res);
+      const sn = await verifySerial(req, res);
       if (!sn) return;
 
       const table = String(req.query.table ?? '')
@@ -199,11 +226,15 @@ export function createEsslAdmsRouter(
         verificationType: p.verificationType,
       }));
 
-      await attendance.syncBiometricPunches({
+      const { outsideDatesCount } = await attendance.syncBiometricPunches({
         deviceId,
         location: `eSSL ADMS (${sn})`,
         punches,
       });
+      if (outsideDatesCount)
+        console.warn(
+          `Skipped ${outsideDatesCount} scans from ${sn}: dated in the future or before attendance starts. Check the machine's clock.`,
+        );
 
       res.status(200).type('text/plain').send(`OK: ${punches.length}`);
     } catch (err) {
@@ -212,14 +243,14 @@ export function createEsslAdmsRouter(
   });
 
   // 3. Heartbeat & command ack
-  router.get('/getrequest', (req, res) => {
-    const sn = verifySerial(req, res);
+  router.get('/getrequest', async (req, res) => {
+    const sn = await verifySerial(req, res);
     if (!sn) return;
     res.status(200).type('text/plain').send('OK');
   });
 
-  router.post('/devicecmd', (req, res) => {
-    const sn = verifySerial(req, res);
+  router.post('/devicecmd', async (req, res) => {
+    const sn = await verifySerial(req, res);
     if (!sn) return;
     res.status(200).type('text/plain').send('OK');
   });

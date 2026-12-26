@@ -83,12 +83,7 @@ export function getLeaveBadgeTheme(code: string) {
   }
 }
 
-export function LeaveTypeBadge({
-  code,
-}: {
-  code: string;
-  name?: string;
-}) {
+export function LeaveTypeBadge({ code }: { code: string; name?: string }) {
   const badgeTheme = getLeaveBadgeTheme(code);
   return (
     <View
@@ -227,7 +222,7 @@ export function ApprovalPath({ request }: { request: LeaveRequestDto }) {
               </Text>
               <Text style={styles.detail}>
                 {decision
-                  ? `${rejected ? 'Rejected' : 'Recorded'} · ${leaveDate(decision.decidedAt)}`
+                  ? `${rejected ? 'Rejected' : 'Recorded'}${decision.decidedBy ? ` by ${decision.decidedBy}` : ''} · ${leaveDate(decision.decidedAt)}`
                   : pending
                     ? 'Awaiting review'
                     : request.status === 'CANCELLED'

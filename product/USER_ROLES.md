@@ -6,7 +6,7 @@ Full system access.
 
 ## HR Admin
 
-Employee, attendance, recruitment, reports.
+Employee, job titles, attendance, recruitment, timetables, reports.
 
 ## Principal
 
@@ -19,7 +19,8 @@ Department-scoped employee, leave, timetable, workload, substitution.
 
 ## Faculty
 
-Own profile, attendance, leave, timetable, workload.
+Own profile, attendance, leave, timetable (including adding their own classes),
+workload.
 
 ## Non-Teaching Staff
 
@@ -65,11 +66,12 @@ The key is `resource.action.<scope>`, e.g. `leave.approve.department`.
 | `academic_record.manage` (qualifications, publications, training) |      A      |    A     |     A     |  O  |    O    |         O          |
 | **Departments**                                 |             |          |           |     |         |                    |
 | `department.read`                               |      A      |    A     |     A     |  A  |    A    |         A          |
-| `department.manage` (create, edit, assign HOD)  |      A      |    A     |     A     |  —  |    —    |         —          |
+| `department.manage` (create, edit, assign HOD, job titles) |      A      |    A     |     A     |  —  |    —    |         —          |
 | **Attendance**                                  |             |          |           |     |         |                    |
 | `attendance.read`                               |      A      |    A     |     A     |  D  |    O    |         O          |
 | `attendance.check_in`                           |      —      |    O     |     O     |  O  |    O    |         O          |
 | `attendance.record` (manual entry)              |      A      |    A     |     A     |  —  |    —    |         —          |
+| `attendance_settings.manage` (work timings)      |      A      |    A     |     A     |  —  |    —    |         —          |
 | `attendance_correction.request`                 |      —      |    O     |     O     |  O  |    O    |         O          |
 | `attendance_correction.approve`                 |      A      |    A     |     A     |  D  |    —    |         —          |
 | **Leave**                                       |             |          |           |     |         |                    |
@@ -86,7 +88,7 @@ The key is `resource.action.<scope>`, e.g. `leave.approve.department`.
 | `on_duty.approve`                               |      A      |    A     |     A     |  D  |    —    |         —          |
 | **Timetable**                                   |             |          |           |     |         |                    |
 | `timetable.read`                                |      A      |    A     |     A     |  D  |    O    |         —          |
-| `timetable.manage`                              |      A      |    —     |     A     |  D  |    —    |         —          |
+| `timetable.manage` ⁵                            |      A      |    A     |     A     |  D  |    O    |         —          |
 | **Faculty workload**                            |             |          |           |     |         |                    |
 | `workload.read`                                 |      A      |    A     |     A     |  D  |    O    |         —          |
 | `workload.configure` (thresholds)               |      A      |    —     |     A     |  —  |    —    |         —          |
@@ -139,12 +141,18 @@ The key is `resource.action.<scope>`, e.g. `leave.approve.department`.
 ¹ Own: phone, address, emergency contact, blood group, ORCID and Scopus ID. Everything else is HR.
 ² Faculty and staff → HOD → HR (`LEAVE_MANAGEMENT.md`). An HOD's own leave goes to the Principal.
   The Principal may decide any request at any step; that decision is final.
+  When a department has no HOD or Acting HOD, faculty leave starts at HR, and HR
+  can decide requests already waiting for the HOD.
 ³ Only the Principal or a Super Admin can create, change or assign Super Admin, Principal and HOD logins. HR Admin manages the rest.
 ⁴ Who approves an exit:
 
 - Faculty and staff: their HOD or the Principal.
 - An HOD, an HR Admin, or any termination: the Principal.
 - The Principal: a Super Admin, who can decide no other exit, or another Principal.
+
+⁵ Own: only classes where the signed-in person is the teacher, in any department.
+  They cannot take over or hand over a class. When a class has substitution or
+  swap records they can change only its room. Only HODs and admins add subjects and rooms.
 
 ### Rules
 
@@ -153,6 +161,22 @@ The key is `resource.action.<scope>`, e.g. `leave.approve.department`.
 - Own-scope self-service (leave, attendance) needs an account linked
   to an employee record. A Super Admin system account without one has none.
 - Granting or removing permissions, and changing a user's role, is audit-logged.
+- **Acting HOD:** on the dates of an active delegation, the Acting HOD can see
+  and decide their department's leave, on-duty and attendance corrections, as the
+  HOD would (`leave.read`, `leave.approve`, `on_duty.read`, `on_duty.approve` and
+  `attendance_correction.approve` for their department). Nothing else changes,
+  including their role. They cannot decide their own requests; their own leave
+  and on-duty skip the HOD step. The powers end after the last day, in India time.
+- **Own requests:** nobody reviews work assigned to them, or decides an exam duty
+  swap or gives the HOD approval for a class swap they are part of. The Principal
+  can decide those; HR Admin can too for work and exam duty, not class swaps.
+- **Circulars:** an HOD corrects or withdraws only circulars sent by themselves or
+  staff of their department, never one from the Principal or HR. They can still
+  see who has read any circular sent to their department.
+- **Job titles:** titles are added and renamed, never deleted. A title in use
+  cannot switch between teaching and non-teaching, because leave rules depend on
+  it. Principal, Professor, Associate Professor and Assistant Professor keep
+  their names and type.
 - **Exits:** nobody decides, clears, edits or completes their own exit, or decides
   one they recorded, except that the Principal may decide one they recorded for
   someone else. Only the Principal or a Super Admin completes or archives an HOD,
@@ -167,7 +191,9 @@ The key is `resource.action.<scope>`, e.g. `leave.approve.department`.
 1. **Leave chain:** Faculty → HOD → HR. Non-Teaching Staff leave goes straight to
    HR. An HOD's leave goes to the Principal; the Principal's to Super Admin /
    management.
-2. **Timetable:** only HODs (own department), the Principal and Super Admin edit timetables.
+2. **Timetable** (changed 27 December 2026): faculty add, change and remove their
+   own classes; HODs do it for their own department; HR Admin, the Principal and
+   Super Admin do it for anyone. Non-Teaching Staff have no timetable access.
 3. **Documents:** removed in December 2026; the app no longer stores uploaded files.
 4. **Audit logs:** readable by Super Admin and the Principal only.
 5. **Workload thresholds:** set by the Principal, following VTU norms.

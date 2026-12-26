@@ -36,19 +36,31 @@ export const attendanceStatus = {
     ink: theme.colors.coralInk,
     fill: theme.colors.coralContainer,
   },
+  ON_DUTY: {
+    label: 'On duty',
+    ink: theme.colors.mintInk,
+    fill: theme.colors.mintContainer,
+  },
+  NOT_PUNCHED: {
+    label: 'Not punched yet',
+    ink: theme.colors.mutedForeground,
+    fill: theme.colors.background,
+  },
 } satisfies Record<
   AttendanceStatus,
   { label: string; ink: string; fill: string }
 >;
 const order: AttendanceStatus[] = [
   'PRESENT',
+  'ON_DUTY',
   'ON_LEAVE',
   'LATE',
   'HALF_DAY',
   'ABSENT',
+  'NOT_PUNCHED',
 ];
 
-/** Displays only recorded statuses; an unrecorded calendar day never implies absence. */
+/** Shows the days the server returns; it decides which days count as absent. */
 export function AttendanceMonth({
   month,
   records,
@@ -118,7 +130,7 @@ export function AttendanceMonth({
             <View
               key={status}
               accessible
-              accessibilityLabel={`${count} ${attendanceStatus[status].label} records`}
+              accessibilityLabel={`${count} ${attendanceStatus[status].label} days`}
               style={styles.legendItem}
             >
               <View
@@ -134,36 +146,9 @@ export function AttendanceMonth({
             </View>
           );
         })}
-        <View
-          accessible
-          accessibilityLabel="0 Official Duty records"
-          style={styles.legendItem}
-        >
-          <View
-            style={[styles.dot, { backgroundColor: theme.colors.mintInk }]}
-          />
-          <Text style={styles.legendText}>
-            <Text style={styles.count}>0</Text> Official Duty
-          </Text>
-        </View>
-        <View
-          accessible
-          accessibilityLabel="0 Missing records"
-          style={styles.legendItem}
-        >
-          <View
-            style={[
-              styles.dot,
-              { backgroundColor: theme.colors.mutedForeground },
-            ]}
-          />
-          <Text style={styles.legendText}>
-            <Text style={styles.count}>0</Text> Missing
-          </Text>
-        </View>
       </View>
       <Text style={styles.note}>
-        Recorded days only. Missing records are not counted as absence.
+        A past working day with no punch or approved leave counts as absent.
       </Text>
     </View>
   );

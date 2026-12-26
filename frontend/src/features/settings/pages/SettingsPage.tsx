@@ -301,42 +301,6 @@ export default function SettingsPage() {
                 <span className="text-xs text-muted-foreground">hrs/wk</span>
               </div>
             </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="settings-field-8" className="text-xs">
-                Leave Approval Hierarchy
-              </Label>
-              <Input
-                id="settings-field-8"
-                value={settings.hrRules.leaveApprovalLevels}
-                readOnly
-                className="bg-muted/40 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="settings-field-9" className="text-xs">
-                Standard Campus Working Hours
-              </Label>
-              <Input
-                id="settings-field-9"
-                value={`${settings.hrRules.workingHoursStart} – ${settings.hrRules.workingHoursEnd}`}
-                readOnly
-                className="bg-muted/40 text-xs font-mono"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="settings-field-10" className="text-xs">
-                Minimum Biometric Attendance
-              </Label>
-              <Input
-                id="settings-field-10"
-                value={`${settings.hrRules.minimumAttendanceThreshold}%`}
-                readOnly
-                className="bg-muted/40 text-xs font-mono"
-              />
-            </div>
           </CardContent>
         </Card>
 
@@ -364,8 +328,8 @@ export default function SettingsPage() {
                   Email Notifications
                 </Label>
                 <p className="text-[11px] text-muted-foreground">
-                  Send immediate email dispatch to substitute faculty when class
-                  reassignment is confirmed.
+                  Email people about leave and on-duty requests and decisions,
+                  substitute classes and urgent circulars.
                 </p>
               </div>
               <Checkbox

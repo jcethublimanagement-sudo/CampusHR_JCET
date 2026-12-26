@@ -12,6 +12,7 @@ import { DetailScreen } from '../components/ui/DetailScreen';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { useAuth } from '../lib/auth-context';
+import { Alert } from '../lib/dialogs';
 import { theme } from '../lib/theme';
 import {
   cancelClassSwap,
@@ -48,7 +49,7 @@ export default function ClassSwapsScreen() {
 
   const slotsQuery = useQuery({
     queryKey: ['mobile-class-swaps', 'slots', user?.departmentId],
-    queryFn: () => listDepartmentTimetableSlots(user?.departmentId),
+    queryFn: listDepartmentTimetableSlots,
     enabled: showForm && Boolean(myEmployeeId),
   });
 
@@ -85,7 +86,13 @@ export default function ClassSwapsScreen() {
     },
   });
 
+  const actionFailed = (err: Error) => {
+    void queryClient.invalidateQueries({ queryKey: ['mobile-class-swaps'] });
+    Alert.alert('Not saved', err.message || 'Something went wrong. Try again.');
+  };
+
   const respondPeer = useMutation({
+    onError: actionFailed,
     mutationFn: ({ id, accept }: { id: string; accept: boolean }) =>
       respondClassSwapPeer(id, accept),
     onSuccess: () => {
@@ -94,6 +101,7 @@ export default function ClassSwapsScreen() {
   });
 
   const reviewHod = useMutation({
+    onError: actionFailed,
     mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
       reviewClassSwapHod(id, approve),
     onSuccess: () => {
@@ -102,6 +110,7 @@ export default function ClassSwapsScreen() {
   });
 
   const cancel = useMutation({
+    onError: actionFailed,
     mutationFn: (id: string) => cancelClassSwap(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['mobile-class-swaps'] });
@@ -212,7 +221,7 @@ export default function ClassSwapsScreen() {
                     No colleague classes found in your department.
                   </Text>
                 ) : (
-                  peerSlots.slice(0, 12).map((slot) => {
+                  peerSlots.map((slot) => {
                     const active = peerEntryId === slot.id;
                     return (
                       <Pressable
@@ -333,27 +342,30 @@ export default function ClassSwapsScreen() {
                       </Button>
                     </>
                   )}
-                  {canReview && item.status === 'PENDING_HOD' && (
-                    <>
-                      <Button
-                        disabled={reviewHod.isPending}
-                        onPress={() =>
-                          reviewHod.mutate({ id: item.id, approve: true })
-                        }
-                      >
-                        Approve
-                      </Button>
-                      <Button
-                        variant="outline"
-                        disabled={reviewHod.isPending}
-                        onPress={() =>
-                          reviewHod.mutate({ id: item.id, approve: false })
-                        }
-                      >
-                        Reject
-                      </Button>
-                    </>
-                  )}
+                  {canReview &&
+                    !isPeer &&
+                    !isRequester &&
+                    item.status === 'PENDING_HOD' && (
+                      <>
+                        <Button
+                          disabled={reviewHod.isPending}
+                          onPress={() =>
+                            reviewHod.mutate({ id: item.id, approve: true })
+                          }
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          variant="outline"
+                          disabled={reviewHod.isPending}
+                          onPress={() =>
+                            reviewHod.mutate({ id: item.id, approve: false })
+                          }
+                        >
+                          Reject
+                        </Button>
+                      </>
+                    )}
                   {isRequester &&
                     (item.status === 'PENDING_PEER' ||
                       item.status === 'PENDING_HOD') && (
