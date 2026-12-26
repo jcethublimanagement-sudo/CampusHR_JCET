@@ -314,7 +314,14 @@ export function ReportPreviewModal({
                             <td className="p-2.5 font-mono text-[11px]">
                               {row.employeeCode}
                             </td>
-                            <td className="p-2.5 font-medium">{row.name}</td>
+                            <td className="p-2.5 font-medium">
+                              {row.name}
+                              {row.status === 'ARCHIVED' && (
+                                <Badge variant="outline" className="ml-2">
+                                  Left
+                                </Badge>
+                              )}
+                            </td>
                             <td className="p-2.5 font-semibold text-primary">
                               {row.department}
                             </td>
@@ -390,7 +397,14 @@ export function ReportPreviewModal({
                             <td className="p-2.5 font-mono text-[11px]">
                               {row.employeeCode}
                             </td>
-                            <td className="p-2.5 font-medium">{row.name}</td>
+                            <td className="p-2.5 font-medium">
+                              {row.name}
+                              {row.status === 'ARCHIVED' && (
+                                <Badge variant="outline" className="ml-2">
+                                  Left
+                                </Badge>
+                              )}
+                            </td>
                             <td className="p-2.5 font-semibold text-primary">
                               {row.department}
                             </td>

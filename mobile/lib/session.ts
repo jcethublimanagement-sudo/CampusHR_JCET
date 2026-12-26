@@ -28,7 +28,8 @@ const savedSchema = z
   .strict();
 export type AuthUser = z.infer<typeof userSchema>;
 export interface SessionState {
-  status: 'loading' | 'signedIn' | 'signedOut';
+  /** 'offline': a saved sign-in is kept, but the server cannot be reached. */
+  status: 'loading' | 'signedIn' | 'signedOut' | 'offline';
   accessToken: string | null;
   user: AuthUser | null;
   error: string | null;
@@ -42,6 +43,16 @@ export class ApiError extends Error {
     super(message);
   }
 }
+/** The server did not answer in time. A write may still have been saved. */
+export class TimeoutError extends Error {}
+/** Nothing was sent, so the session is still good. */
+class OfflineError extends Error {
+  constructor() {
+    super('No connection. Check your signal and try again.');
+  }
+}
+const REQUEST_TIMEOUT_MS = 20_000;
+const HEALTH_TIMEOUT_MS = 10_000;
 const listeners = new Set<() => void>();
 let state: SessionState = {
   status: 'loading',
@@ -127,6 +138,27 @@ async function authPost(
         'Password change was not confirmed. Check sign-in before trying again.',
       );
     return response.status === 204 ? undefined : await response.json();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+/**
+ * Asks the public health page before a refresh token is spent. A lost refresh
+ * reply forces a new sign-in, so do not send one without a working connection.
+ */
+async function checkConnection() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${API_BASE_URL}/health`, {
+      credentials: 'omit',
+      signal: controller.signal,
+    });
+    // A Wi-Fi sign-in page can also answer 200, but not with this.
+    const body = (await response.json()) as { status?: unknown } | null;
+    if (!response.ok || body?.status !== 'ok') throw new OfflineError();
+  } catch {
+    throw new OfflineError();
   } finally {
     clearTimeout(timeout);
   }
@@ -228,13 +260,17 @@ export function refreshSession(): Promise<void> {
     try {
       if (native && !token)
         throw new Error('Your session has ended. Sign in again.');
+      if (native) {
+        await checkConnection();
+        if (own !== epoch) throw new Error('Session changed. Sign in again.');
+      }
       await accept(
         await authPost('refresh', native ? { refreshToken: token } : undefined),
         own,
         persist,
       );
     } catch (error) {
-      if (own === epoch)
+      if (own === epoch && !(error instanceof OfflineError))
         await invalidate(
           error instanceof ApiError && error.status === 401
             ? 'Your session has ended. Sign in again.'
@@ -251,10 +287,12 @@ export function refreshSession(): Promise<void> {
 }
 export function restoreSession(): Promise<void> {
   if (restoring) return restoring;
-  if (restored) return Promise.resolve();
+  if (restored && state.status !== 'offline') return Promise.resolve();
+  if (state.status === 'offline')
+    publish({ ...state, status: 'loading', error: null });
   restored = true;
   const own = epoch;
-  restoring = (async () => {
+  const task = (async () => {
     try {
       if (native) {
         const value = await readSavedSession();
@@ -275,15 +313,26 @@ export function restoreSession(): Promise<void> {
       }
       await refreshSession();
     } catch (error) {
-      if (own === epoch)
+      if (own !== epoch) return;
+      if (error instanceof OfflineError)
+        publish({
+          status: 'offline',
+          accessToken: null,
+          user: null,
+          error: error.message,
+        });
+      else
         await invalidate(
           error instanceof ApiError && error.status === 401
             ? 'Your session has ended. Sign in again.'
             : 'Unable to restore your session. Check your connection and unlock this device, then sign in again.',
         );
     }
-  })();
-  return restoring;
+  })().finally(() => {
+    restoring = undefined;
+  });
+  restoring = task;
+  return task;
 }
 export async function signOut() {
   const token = refreshToken;
@@ -330,15 +379,36 @@ export async function apiFetch(
   const initialToken = state.accessToken;
   if (state.status !== 'signedIn' || !initialToken)
     throw new Error('Sign in to continue.');
-  const request = () => {
+  const request = async () => {
     const headers = new Headers(init.headers);
     headers.set('Accept', 'application/json');
     headers.set('Authorization', `Bearer ${state.accessToken}`);
-    return fetch(`${API_BASE_URL}${path}`, {
+    const options = {
       ...init,
       headers,
-      credentials: native ? 'omit' : 'include',
-    });
+      credentials: native ? ('omit' as const) : ('include' as const),
+    };
+    // A caller with its own signal sets its own time limit.
+    if (options.signal) return fetch(`${API_BASE_URL}${path}`, options);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      return await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+      const isRead = (init.method ?? 'GET').toUpperCase() === 'GET';
+      throw new TimeoutError(
+        isRead
+          ? 'The server took too long. Try again.'
+          : 'The server took too long. It may still have been saved. Refresh before trying again.',
+        { cause: error },
+      );
+    } finally {
+      clearTimeout(timeout);
+    }
   };
   let response = await request();
   if (own !== epoch) throw new Error('Session changed. Try again.');

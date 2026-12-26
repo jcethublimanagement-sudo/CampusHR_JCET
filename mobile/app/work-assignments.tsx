@@ -19,6 +19,7 @@ import { Icon } from '../components/ui/Icon';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Alert } from '../lib/dialogs';
+import { DateField } from '../components/ui/DateField';
 import { useAuth } from '../lib/auth-context';
 import { canAccessApprovals } from '../lib/roles';
 import { theme } from '../lib/theme';
@@ -33,7 +34,7 @@ import {
   type WorkCategory,
   type WorkPriority,
 } from '../lib/work-assignments-api';
-import { UUID_PARAM_RE } from '../lib/home-api';
+import { campusClock, UUID_PARAM_RE } from '../lib/home-api';
 
 const CATEGORY_TABS: Array<{ key: string; label: string }> = [
   { key: '', label: 'All Tasks' },
@@ -109,11 +110,10 @@ export default function WorkAssignmentsScreen() {
   const [newDescription, setNewDescription] = useState('');
   const [newCategory, setNewCategory] = useState<WorkCategory>('ACADEMIC');
   const [newPriority, setNewPriority] = useState<WorkPriority>('NORMAL');
-  const [newDueDate, setNewDueDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 7);
-    return d.toISOString().slice(0, 10);
-  });
+  const [newDueDate, setNewDueDate] = useState(
+    () => campusClock(new Date(Date.now() + 7 * 86_400_000)).date,
+  );
+  const [assigneeSearch, setAssigneeSearch] = useState('');
   const [selectedAssigneeIds, setSelectedAssigneeIds] = useState<string[]>([]);
 
   const { data, isLoading, isError, refetch, isRefetching } = useQuery({
@@ -132,6 +132,15 @@ export default function WorkAssignmentsScreen() {
     queryFn: fetchAssignableEmployees,
     enabled: showCreateModal && isAssigner,
   });
+  const assigneeNeedle = assigneeSearch.trim().toLowerCase();
+  // Chosen people stay visible, so nobody is assigned out of sight.
+  const shownEmployees = (employeesQuery.data ?? []).filter(
+    (emp) =>
+      selectedAssigneeIds.includes(emp.id) ||
+      `${emp.firstName} ${emp.lastName} ${emp.employeeCode}`
+        .toLowerCase()
+        .includes(assigneeNeedle),
+  );
 
   const tasks = data?.data || [];
   const metrics = data?.metrics || {
@@ -148,7 +157,7 @@ export default function WorkAssignmentsScreen() {
       notes,
     }: {
       id: string;
-      status: 'IN_PROGRESS' | 'SUBMITTED' | 'CANCELLED';
+      status: 'IN_PROGRESS' | 'SUBMITTED';
       notes?: string;
     }) => updateWorkStatus(id, { status, submissionNotes: notes }),
     onSuccess: (updated) => {
@@ -194,6 +203,7 @@ export default function WorkAssignmentsScreen() {
       setNewTitle('');
       setNewDescription('');
       setSelectedAssigneeIds([]);
+      setAssigneeSearch('');
       Alert.alert('Task Created', 'Work assignment successfully delegated.');
     },
     onError: (err) => {
@@ -821,11 +831,8 @@ export default function WorkAssignmentsScreen() {
               ))}
             </View>
 
-            <Text style={styles.formLabel}>Due Date (YYYY-MM-DD) *</Text>
-            <TextInput
-              accessibilityLabel="Due date"
-              style={styles.formInput}
-              placeholder="YYYY-MM-DD"
+            <DateField
+              label="Due date"
               value={newDueDate}
               onChangeText={setNewDueDate}
             />
@@ -833,42 +840,72 @@ export default function WorkAssignmentsScreen() {
             <Text style={styles.formLabel}>Assign Faculty *</Text>
             {employeesQuery.isLoading ? (
               <Skeleton label="Loading faculty list..." />
+            ) : employeesQuery.isError ? (
+              <View style={styles.pickerNotice}>
+                <Text accessibilityRole="alert" style={styles.modalRefText}>
+                  Could not load the staff list.
+                </Text>
+                <Button
+                  variant="secondary"
+                  onPress={() => void employeesQuery.refetch()}
+                >
+                  Try again
+                </Button>
+              </View>
             ) : (
-              <ScrollView style={{ maxHeight: 150 }} nestedScrollEnabled>
-                <View style={styles.chipRow}>
-                  {(employeesQuery.data || []).map((emp) => {
-                    const selected = selectedAssigneeIds.includes(emp.id);
-                    return (
-                      <Pressable
-                        key={emp.id}
-                        onPress={() => {
-                          if (selected) {
-                            setSelectedAssigneeIds((prev) =>
-                              prev.filter((id) => id !== emp.id),
-                            );
-                          } else {
-                            setSelectedAssigneeIds((prev) => [...prev, emp.id]);
-                          }
-                        }}
-                        style={[
-                          styles.formChip,
-                          selected && styles.formChipActive,
-                        ]}
-                      >
-                        <Text
+              <>
+                <TextInput
+                  accessibilityLabel="Search staff by name or code"
+                  style={styles.formInput}
+                  placeholder="Search by name or code"
+                  placeholderTextColor={theme.colors.mutedForeground}
+                  value={assigneeSearch}
+                  onChangeText={setAssigneeSearch}
+                />
+                {shownEmployees.length === 0 && (
+                  <Text style={styles.modalRefText}>No staff found.</Text>
+                )}
+                <ScrollView style={{ maxHeight: 150 }} nestedScrollEnabled>
+                  <View style={styles.chipRow}>
+                    {shownEmployees.map((emp) => {
+                      const selected = selectedAssigneeIds.includes(emp.id);
+                      return (
+                        <Pressable
+                          key={emp.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                          onPress={() => {
+                            if (selected) {
+                              setSelectedAssigneeIds((prev) =>
+                                prev.filter((id) => id !== emp.id),
+                              );
+                            } else {
+                              setSelectedAssigneeIds((prev) => [
+                                ...prev,
+                                emp.id,
+                              ]);
+                            }
+                          }}
                           style={[
-                            styles.formChipText,
-                            selected && styles.formChipTextActive,
+                            styles.formChip,
+                            selected && styles.formChipActive,
                           ]}
                         >
-                          {emp.firstName} {emp.lastName} (
-                          {emp.department?.code || ''})
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </ScrollView>
+                          <Text
+                            style={[
+                              styles.formChipText,
+                              selected && styles.formChipTextActive,
+                            ]}
+                          >
+                            {emp.firstName} {emp.lastName} (
+                            {emp.department?.code || ''})
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </ScrollView>
+              </>
             )}
 
             <Text style={styles.formLabel}>Detailed Instructions *</Text>
@@ -918,6 +955,7 @@ export default function WorkAssignmentsScreen() {
 }
 
 const styles = StyleSheet.create({
+  pickerNotice: { gap: 8, alignItems: 'flex-start' },
   header: {
     marginBottom: 16,
   },

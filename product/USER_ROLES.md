@@ -170,6 +170,13 @@ The key is `resource.action.<scope>`, e.g. `leave.approve.department`.
 - **Own requests:** nobody reviews work assigned to them, or decides an exam duty
   swap or gives the HOD approval for a class swap they are part of. The Principal
   can decide those; HR Admin can too for work and exam duty, not class swaps.
+- **Exam duty swaps:** teaching staff can see the names, codes and departments of
+  other active teachers to choose who takes over. An HOD decides swaps inside their
+  department; one with another department goes to the Principal or HR Admin.
+- **Work given to others:** only the person who gave it, or an admin, can cancel it,
+  and only before it is completed. Nobody else can submit work for the person doing it.
+- **Email changes:** changing a person's staff email also changes their sign-in email
+  and signs them out. HR Admin cannot do this for an HOD, Principal or Super Admin.
 - **Circulars:** an HOD corrects or withdraws only circulars sent by themselves or
   staff of their department, never one from the Principal or HR. They can still
   see who has read any circular sent to their department.
@@ -194,6 +201,8 @@ The key is `resource.action.<scope>`, e.g. `leave.approve.department`.
 2. **Timetable** (changed 27 December 2026): faculty add, change and remove their
    own classes; HODs do it for their own department; HR Admin, the Principal and
    Super Admin do it for anyone. Non-Teaching Staff have no timetable access.
+   The mobile app covers only a person's own classes. Managing anyone else's
+   timetable is done on the web.
 3. **Documents:** removed in December 2026; the app no longer stores uploaded files.
 4. **Audit logs:** readable by Super Admin and the Principal only.
 5. **Workload thresholds:** set by the Principal, following VTU norms.

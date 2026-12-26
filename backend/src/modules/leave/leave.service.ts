@@ -870,7 +870,7 @@ export function createLeaveService(
             employee.departmentId === access.departmentId));
       if (!visible)
         throw new HttpError(404, 'NOT_FOUND', 'Employee not found.');
-      const year = query.year ?? new Date().getUTCFullYear();
+      const year = query.year ?? campusDay().getUTCFullYear();
 
       if (policyService) {
         const computedBalances = await policyService.calculateAllBalances(

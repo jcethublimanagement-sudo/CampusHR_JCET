@@ -1,5 +1,5 @@
-// Staff ask for their own login: they confirm their email with a code, then a
-// Super Admin approves. Approval creates the employee record and the login
+// Staff ask for their own login: they confirm their email with a code, then the
+// Principal or a Super Admin approves. Approval creates the employee record and the login
 // together, always with an ordinary staff role.
 import {
   createHash,
@@ -380,12 +380,13 @@ export function createSignupService(
         );
       // One alert when the list stops being empty, not one per person.
       if (result.waiting === 1)
-        await notifier?.notifyRole(SUPER_ADMIN, null, {
-          kind: 'account_request',
-          title: 'New account requests',
-          body: 'Staff are waiting for you to approve their CampusHR accounts.',
-          link: '/employees?requests=open',
-        });
+        for (const role of [SUPER_ADMIN, 'Principal'])
+          await notifier?.notifyRole(role, null, {
+            kind: 'account_request',
+            title: 'New account requests',
+            body: 'Staff are waiting for you to approve their CampusHR accounts.',
+            link: '/employees?requests=open',
+          });
     },
 
     /** Confirmed requests, oldest first, with any matching staff record. */

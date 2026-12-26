@@ -1,6 +1,6 @@
 {
   "name": "@campushr/mobile",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "main": "expo-router/entry",
   "dependencies": {
     "@campushr/password-policy": "*",
@@ -42,7 +42,7 @@
     "dev:mobile": "expo start",
     "typecheck": "tsc --noEmit",
     "lint": "eslint app lib components checks",
-    "test": "node --experimental-test-module-mocks --import tsx --test checks/phase4-expiry-notifications-hod.test.mjs checks/calendar-hod-phase3.test.mjs checks/role-navigation-phase2.test.mjs checks/attendance-phase1.test.mjs checks/attendance-recovery.test.mjs checks/build-config.test.mjs checks/academic-profile.test.mjs",
+    "test": "node --experimental-test-module-mocks --import tsx --test checks/phase4-expiry-notifications-hod.test.mjs checks/calendar-hod-phase3.test.mjs checks/role-navigation-phase2.test.mjs checks/attendance-phase1.test.mjs checks/attendance-recovery.test.mjs checks/build-config.test.mjs checks/academic-profile.test.mjs checks/api-contract.test.mjs checks/work-assignments.test.mjs",
     "test:all": "node --experimental-test-module-mocks --import tsx --test checks/*.test.mjs"
   },
   "private": true

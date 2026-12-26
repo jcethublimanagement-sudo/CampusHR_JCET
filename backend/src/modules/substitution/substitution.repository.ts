@@ -1,6 +1,8 @@
 import { writeAudit, type AuditEntry } from '../../common/audit.js';
+import { HttpError } from '../../common/http-error.js';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { entrySelect } from '../timetable/timetable.repository.js';
+import { overlaps } from './substitution.rules.js';
 
 export const leaveSelect = {
   id: true,
@@ -171,7 +173,18 @@ export function createSubstitutionRepository(prisma: PrismaClient) {
         where: { id },
         select: {
           ...coverageSelect,
-          timetableEntry: { select: { departmentId: true } },
+          timetableEntry: {
+            select: {
+              departmentId: true,
+              department: { select: { code: true } },
+              semester: true,
+              section: true,
+              batch: true,
+              startPeriod: true,
+              endPeriod: true,
+              subject: { select: { name: true } },
+            },
+          },
         },
       });
     },
@@ -187,8 +200,36 @@ export function createSubstitutionRepository(prisma: PrismaClient) {
       });
     },
 
-    create(data: Prisma.SubstitutionUncheckedCreateInput, audit: Audit) {
+    /** Refuses a substitute who took another class in the same periods. */
+    create(
+      data: Prisma.SubstitutionUncheckedCreateInput,
+      periods: { startPeriod: number; endPeriod: number },
+      audit: Audit,
+    ) {
       return prisma.$transaction(async (tx) => {
+        if (data.substituteId) {
+          // One assignment at a time per person, so two HODs cannot both pass.
+          await tx.$queryRaw`SELECT id FROM employees WHERE id = ${data.substituteId}::uuid FOR UPDATE`;
+          const taken = await tx.substitution.findMany({
+            where: {
+              substituteId: data.substituteId,
+              date: data.date,
+              timetableEntryId: { not: data.timetableEntryId },
+            },
+            select: {
+              timetableEntry: {
+                select: { startPeriod: true, endPeriod: true },
+              },
+            },
+          });
+          if (taken.some((row) => overlaps(row.timetableEntry, periods))) {
+            throw new HttpError(
+              400,
+              'NOT_AVAILABLE',
+              'Already has a class or substitution scheduled during this period.',
+            );
+          }
+        }
         const created = await tx.substitution.create({
           data,
           select: coverageSelect,
@@ -204,7 +245,11 @@ export function createSubstitutionRepository(prisma: PrismaClient) {
     },
     remove(before: CoverageRecord, audit: Audit) {
       return prisma.$transaction(async (tx) => {
-        await tx.substitution.delete({ where: { id: before.id } });
+        const { count } = await tx.substitution.deleteMany({
+          where: { id: before.id },
+        });
+        if (count === 0)
+          throw new HttpError(404, 'NOT_FOUND', 'Assignment not found.');
         await writeAudit(tx, {
           ...audit,
           resource: 'substitution',

@@ -44,3 +44,28 @@ test('the eSSL relay forwards only device routes, and fails when CampusHR is dow
     campushr.close();
   }
 });
+
+test('the eSSL relay adds its own secret and drops one sent to it', async () => {
+  const seen: unknown[] = [];
+  const campushr = createServer((req, res) => {
+    seen.push(req.headers['x-campushr-relay-secret']);
+    res.end('OK');
+  });
+  const target = await listen(campushr);
+  const relays = [
+    createRelay(target, () => {}, 'relay-secret-for-tests'),
+    createRelay(target, () => {}),
+  ];
+  try {
+    for (const relay of relays)
+      await fetch(`${await listen(relay)}/iclock/getrequest?SN=ABC`, {
+        headers: { 'x-campushr-relay-secret': 'guess' },
+      });
+    assert.deepEqual(seen, ['relay-secret-for-tests', undefined]);
+  } finally {
+    for (const server of [...relays, campushr]) {
+      server.closeAllConnections();
+      server.close();
+    }
+  }
+});

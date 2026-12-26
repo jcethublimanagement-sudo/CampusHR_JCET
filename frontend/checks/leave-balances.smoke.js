@@ -209,8 +209,8 @@ try {
     nextYearOpening: 12,
   };
   const summary = {
-    fromYear: THIS,
-    toYear: NEXT,
+    fromYear: THIS - 1,
+    toYear: THIS,
     rolledOverIds: ['done'],
     nothingLeft: false,
     policiesWithoutLimit: [],
@@ -266,7 +266,7 @@ try {
   // One department is done: who is left is said before HR confirms.
   await page
     .getByText(
-      `1 of 2 already rolled over into ${NEXT}. This run will do 1. Still to do: CSE.`,
+      `1 of 2 already rolled over into ${THIS}. This run will do 1. Still to do: CSE.`,
     )
     .waitFor();
   const done = page.getByText('Rolled over', { exact: true });
@@ -289,7 +289,10 @@ try {
     .waitFor();
 
   // A policy with no maximum: the button is off and HR is told which one.
-  shown = { ...summary, policiesWithoutLimit: [`Earned Leave (EL ${NEXT}, teaching)`] };
+  shown = {
+    ...summary,
+    policiesWithoutLimit: [`Earned Leave (EL ${NEXT}, teaching)`],
+  };
   await page.getByRole('button', { name: /rollover/i }).click();
   await page.getByText('Set a maximum carry forward first.').waitFor();
   assert.ok(await page.getByRole('button', { name: /^Finalize/ }).isDisabled());

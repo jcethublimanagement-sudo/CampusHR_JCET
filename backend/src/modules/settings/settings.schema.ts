@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { weeklyHoursSchema } from '../workload/workload.schema.js';
 
 export const institutionSettingsSchema = z
   .object({
@@ -14,9 +15,9 @@ export const institutionSettingsSchema = z
       .strict(),
     hrRules: z
       .object({
-        workloadAssistantProf: z.number().int().min(4).max(40),
-        workloadAssociateProf: z.number().int().min(4).max(40),
-        workloadProfessor: z.number().int().min(4).max(40),
+        workloadAssistantProf: weeklyHoursSchema,
+        workloadAssociateProf: weeklyHoursSchema,
+        workloadProfessor: weeklyHoursSchema,
       })
       // Settings saved before these rules were removed still hold extra keys;
       // drop them instead of refusing the whole document.

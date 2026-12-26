@@ -106,6 +106,7 @@ The centralized Leave Policy Engine is the single source of truth for:
 
 - HR runs it for the whole college or one department. The Principal and HODs can
   preview it.
+- It runs from 1 January, once the year has ended. Before that it can only be previewed.
 - It writes the days carried forward and lapsed to the balance ledger. Next year's
   policy sets the limit, or this year's if there is none.
 - Nobody is rolled over twice into the same year. A later run leaves out the people

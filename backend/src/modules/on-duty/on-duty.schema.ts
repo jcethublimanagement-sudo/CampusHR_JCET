@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { httpsLink, optionalHttpsLink } from '../https-link.js';
 
 export const ON_DUTY_CATEGORIES = [
   'UNIVERSITY_VALUATION',
@@ -86,7 +87,7 @@ export const createOnDutySchema = z.object({
   venue: z.string().trim().min(2, 'Venue / Organization is required'),
   startDate: z.iso.date('Start date must be a valid YYYY-MM-DD date'),
   endDate: z.iso.date('End date must be a valid YYYY-MM-DD date'),
-  attachmentUrl: z.string().optional().nullable(),
+  attachmentUrl: optionalHttpsLink,
   attachmentName: z.string().optional().nullable(),
 });
 
@@ -100,7 +101,7 @@ export const reviewOnDutySchema = z.object({
 export type ReviewOnDutyInput = z.input<typeof reviewOnDutySchema>;
 
 export const uploadCertificateSchema = z.object({
-  attendanceCertificateUrl: z.string().min(1, 'Certificate URL is required'),
+  attendanceCertificateUrl: httpsLink,
 });
 
 export type UploadCertificateInput = z.input<typeof uploadCertificateSchema>;

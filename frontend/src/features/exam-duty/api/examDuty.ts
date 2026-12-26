@@ -145,6 +145,21 @@ export async function autoAllotExamDuties(data: {
   return res.data;
 }
 
+export interface SwapColleague {
+  id: string;
+  employeeCode: string;
+  name: string;
+  department: { code: string };
+}
+
+/** Active teaching staff the signed-in person can swap a duty with. */
+export async function fetchSwapColleagues(): Promise<SwapColleague[]> {
+  const res = (await apiRequest('/exam-duty/swap-colleagues')) as {
+    data: SwapColleague[];
+  };
+  return res.data;
+}
+
 export async function requestDutySwap(
   dutyId: string,
   data: { swapWithFacultyId: string; reason: string },

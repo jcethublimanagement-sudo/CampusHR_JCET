@@ -7,7 +7,7 @@ const origin = new URL(process.argv[2] || '');
 assert.equal(
   origin.protocol,
   'https:',
-  'Pass the deployed HTTPS origin (e.g. https://campushr-jcet.vercel.app)',
+  'Pass the deployed HTTPS origin (e.g. https://campushr-jcet-rust.vercel.app)',
 );
 assert.equal(
   origin.origin,

@@ -56,6 +56,8 @@ export interface AttendanceReportDto {
     name: string;
     department: string;
     designation: string;
+    /** ARCHIVED for someone who has left. */
+    status: 'ACTIVE' | 'ARCHIVED';
     present: number;
     late: number;
     halfDay: number;
@@ -76,6 +78,8 @@ export interface LeaveReportDto {
     name: string;
     department: string;
     designation: string;
+    /** ARCHIVED for someone who has left. */
+    status: 'ACTIVE' | 'ARCHIVED';
     totalRequests: number;
     totalApprovedDays: number;
     /** Days per leave type code; types not taken are left out. */

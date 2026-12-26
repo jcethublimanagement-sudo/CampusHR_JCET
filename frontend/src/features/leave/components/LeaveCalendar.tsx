@@ -236,7 +236,7 @@ export function LeaveCalendar({
                               {Number(day.slice(8))}
                             </span>
                             {holidayOn(day) && (
-                              <span className="truncate rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                              <span className="truncate rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-warning-ink">
                                 {holidayOn(day)?.title ?? 'Holiday'}
                               </span>
                             )}

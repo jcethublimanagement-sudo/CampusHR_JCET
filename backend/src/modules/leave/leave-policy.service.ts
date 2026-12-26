@@ -1,3 +1,4 @@
+import { campusDay } from '../../common/campus-time.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
 import { hasFullAccess } from '../auth/permissions.js';
@@ -242,7 +243,7 @@ export function createLeavePolicyService(
         );
       }
 
-      const year = policyYear ?? String(new Date().getUTCFullYear());
+      const year = policyYear ?? String(campusDay().getUTCFullYear());
       const policies = await policyRepo.findPolicies({
         policyYear: year,
         active: true,
@@ -509,7 +510,7 @@ export function createLeavePolicyService(
       resolvedPolicy?: LeavePolicyRecord,
     ): Promise<ComputedLeaveBalance> {
       const employee = await resolveEmployee(employeeId);
-      const year = policyYear ?? String(new Date().getUTCFullYear());
+      const year = policyYear ?? String(campusDay().getUTCFullYear());
       const numYear = parseInt(year.slice(0, 4), 10);
 
       // Find applicable policy

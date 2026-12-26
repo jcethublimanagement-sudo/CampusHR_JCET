@@ -3,12 +3,14 @@ import { useQuery } from '@tanstack/react-query';
 import { Download, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/shared/EmptyState';
+import { Pager } from '@/components/shared/Pager';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -44,18 +46,31 @@ interface AuditLogsResponse {
   };
 }
 
+// Matches the server's cap in audit-logs.routes.ts.
+const CSV_ROW_LIMIT = 5000;
+
 export default function AuditLogsPage() {
   const [resource, setResource] = useState('ALL');
   const [search, setSearch] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
+  // The file holds exactly what the page is filtered to.
+  function filterParams() {
+    const params = new URLSearchParams();
+    if (resource !== 'ALL') params.set('resource', resource);
+    if (search.trim()) params.set('search', search.trim());
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    return params;
+  }
+
   const query = useQuery({
-    queryKey: ['audit-logs', { resource, search, page }],
+    queryKey: ['audit-logs', { resource, search, from, to, page }],
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (resource !== 'ALL') params.set('resource', resource);
-      if (search.trim()) params.set('search', search.trim());
+      const params = filterParams();
       params.set('page', String(page));
       params.set('limit', '40');
       return (await apiRequest(
@@ -66,9 +81,8 @@ export default function AuditLogsPage() {
 
   async function handleExportCsv() {
     try {
-      const params = new URLSearchParams({ format: 'csv' });
-      if (resource !== 'ALL') params.set('resource', resource);
-      if (search.trim()) params.set('search', search.trim());
+      const params = filterParams();
+      params.set('format', 'csv');
       const blob = (await apiRequest(`/audit-logs?${params.toString()}`, {
         responseType: 'blob',
       })) as Blob;
@@ -132,7 +146,43 @@ export default function AuditLogsPage() {
             ))}
           </SelectContent>
         </Select>
+        <div className="flex items-center gap-2">
+          <Label htmlFor="audit-from">From</Label>
+          <Input
+            id="audit-from"
+            type="date"
+            className="w-auto"
+            value={from}
+            max={to || undefined}
+            onChange={(e) => {
+              setFrom(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <Label htmlFor="audit-to">To</Label>
+          <Input
+            id="audit-to"
+            type="date"
+            className="w-auto"
+            value={to}
+            min={from || undefined}
+            onChange={(e) => {
+              setTo(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
       </div>
+
+      {meta && meta.total > CSV_ROW_LIMIT && (
+        <p role="status" className="mb-4 text-sm text-muted-foreground">
+          {meta.total.toLocaleString('en-IN')} events match. Export CSV saves
+          only the newest {CSV_ROW_LIMIT.toLocaleString('en-IN')}. Choose dates
+          to export older events.
+        </p>
+      )}
 
       {query.isLoading ? (
         <div className="flex flex-col gap-2">
@@ -150,7 +200,7 @@ export default function AuditLogsPage() {
       ) : items.length === 0 ? (
         <EmptyState
           title="No matching audit events"
-          description="Clear the search text or select All resources to view recorded events."
+          description="Clear the search text and dates, or select All resources, to view recorded events."
         />
       ) : (
         <Card className="divide-y overflow-hidden py-0">
@@ -205,32 +255,14 @@ export default function AuditLogsPage() {
         </Card>
       )}
 
-      {meta && meta.totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-          <span>
-            Page {meta.page} of {meta.totalPages} ({meta.total} events)
-          </span>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              Previous
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={page >= meta.totalPages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
+      {meta && (
+        <Pager
+          page={page}
+          totalPages={meta.totalPages}
+          total={meta.total}
+          noun="events"
+          onPageChange={setPage}
+        />
       )}
     </PageTransition>
   );

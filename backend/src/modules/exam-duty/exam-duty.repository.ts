@@ -1,3 +1,5 @@
+import { writeAudit, type AuditEntry } from '../../common/audit.js';
+import { HttpError } from '../../common/http-error.js';
 import type {
   EmployeeStatus,
   ExamDutyRole,
@@ -9,6 +11,7 @@ import type {
   Prisma,
   PrismaClient,
 } from '../../generated/prisma/client.js';
+import { isUniqueViolation } from '../number-taken.js';
 
 export interface ExamSessionRecord {
   id: string;
@@ -62,6 +65,17 @@ export interface ExamDutyRecord {
   updatedAt: Date;
 }
 
+export interface NewExamDuty {
+  sessionId: string;
+  date: Date;
+  sessionTime: ExamDutySession;
+  reportingTime: string;
+  roomId: number | null;
+  facultyId: string;
+  role: ExamDutyRole;
+  remarks: string | null;
+}
+
 export interface ExamDutyRepository {
   findSessionById(id: string): Promise<ExamSessionRecord | null>;
   listSessions(): Promise<ExamSessionRecord[]>;
@@ -98,36 +112,34 @@ export interface ExamDutyRepository {
     excludeId?: string,
   ): Promise<ExamDutyRecord | null>;
 
-  createDuty(data: {
-    sessionId: string;
-    date: Date;
-    sessionTime: ExamDutySession;
-    reportingTime: string;
-    roomId?: number | null;
-    facultyId: string;
-    role: ExamDutyRole;
-    remarks?: string | null;
-  }): Promise<ExamDutyRecord>;
+  /** Whether every one of these different room ids is a real room. */
+  roomsExist(roomIds: number[]): Promise<boolean>;
 
-  updateDuty(
-    id: string,
+  /** Saves all of the duties or none, and returns them in the same order. */
+  createDuties(duties: NewExamDuty[]): Promise<ExamDutyRecord[]>;
+
+  /**
+   * Requests or decides a swap, with its audit entry. Null when the duty or
+   * its swap is no longer as `before` says.
+   */
+  updateSwap(
+    before: Pick<
+      ExamDutyRecord,
+      'id' | 'facultyId' | 'status' | 'swapWithFacultyId'
+    >,
     data: Partial<{
+      facultyId: string;
       status: ExamDutyStatus;
-      role: ExamDutyRole;
-      roomId: number | null;
-      reportingTime: string;
-      remarks: string | null;
-      swapWithFacultyId: string | null;
-      swapReason: string | null;
-      swapStatus: ExamDutySwapStatus | null;
+      remarks: string;
+      swapWithFacultyId: string;
+      swapReason: string;
+      swapStatus: ExamDutySwapStatus;
     }>,
-  ): Promise<ExamDutyRecord>;
+    audit: Pick<AuditEntry, 'actorUserId' | 'action' | 'ip'>,
+  ): Promise<ExamDutyRecord | null>;
 
-  executeSwap(
-    dutyId: string,
-    targetFacultyId: string,
-    decisionRemarks?: string,
-  ): Promise<ExamDutyRecord>;
+  /** Whether an HOD outside these people can decide for the department. */
+  hasOtherHod(departmentId: number, employeeIds: string[]): Promise<boolean>;
 
   countDutiesByFacultyInSession(
     sessionId: string,
@@ -267,42 +279,86 @@ export function createExamDutyRepository(
       });
     },
 
-    async createDuty(data) {
-      return prisma.examDuty.create({
-        data: {
-          sessionId: data.sessionId,
-          date: data.date,
-          sessionTime: data.sessionTime,
-          reportingTime: data.reportingTime,
-          roomId: data.roomId ?? null,
-          facultyId: data.facultyId,
-          role: data.role,
-          remarks: data.remarks ?? null,
-          status: 'ASSIGNED',
-        },
-        select: dutySelect,
-      });
+    async roomsExist(roomIds) {
+      const found = await prisma.room.count({ where: { id: { in: roomIds } } });
+      return found === roomIds.length;
     },
 
-    async updateDuty(id, data) {
-      return prisma.examDuty.update({
-        where: { id },
-        data,
+    async createDuties(duties) {
+      const created = await prisma.examDuty
+        .createManyAndReturn({ data: duties, select: { id: true } })
+        .catch((error: unknown) => {
+          // One duty per person and session: they were given another since.
+          if (!isUniqueViolation(error)) throw error;
+          throw new HttpError(
+            409,
+            'FACULTY_CLASH',
+            'Someone was given another exam duty at the same moment. Try again.',
+          );
+        });
+      const saved = await prisma.examDuty.findMany({
+        where: { id: { in: created.map(({ id }) => id) } },
         select: dutySelect,
       });
+      return duties.map(({ facultyId }) =>
+        saved.find((duty) => duty.facultyId === facultyId)!,
+      );
     },
 
-    async executeSwap(dutyId, targetFacultyId, decisionRemarks) {
-      return prisma.examDuty.update({
-        where: { id: dutyId },
-        data: {
-          facultyId: targetFacultyId,
-          status: 'SWAPPED',
-          swapStatus: 'APPROVED',
-          remarks: decisionRemarks ?? 'Swap approved and faculty reassigned',
-        },
-        select: dutySelect,
+    async updateSwap(
+      { id, facultyId, status, swapWithFacultyId },
+      data,
+      audit,
+    ) {
+      const view = (duty: {
+        status: ExamDutyStatus;
+        facultyId: string;
+        swapWithFacultyId: string | null;
+      }) => ({
+        status: duty.status,
+        facultyId: duty.facultyId,
+        swapWithFacultyId: duty.swapWithFacultyId,
       });
+      try {
+        return await prisma.$transaction(async (tx) => {
+          const { count } = await tx.examDuty.updateMany({
+            where: { id, facultyId, status, swapWithFacultyId },
+            data,
+          });
+          if (count === 0) return null;
+          const saved = await tx.examDuty.findUniqueOrThrow({
+            where: { id },
+            select: dutySelect,
+          });
+          await writeAudit(tx, {
+            ...audit,
+            resource: 'exam_duty',
+            resourceId: id,
+            before: view({ status, facultyId, swapWithFacultyId }),
+            after: view(saved),
+          });
+          return saved;
+        });
+      } catch (error) {
+        // One duty per person and session: they were given another since.
+        if (!isUniqueViolation(error)) throw error;
+        throw new HttpError(
+          409,
+          'TARGET_DUTY_CLASH',
+          'Substitute faculty already has an exam duty on this date and session.',
+        );
+      }
+    },
+
+    async hasOtherHod(departmentId, employeeIds) {
+      const others = await prisma.user.count({
+        where: {
+          status: 'ACTIVE',
+          role: { name: 'HOD' },
+          employee: { departmentId, id: { notIn: employeeIds } },
+        },
+      });
+      return others > 0;
     },
 
     async countDutiesByFacultyInSession(sessionId) {

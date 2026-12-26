@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DialogTitle } from '@/components/ui/dialog';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   useInfiniteQuery,
   useQuery,
@@ -25,10 +26,14 @@ import {
 } from 'lucide-react';
 import { useCan } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
+import { campusDayFromNow } from '@/lib/campusDate';
+import { cn } from '@/lib/utils';
 import { listEmployees } from '@/features/employees/api/employees';
 import {
+  cancelWorkAssignment,
   createWorkAssignments,
   fetchWorkAssignments,
+  getWorkAssignment,
   reviewWorkAssignment,
   updateWorkStatus,
   type WorkAssignment,
@@ -44,6 +49,10 @@ const CATEGORIES = [
   { key: 'OTHER', label: 'General / Other' },
 ];
 const FACULTY_PAGE_SIZE = 100;
+type WorkView = 'assigned-to-me' | 'assigned-by-me';
+
+/** End of the college day, three days from today. */
+const defaultDueDate = () => `${campusDayFromNow(3)}T17:00`;
 
 export default function WorkAssignmentsPage() {
   const { pending: actionPending, run: runAction } = usePendingAction();
@@ -52,22 +61,48 @@ export default function WorkAssignmentsPage() {
   const session = useSession();
   const myEmployeeId =
     session.status === 'signedIn' ? session.user.employeeId : null;
+  const myUserId = session.status === 'signedIn' ? session.user.id : null;
 
-  const [activeView, setActiveView] = useState<
-    'assigned-to-me' | 'assigned-by-me'
-  >(canAssign ? 'assigned-by-me' : 'assigned-to-me');
+  // Notifications link to /work-assignments?assignment=<id>.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedId = searchParams.get('assignment');
+  const linked = useQuery({
+    queryKey: ['work-assignments', 'one', linkedId],
+    queryFn: () => getWorkAssignment(linkedId!),
+    enabled: Boolean(linkedId),
+  });
+  const fallbackView: WorkView =
+    canAssign && linked.data?.assignedToId !== myEmployeeId
+      ? 'assigned-by-me'
+      : 'assigned-to-me';
+  const chosenView = searchParams.get('view');
+  const activeView: WorkView =
+    chosenView === 'assigned-to-me' ||
+    (chosenView === 'assigned-by-me' && canAssign)
+      ? chosenView
+      : fallbackView;
+  const setActiveView = (view: WorkView) =>
+    setSearchParams({ view }, { replace: true });
 
   const queryClient = useQueryClient();
   const work = useQuery({
     queryKey: ['work-assignments', activeView],
     queryFn: () => fetchWorkAssignments({ view: activeView, pageSize: 50 }),
+    // The linked assignment decides the view.
+    enabled: !linkedId || !linked.isPending,
   });
-  const assignments = work.data?.data ?? [];
+  const listed = work.data?.data ?? [];
+  // The linked assignment is always shown, even beyond the first 50.
+  const assignments =
+    linkedId && linked.data
+      ? [linked.data, ...listed.filter(({ id }) => id !== linkedId)]
+      : listed;
   const metrics = work.data?.metrics;
   // Modals state
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [showReviewModal, setShowReviewModal] = useState(false);
+  const [showCancelModal, setShowCancelModal] = useState(false);
   const [selectedTask, setSelectedTask] = useState<WorkAssignment | null>(null);
 
   const staff = useInfiniteQuery({
@@ -93,7 +128,7 @@ export default function WorkAssignmentsPage() {
     category: 'ADMINISTRATIVE',
     priority: 'NORMAL',
     assignedToIds: [] as string[],
-    dueDate: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 16),
+    dueDate: defaultDueDate(),
     attachmentUrl: '',
     attachmentName: '',
   }));
@@ -132,7 +167,7 @@ export default function WorkAssignmentsPage() {
         category: 'ADMINISTRATIVE',
         priority: 'NORMAL',
         assignedToIds: [],
-        dueDate: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 16),
+        dueDate: defaultDueDate(),
         attachmentUrl: '',
         attachmentName: '',
       });
@@ -202,6 +237,22 @@ export default function WorkAssignmentsPage() {
     } catch (err: unknown) {
       setActionError(
         err instanceof Error ? err.message : 'Failed to submit review.',
+      );
+    }
+  };
+
+  const handleCancelWork = async () => {
+    if (!selectedTask) return;
+    setActionError(null);
+    try {
+      await cancelWorkAssignment(selectedTask.id);
+      setShowCancelModal(false);
+      setSelectedTask(null);
+      setActionSuccess('Work cancelled.');
+      await loadData();
+    } catch (err: unknown) {
+      setActionError(
+        err instanceof Error ? err.message : 'Failed to cancel work.',
       );
     }
   };
@@ -308,6 +359,11 @@ export default function WorkAssignmentsPage() {
           )}
         </div>
 
+        {linkedId && linked.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            The linked assignment could not be opened. {linked.error.message}
+          </p>
+        )}
         {work.isError && (
           <div
             role="alert"
@@ -352,7 +408,12 @@ export default function WorkAssignmentsPage() {
             {assignments.map((task) => (
               <div
                 key={task.id}
-                className="flex flex-col justify-between gap-4 rounded-xl border bg-card p-5 transition-colors hover:bg-muted/20 md:flex-row md:items-center"
+                aria-current={task.id === linkedId || undefined}
+                className={cn(
+                  'flex flex-col justify-between gap-4 rounded-xl border bg-card p-5 transition-colors hover:bg-muted/20 md:flex-row md:items-center',
+                  task.id === linkedId &&
+                    'border-interactive bg-interactive-surface/40',
+                )}
               >
                 <div className="flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
@@ -381,6 +442,9 @@ export default function WorkAssignmentsPage() {
                     )}
                     {task.status === 'COMPLETED' && (
                       <StatusBadge status="Approved" label="Completed" />
+                    )}
+                    {task.status === 'CANCELLED' && (
+                      <StatusBadge status="Cancelled" />
                     )}
                   </div>
 
@@ -491,6 +555,22 @@ export default function WorkAssignmentsPage() {
                   )}
 
                   {/* Assigner Actions */}
+                  {activeView === 'assigned-by-me' &&
+                    task.assignedById === myUserId &&
+                    task.status !== 'COMPLETED' &&
+                    task.status !== 'CANCELLED' && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setActionError(null);
+                          setSelectedTask(task);
+                          setShowCancelModal(true);
+                        }}
+                      >
+                        Cancel work
+                      </Button>
+                    )}
                   {activeView === 'assigned-by-me' &&
                     task.status === 'SUBMITTED' &&
                     task.assignedToId !== myEmployeeId && (
@@ -659,7 +739,7 @@ export default function WorkAssignmentsPage() {
                         type="checkbox"
                         checked={assignForm.assignedToIds.includes(emp.id)}
                         onChange={() => toggleAssignee(emp.id)}
-                        className="rounded text-indigo-600"
+                        className="rounded text-interactive"
                       />
                       <span className="font-medium text-slate-800 dark:text-slate-200">
                         {emp.firstName} {emp.lastName}
@@ -775,7 +855,7 @@ export default function WorkAssignmentsPage() {
             className="p-6 sm:max-w-md"
           >
             <DialogTitle className="text-lg font-bold flex items-center gap-2">
-              <Send className="w-5 h-5 text-indigo-600" />
+              <Send className="w-5 h-5 text-interactive" />
               Submit Completed Work
             </DialogTitle>
             <p className="text-xs text-muted-foreground mt-1">
@@ -855,6 +935,44 @@ export default function WorkAssignmentsPage() {
           </WorkflowDialog>
         )}
 
+        {/* Cancel Work Modal */}
+        {showCancelModal && selectedTask && (
+          <WorkflowDialog
+            error={actionError}
+            busy={actionPending}
+            onDismiss={() => setShowCancelModal(false)}
+            className="p-6 sm:max-w-md"
+          >
+            <DialogTitle className="text-lg font-semibold">
+              Cancel this work?
+            </DialogTitle>
+            <p className="mt-2 text-sm text-muted-foreground">
+              “{selectedTask.title}” will be cancelled and{' '}
+              {selectedTask.assignedTo?.firstName}{' '}
+              {selectedTask.assignedTo?.lastName} will be told. This cannot be
+              undone.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={actionPending}
+                onClick={() => setShowCancelModal(false)}
+              >
+                Keep work
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={actionPending}
+                onClick={() => void runAction(handleCancelWork)}
+              >
+                Cancel work
+              </Button>
+            </div>
+          </WorkflowDialog>
+        )}
+
         {/* Review Submission Modal */}
         {showReviewModal && selectedTask && (
           <WorkflowDialog
@@ -884,7 +1002,7 @@ export default function WorkAssignmentsPage() {
                     href={selectedTask.submissionAttachmentUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-indigo-600 hover:underline font-semibold"
+                    className="text-interactive hover:underline font-semibold"
                   >
                     View Submitted Document / Link ↗
                   </a>

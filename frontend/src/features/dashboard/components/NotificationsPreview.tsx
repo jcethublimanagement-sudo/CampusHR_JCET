@@ -6,9 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { listNotifications } from '@/features/notifications/api/notifications';
+import { useNotificationActions } from '@/features/notifications/hooks/useNotificationActions';
 import { iconFor, timeAgo } from '@/features/notifications/utils/notifications';
 
 export function NotificationsPreview() {
+  const { open } = useNotificationActions();
   const latest = useQuery({
     queryKey: ['notifications', 'latest'],
     queryFn: () => listNotifications(undefined, 5),
@@ -43,12 +45,25 @@ export function NotificationsPreview() {
             {shown.map((notification) => {
               const Icon = iconFor(notification.kind);
               return (
-                <li key={notification.id}>
+                <li key={notification.id} className="relative">
                   <span className="update-icon">
                     <Icon aria-hidden="true" />
                   </span>
                   <div>
-                    <p>{notification.body}</p>
+                    <p>
+                      {notification.link ? (
+                        // The button covers the whole item.
+                        <button
+                          type="button"
+                          className="cursor-pointer text-left after:absolute after:inset-0 hover:underline"
+                          onClick={() => open(notification)}
+                        >
+                          {notification.body}
+                        </button>
+                      ) : (
+                        notification.body
+                      )}
+                    </p>
                     <span>
                       {timeAgo(notification.createdAt)} · {notification.title}
                     </span>

@@ -201,7 +201,8 @@ export type NotificationRoute =
   | `/leave/${string}`
   | '/calendar'
   | '/circulars'
-  | '/helpdesk';
+  | '/helpdesk'
+  | '/class-swaps';
 
 export const UUID_PARAM_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -226,6 +227,11 @@ export function homeNotificationRoute(
     return '/(tabs)';
   }
   if (path === '/substitution') {
+    if (
+      params.get('view') === 'swaps' &&
+      canReadHome(user, 'substitution.read')
+    )
+      return '/class-swaps';
     if (canReadHome(user, 'substitution.assign') && canAccessApprovals(user)) {
       return '/leave/coverage';
     }

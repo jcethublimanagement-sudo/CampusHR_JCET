@@ -8,6 +8,7 @@ import { isWriteConflict } from '../../common/write-conflict.js';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
 import { requirePermission } from '../../middleware/auth.js';
 import type { Access, AuthService } from '../auth/auth.service.js';
+import { hasFullAccess } from '../auth/permissions.js';
 import type { Notifier } from '../notifications/notifications.service.js';
 
 const access = (res: Response) => res.locals.access as Access;
@@ -42,6 +43,21 @@ const delegationInclude = {
     select: { id: true, employeeCode: true, firstName: true, lastName: true },
   },
 } as const;
+
+/** Why the HOD is away can be private, so it is not for all staff. */
+const maySeeReason = (
+  actor: Access,
+  row: {
+    departmentId: number;
+    hodEmployeeId: string | null;
+    actingEmployeeId: string;
+  },
+) =>
+  hasFullAccess(actor.role) ||
+  actor.role === 'HR Admin' ||
+  (actor.role === 'HOD' && actor.departmentId === row.departmentId) ||
+  (actor.employeeId !== null &&
+    [row.hodEmployeeId, row.actingEmployeeId].includes(actor.employeeId));
 
 /** The stored status never changes when the dates pass, so work it out. */
 const withStatusToday = <
@@ -103,7 +119,13 @@ export function createActingHodRouter(
         orderBy: [{ status: 'asc' }, { startDate: 'desc' }],
         take: 100,
       });
-      res.json({ data: rows.map(withStatusToday) });
+      res.json({
+        data: rows.map((row) =>
+          withStatusToday(
+            maySeeReason(actor, row) ? row : { ...row, reason: null },
+          ),
+        ),
+      });
     })
     .post('/', ...canDelegate, async (req, res) => {
       const actor = access(res);

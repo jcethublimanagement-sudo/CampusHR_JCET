@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { campusDay } from '../../common/campus-time.js';
 
 // Whole or half days.
 const days = (max: number) =>
@@ -132,7 +133,7 @@ export const rolloverQuerySchema = z.object({
     .int()
     .min(2020)
     .max(2100)
-    .default(new Date().getUTCFullYear()),
+    .default(() => campusDay().getUTCFullYear()),
   targetYear: z.coerce.number().int().min(2020).max(2100).optional(),
   departmentId: z.coerce.number().int().positive().optional(),
 });
@@ -145,5 +146,9 @@ export const rolloverExecuteSchema = z
     departmentId: z.number().int().positive().optional(),
     notes: z.string().trim().max(500).optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ fromYear, toYear }) => toYear === fromYear + 1, {
+    message: 'Leave can only move into the next year.',
+    path: ['toYear'],
+  });
 export type RolloverExecuteInput = z.infer<typeof rolloverExecuteSchema>;

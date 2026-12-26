@@ -30,7 +30,12 @@ import {
   type OnDutyCategory,
   type OnDutyStatus,
 } from '../lib/on-duty-api';
-import { canReadHome, UUID_PARAM_RE as UUID_RE } from '../lib/home-api';
+import { DateField } from '../components/ui/DateField';
+import {
+  campusClock,
+  canReadHome,
+  UUID_PARAM_RE as UUID_RE,
+} from '../lib/home-api';
 import { Icon } from '../components/ui/Icon';
 import { Skeleton } from '../components/ui/Skeleton';
 import { getAppearance, subscribeAppearance, theme } from '../lib/theme';
@@ -131,12 +136,8 @@ export default function OnDutyScreen() {
   );
   const [title, setTitle] = useState('');
   const [venue, setVenue] = useState('');
-  const [startDate, setStartDate] = useState(
-    new Date().toISOString().split('T')[0]!,
-  );
-  const [endDate, setEndDate] = useState(
-    new Date().toISOString().split('T')[0]!,
-  );
+  const [startDate, setStartDate] = useState(campusClock().date);
+  const [endDate, setEndDate] = useState(campusClock().date);
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const submitLock = useRef(false);
@@ -250,7 +251,7 @@ export default function OnDutyScreen() {
       alert(
         error instanceof Error
           ? error.message
-          : 'Failed to upload certificate.',
+          : 'Certificate link not saved. Try again.',
       );
     } finally {
       submitLock.current = false;
@@ -529,7 +530,7 @@ export default function OnDutyScreen() {
                   {r.attendanceCertificateUrl ? (
                     <View style={styles.certBadge}>
                       <Text style={styles.certBadgeText}>
-                        ✓ Valuation Certificate Uploaded
+                        ✓ Certificate link added
                       </Text>
                     </View>
                   ) : null}
@@ -582,7 +583,7 @@ export default function OnDutyScreen() {
                           }}
                         >
                           <Text style={styles.certBtnText}>
-                            + Upload Certificate
+                            + Add certificate link
                           </Text>
                         </Pressable>
                       )}
@@ -622,31 +623,29 @@ export default function OnDutyScreen() {
             >
               <Text style={styles.inputLabel}>Duty Category</Text>
               <View style={styles.pickerRow}>
-                {(
-                  [
-                    'UNIVERSITY_VALUATION',
-                    'EXTERNAL_EXAMINER',
-                    'CONFERENCE_SEMINAR',
-                    'BOS_BOE_MEETING',
-                  ] as OnDutyCategory[]
-                ).map((cat) => (
-                  <Pressable
-                    key={cat}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: category === cat }}
-                    style={[styles.chip, category === cat && styles.chipActive]}
-                    onPress={() => setCategory(cat)}
-                  >
-                    <Text
+                {(Object.keys(CATEGORY_LABELS) as OnDutyCategory[]).map(
+                  (cat) => (
+                    <Pressable
+                      key={cat}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: category === cat }}
                       style={[
-                        styles.chipText,
-                        category === cat && styles.chipTextActive,
+                        styles.chip,
+                        category === cat && styles.chipActive,
                       ]}
+                      onPress={() => setCategory(cat)}
                     >
-                      {CATEGORY_LABELS[cat]}
-                    </Text>
-                  </Pressable>
-                ))}
+                      <Text
+                        style={[
+                          styles.chipText,
+                          category === cat && styles.chipTextActive,
+                        ]}
+                      >
+                        {CATEGORY_LABELS[cat]}
+                      </Text>
+                    </Pressable>
+                  ),
+                )}
               </View>
 
               <Text style={styles.inputLabel}>Duty Title / Assignment *</Text>
@@ -671,25 +670,19 @@ export default function OnDutyScreen() {
 
               <View style={styles.twoCol}>
                 <View style={styles.col}>
-                  <Text style={styles.inputLabel}>
-                    Start Date (YYYY-MM-DD) *
-                  </Text>
-                  <TextInput
-                    accessibilityLabel="Start date"
-                    style={styles.input}
+                  <DateField
+                    label="Start date"
                     value={startDate}
                     onChangeText={setStartDate}
-                    placeholder="YYYY-MM-DD"
+                    disabled={submitting}
                   />
                 </View>
                 <View style={styles.col}>
-                  <Text style={styles.inputLabel}>End Date (YYYY-MM-DD) *</Text>
-                  <TextInput
-                    accessibilityLabel="End date"
-                    style={styles.input}
+                  <DateField
+                    label="End date"
                     value={endDate}
                     onChangeText={setEndDate}
-                    placeholder="YYYY-MM-DD"
+                    disabled={submitting}
                   />
                 </View>
               </View>
@@ -862,7 +855,7 @@ export default function OnDutyScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* MODAL: UPLOAD ATTENDANCE CERTIFICATE */}
+      {/* MODAL: CERTIFICATE LINK */}
       <Modal
         visible={showCertModal}
         animationType="slide"
@@ -877,19 +870,19 @@ export default function OnDutyScreen() {
         >
           <View style={styles.modalCard} accessibilityViewIsModal>
             <Text accessibilityRole="header" style={styles.modalTitle}>
-              Upload Attendance Certificate
+              Add certificate link
             </Text>
             <Text style={styles.modalSubtitle}>
-              Attach verification certificate issued by evaluation center.
+              Paste a link to the attendance certificate.
             </Text>
 
             <Text style={[styles.inputLabel, { marginTop: theme.spacing.md }]}>
-              Certificate Document URL *
+              Certificate link *
             </Text>
             <TextInput
               accessibilityLabel="Certificate link"
               style={styles.input}
-              placeholder="e.g. https://campushr-docs.jcet.edu/certificates/od-valuation-01.pdf"
+              placeholder="https://"
               placeholderTextColor={theme.colors.mutedForeground}
               value={certificateUrl}
               onChangeText={setCertificateUrl}
@@ -909,7 +902,7 @@ export default function OnDutyScreen() {
                 disabled={submitting}
               >
                 <Text style={styles.modalSubmitText}>
-                  {submitting ? 'Uploading...' : 'Save Certificate'}
+                  {submitting ? 'Saving...' : 'Add certificate link'}
                 </Text>
               </Pressable>
             </View>

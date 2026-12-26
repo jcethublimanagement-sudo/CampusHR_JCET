@@ -721,7 +721,8 @@ export async function decideLeaveRequest(
         'Keep the note within 500 characters.',
       );
     const data = await writeLeave(
-      `/leave/requests/${requestId}/${action}`,
+      // The server has one approve route; a recommendation is the HOD's approval.
+      `/leave/requests/${requestId}/${isReject ? 'reject' : 'approve'}`,
       'PATCH',
       { note: note?.trim() },
     );
@@ -732,9 +733,7 @@ export async function decideLeaveRequest(
       ) ||
       (isReject
         ? data.status !== 'REJECTED'
-        : isRecommend
-          ? data.status !== 'PENDING'
-          : !['PENDING', 'APPROVED'].includes(data.status))
+        : !['PENDING', 'APPROVED'].includes(data.status))
     )
       throw new Error(
         'The server did not confirm this decision. Refresh requests.',

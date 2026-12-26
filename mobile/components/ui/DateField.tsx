@@ -52,12 +52,14 @@ export function DateField({
         <>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${label}, ${value}`}
+            accessibilityLabel={`${label}, ${value || 'Choose a date'}`}
             onPress={() => setOpen(true)}
             disabled={disabled}
             style={styles.picker}
           >
-            <Text style={styles.value}>{value}</Text>
+            <Text style={[styles.value, !value && styles.empty]}>
+              {value || 'Choose a date'}
+            </Text>
           </Pressable>
           {open && picker}
         </>
@@ -82,4 +84,5 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.input,
   },
   value: { fontSize: theme.typography.body, color: theme.colors.foreground },
+  empty: { color: theme.colors.mutedForeground },
 });

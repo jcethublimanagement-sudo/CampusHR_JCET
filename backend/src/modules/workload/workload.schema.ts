@@ -6,10 +6,10 @@ export const workloadListSchema = z.object({
 export type WorkloadListQuery = z.infer<typeof workloadListSchema>;
 
 // A week has at most 6 days × 12 periods.
-const hours = z.number().int().min(0).max(72);
+export const weeklyHoursSchema = z.number().int().min(0).max(72);
 
 export const thresholdInputSchema = z
-  .object({ minHours: hours, maxHours: hours })
+  .object({ minHours: weeklyHoursSchema, maxHours: weeklyHoursSchema })
   .strict()
   .refine((band) => band.minHours <= band.maxHours, {
     message: 'The minimum cannot be above the maximum.',

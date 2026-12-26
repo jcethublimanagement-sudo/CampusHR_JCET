@@ -84,7 +84,7 @@ const actions = [
     label: 'Send Notification',
     icon: Send,
     path: '/notifications',
-    permission: 'notification.read',
+    permission: 'announcement.send',
   },
 ];
 

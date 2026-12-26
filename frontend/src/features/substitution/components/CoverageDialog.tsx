@@ -79,6 +79,7 @@ export function CoverageDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         className="workflow-confirmation"
+        onInteractOutside={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           restoreFocus();

@@ -2,7 +2,7 @@
 
 ## Authentication
 
-- Password hashing with Argon2 or bcrypt
+- Password hashing with bcrypt
 - Short-lived access tokens
 - Refresh token rotation
 - Logout token revocation strategy
@@ -27,7 +27,7 @@ Both reuse the same hashed session store, rotation/replay protection, revocation
 - Payload size limits
 - Input validation
 - SQL injection protection via ORM
-- Secure file upload validation
+- Every `/api/v1` reply is sent with `Cache-Control: no-store`
 
 ## Sensitive Data
 
@@ -36,8 +36,8 @@ encrypt or mask. Do not add them.
 
 | Private information                                                                      | Who can read it                                                                                                      | What the audit log keeps                                                                 |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Personal details (`employee_personal_details`)                                           | HR Admin, Super Admin and the person                                                                                 | Each view of someone else's details, each change (field names only) and each import      |
-| AISHE worksheet (CSV with personal details)                                              | HR Admin and Super Admin                                                                                             | Each download, with the date and number of teachers                                      |
+| Personal details (`employee_personal_details`)                                           | HR Admin, the Principal, Super Admin and the person                                                                  | Each view of someone else's details, each change (field names only) and each import      |
+| AISHE worksheet (CSV with personal details)                                              | HR Admin, the Principal and Super Admin                                                                              | Each download, with the date and number of teachers                                      |
 | Probation, contract and retirement dates                                                 | HR Admin, Super Admin, the Principal and the person                                                                  | Each change, with the dates                                                              |
 | Exit reason and decision note                                                            | HR Admin, Super Admin, the Principal and an HOD who may decide it. The leaver sees them only if they raised the exit | Type, dates, status and section. Only whether the reason or note changed, never the text |
 | Maternity and paternity leave: reason, certificate number, cover note and decision notes | The applicant, HR Admin, Super Admin and that request's approver roles                                               | The request without these details                                                        |
@@ -49,12 +49,12 @@ whose class is affected can see it. Its number of days comes from the dates only
 The Principal and Super Admin can read the audit log, which is why it holds names
 of fields and not their values.
 
-- HOD and Principal cannot see other people's personal details, including
-  emergency contacts.
+- An HOD cannot see other people's personal details, including emergency
+  contacts. The Principal can, by JCET's decision of 26 December 2026.
+- Why an HOD is away is shown only to HR Admin, the Principal, Super Admin, that
+  department's HOD and the Acting HOD. Everyone else sees the names and dates.
 - A view of someone else's details is recorded before the reply is sent. If it
   cannot be recorded, nothing is returned.
-- Replies with personal details, exits, the AISHE worksheet or the confidential
-  report are sent with `Cache-Control: no-store`.
 - Error messages about personal details never repeat the value that was sent.
 - Exit notices are also emailed, so they never give the type, reason or note.
 - No-dues notes are visible to everyone who can open that exit, including the
@@ -77,12 +77,37 @@ audit-logged.
 
 ## Protected logins
 
-Only a Super Admin can archive, or complete the exit of, someone whose login role
-is Super Admin, Principal or HOD. Only a Super Admin can change those logins.
+Only the Principal or a Super Admin can archive, or complete the exit of, someone
+whose login role is Super Admin, Principal or HOD. Only they can change those
+logins, including the email.
 Nobody can archive themselves, or decide, edit, clear or complete their own exit.
 All of these answer 403.
 The rule looks at the login role, not the HOD post. HR Admin can still edit the
-employee record of these people; that change is audit-logged.
+rest of the employee record of these people; that change is audit-logged.
+
+Changing the email on a staff record also changes the login's email. The person
+is signed out everywhere and open reset codes stop working, so whoever holds the
+old address cannot reset the password.
+
+## Password reset and notices
+
+- A new reset code does not cancel earlier ones. Each lasts 10 minutes, allows
+  five tries, and stops working once the password or the email changes.
+- The college's daily limit counts only emails to real accounts. When it is
+  reached, the reply stays the same and no email is sent.
+- Someone who knows a person's email can still use up that person's five
+  requests an hour, and someone who knows many can still use up the daily limit.
+- After a password change, a reset, or a new password from HR, the person gets an
+  email with the time. It needs `RESEND_API_KEY`, and never has the password or a
+  code.
+
+## Attendance machines
+
+The eSSL protocol has no real sign-in: a machine is known only by its serial
+number, which anyone at the keypad can read. `ESSL_RELAY_SECRET` closes this for
+machines that use the relay. See [ESSL_ADMS_SETUP.md](../deploy/ESSL_ADMS_SETUP.md)
+for what remains. Staff cannot mark their own punch as a machine scan or an HR
+entry.
 
 ## Audit
 
@@ -94,7 +119,7 @@ Mandatory audit logs for:
 
 ## Mobile attendance
 
-IOS-006 adds optional explicit punch actions and a UTC date expectation. Conditional database writes prevent duplicate/concurrent explicit check-ins from turning into check-outs or overwriting recorded timestamps. Existing web toggle payloads remain supported. Own attendance/correction lists fail closed when the caller lacks an employee link; department lists fail closed without a department. An optional correction employee filter is combined with role scope, never used to bypass it. No migration or new permission is required.
+IOS-006 adds optional explicit punch actions and a UTC date expectation. Conditional database writes prevent duplicate/concurrent explicit check-ins from turning into check-outs or overwriting recorded timestamps. Existing web toggle payloads remain supported. Own attendance/correction lists fail closed when the caller lacks an employee link; department lists fail closed without a department. An Acting HOD reads one more thing: the stored day of a correction that waits for their decision. An optional correction employee filter is combined with role scope, never used to bypass it. No migration or new permission is required.
 
 ## Remote push
 
@@ -114,9 +139,3 @@ Already accepted provider deliveries cannot be recalled, and offline logout cann
 confirm revocation. Document these limits and Expo/APNs data processing before
 release. `PUSH_ENABLED` defaults off; enhanced Expo push security uses a server-only
 `EXPO_ACCESS_TOKEN`. Never include it in mobile public configuration.
-
-## Private document access (IOS-011)
-
-Document bytes require Bearer authentication and the record-level `document.read` scope at `/api/v1/documents/:id/content` (GET/HEAD). The former public uploads prefix returns 404. File locators must stay inside the document upload directory; symlinks/non-files, unsupported signatures and oversized files are refused. Responses disable caching and MIME sniffing. Uploads validate metadata, calendar dates, size, signature and extension, and remove rejected copies. Uncertain database outcomes retain private bytes for reconciliation, preventing deletion of a possibly committed document. Own-scope list/count cannot fall back to all employees when an account lacks an employee link.
-
-Web previews fetch authenticated blobs and release object URLs; an account change invalidates an in-flight download. Native previews disable WebView cache/cookies/JavaScript and external navigation. Native picker copies are cleaned before session restoration/login and on form/account lifecycle changes. Device-level verification remains IOS-012/013; server disk persistence, backup and malware scanning remain deployment concerns. No IOS-011 schema migration is needed.

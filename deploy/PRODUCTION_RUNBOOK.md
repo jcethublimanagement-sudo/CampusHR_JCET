@@ -43,7 +43,7 @@ If you must go back, see the rollback steps in section 4.
 9. Is it right that the reason for medical leave stays visible to approvers, HR and the Principal, as before? Only maternity and paternity reasons are hidden.
 10. May HR still archive an ordinary staff member without an exit? CampusHR only advises against it.
 11. Is it right that the Principal's own appraisal stays on paper?
-12. May HR edit an HOD's or the Principal's employee record? They can today, but cannot archive them or change their logins.
+12. May HR edit an HOD's or the Principal's employee record? They can today, but cannot archive them, change their logins or change their email.
 
 ---
 
@@ -94,7 +94,7 @@ Set Node.js Version to **`24.x`** in **Vercel → Settings → General**, align 
 | --- | :---: | --- |
 | `DATABASE_URL` | Yes | Railway PostgreSQL **public TCP proxy** URL (`postgresql://...proxy.rlwy.net:...`) |
 | `JWT_ACCESS_SECRET` | Yes | Random 32+ character secret signing short-lived access JWTs |
-| `CORS_ORIGIN` | Yes | Exact production HTTPS origin (e.g., `https://campushr-jcet.vercel.app` or `https://hr.jcethbl.edu.in`) |
+| `CORS_ORIGIN` | Yes | Exact production HTTPS origin (e.g., `https://campushr-jcet-rust.vercel.app` or `https://hr.jcethbl.edu.in`) |
 | `VITE_API_URL` | Yes | `/api/v1` (same-origin path for `SameSite=Strict` refresh cookies) |
 | `CRON_SECRET` | Yes | 16+ char secret authorizing Vercel's daily `GET /api/v1/cron/cleanup` job (`0 21 * * *` UTC / `02:30 IST`). Without it the job answers `503`: no HR reminders, no yearly leave-policy copy, no clean-up |
 | `RESEND_API_KEY` | Recommended | Live Resend API key for password reset OTPs and notification emails |
@@ -102,6 +102,7 @@ Set Node.js Version to **`24.x`** in **Vercel → Settings → General**, align 
 | `PASSWORD_RESET_ENABLED` | Optional | Set `true` once `RESEND_API_KEY` and DNS-verified `RESEND_FROM` are active |
 | `SIGNUP_CODE` | Optional | College code (8+ characters) that opens the public `/create-account` page. Needs `RESEND_API_KEY` and a verified `RESEND_FROM`; without them the page says it is not open. New accounts per day are capped by `PASSWORD_RESET_DAILY_LIMIT` (80) |
 | `ESSL_ALLOWED_SNS` | Optional | Comma-separated campus eSSL ADMS terminal serial numbers (`/iclock/*`) |
+| `ESSL_RELAY_SECRET` | Recommended with the relay | Shared secret (16+ characters) that `scripts/essl-relay.mjs` sends. When set, `/iclock/*` refuses requests without it. Set it on the relay computer first; see [ESSL_ADMS_SETUP.md](ESSL_ADMS_SETUP.md) |
 | `BIOMETRIC_SYNC_SECRET` | Optional | Secret header for LAN biometric bridge (`POST /api/v1/attendance/biometric/sync`) |
 | `MIN_MOBILE_VERSION` | Optional | Minimum supported Android APK semver (default `1.0.0`) |
 | `MOBILE_APK_URL` | Optional | HTTPS download link surfaced in the mobile update banner when an APK is outdated |
@@ -166,7 +167,7 @@ pg_restore --clean --if-exists --no-owner --no-privileges \
   --dbname="${ISOLATED_DATABASE_URL}" \
   "${BACKUP_DIR}/campushr.pgdump"
 
-DATABASE_URL="${ISOLATED_DATABASE_URL}" npx --prefix backend prisma migrate status
+(cd backend && DATABASE_URL="${ISOLATED_DATABASE_URL}" npx prisma migrate status)
 DATABASE_URL="${ISOLATED_DATABASE_URL}" psql "${ISOLATED_DATABASE_URL}" \
   -c "SELECT count(*) AS employees FROM employees; SELECT count(*) AS users FROM users;"
 ```

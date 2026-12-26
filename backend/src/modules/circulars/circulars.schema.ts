@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalHttpsLink } from '../https-link.js';
 
 export const circularCategorySchema = z.enum([
   'ACADEMIC',
@@ -30,7 +31,7 @@ export const createCircularSchema = z
     priority: circularPrioritySchema.default('NORMAL'),
     targetAudience: circularAudienceSchema.default('ALL'),
     targetDepartmentId: z.number().int().positive().optional().nullable(),
-    attachmentUrl: z.string().trim().optional().nullable(),
+    attachmentUrl: optionalHttpsLink,
     attachmentName: z.string().trim().max(120).optional().nullable(),
     isPublished: z.boolean().default(true),
     expiresAt: z.iso.date().optional().nullable(),
@@ -57,6 +58,7 @@ export const updateCircularSchema = z.object({
   priority: circularPrioritySchema.optional(),
   targetAudience: circularAudienceSchema.optional(),
   targetDepartmentId: z.number().int().positive().optional().nullable(),
+  // Checked in the service, so an old saved link does not block other edits.
   attachmentUrl: z.string().trim().optional().nullable(),
   attachmentName: z.string().trim().max(120).optional().nullable(),
   isPublished: z.boolean().optional(),

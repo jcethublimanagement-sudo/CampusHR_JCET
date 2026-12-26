@@ -89,7 +89,10 @@ export function CorrectionRequestDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[460px]">
+      <DialogContent
+        className="sm:max-w-[460px]"
+        onInteractOutside={(event) => event.preventDefault()}
+      >
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>Request Attendance Correction</DialogTitle>

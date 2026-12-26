@@ -49,8 +49,19 @@ export interface WorkAssignmentService {
     access: Access,
     id: string,
     rawInput: ReviewWorkInput,
+    ip?: string,
+  ): Promise<WorkAssignmentRecord>;
+  cancelAssignment(
+    access: Access,
+    id: string,
+    ip?: string,
   ): Promise<WorkAssignmentRecord>;
 }
+
+const OPEN_STATUSES: WorkAssignmentRecord['status'][] = [
+  'ASSIGNED',
+  'IN_PROGRESS',
+];
 
 export function createWorkAssignmentService(
   repo: WorkAssignmentRepository,
@@ -59,6 +70,28 @@ export function createWorkAssignmentService(
   const isOwnDepartment = (access: Access, assignment: WorkAssignmentRecord) =>
     access.departmentId !== null &&
     assignment.assignedTo.departmentId === access.departmentId;
+
+  /** Saves the change unless someone else changed the status first. */
+  async function change(
+    assignment: WorkAssignmentRecord,
+    data: Parameters<typeof repo.updateAssignment>[2],
+    audit?: Parameters<typeof repo.updateAssignment>[3],
+  ) {
+    const updated = await repo.updateAssignment(
+      assignment.id,
+      assignment.status,
+      data,
+      audit,
+    );
+    if (!updated) {
+      throw new HttpError(
+        409,
+        'CONFLICT',
+        'This work has changed. Refresh and try again.',
+      );
+    }
+    return updated;
+  }
 
   return {
     async createAssignments(access, rawInput) {
@@ -97,22 +130,19 @@ export function createWorkAssignmentService(
         }
       }
 
-      const createdAssignments: WorkAssignmentRecord[] = [];
-      for (const employeeId of input.assignedToIds) {
-        createdAssignments.push(
-          await repo.createAssignment({
-            title: input.title,
-            description: input.description,
-            category: input.category,
-            priority: input.priority,
-            assignedById: access.userId,
-            assignedToId: employeeId,
-            dueDate,
-            attachmentUrl: input.attachmentUrl ?? null,
-            attachmentName: input.attachmentName ?? null,
-          }),
-        );
-      }
+      const createdAssignments = await repo.createAssignments(
+        {
+          title: input.title,
+          description: input.description,
+          category: input.category,
+          priority: input.priority,
+          assignedById: access.userId,
+          dueDate,
+          attachmentUrl: input.attachmentUrl ?? null,
+          attachmentName: input.attachmentName ?? null,
+        },
+        input.assignedToIds,
+      );
 
       if (notifier) {
         const priorityTag =
@@ -125,6 +155,7 @@ export function createWorkAssignmentService(
           day: '2-digit',
           month: 'short',
           year: 'numeric',
+          timeZone: 'Asia/Kolkata',
         });
         await notifier.notifyEmployees(
           createdAssignments.map((assignment) => ({
@@ -239,7 +270,25 @@ export function createWorkAssignmentService(
         );
       }
 
-      const updateData: Parameters<typeof repo.updateAssignment>[1] = {
+      if (
+        input.status === 'SUBMITTED' &&
+        assignment.assignedToId !== access.employeeId
+      ) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'Only the person given this work can submit it.',
+        );
+      }
+      if (!OPEN_STATUSES.includes(assignment.status)) {
+        throw new HttpError(
+          409,
+          'CONFLICT',
+          'This work was already submitted, completed or cancelled.',
+        );
+      }
+
+      const updateData: Parameters<typeof repo.updateAssignment>[2] = {
         status: input.status,
       };
 
@@ -250,25 +299,26 @@ export function createWorkAssignmentService(
         updateData.submittedAt = new Date();
       }
 
-      const updated = await repo.updateAssignment(id, updateData);
+      const updated = await change(assignment, updateData);
 
       // Notify the assigner when work is submitted
       if (input.status === 'SUBMITTED' && notifier) {
-        const assignerEmpId = assignment.assignedBy.employee?.id;
-        if (assignerEmpId) {
-          await notifier.notifyEmployee(assignerEmpId, {
+        // By login: an admin who assigns work may have no staff record.
+        await notifier.notifyUsers(
+          { id: assignment.assignedById, status: 'ACTIVE' },
+          {
             kind: 'work.submitted',
             title: 'Work Submitted for Review',
             body: `${assignment.assignedTo.firstName} ${assignment.assignedTo.lastName} has submitted work for "${assignment.title}".`,
             link: `/work-assignments?assignment=${id}`,
-          });
-        }
+          },
+        );
       }
 
       return updated;
     },
 
-    async reviewAssignment(access, id, rawInput) {
+    async reviewAssignment(access, id, rawInput, ip) {
       const input = reviewWorkSchema.parse(rawInput);
       const assignment = await repo.findAssignmentById(id);
       if (!assignment) {
@@ -310,12 +360,22 @@ export function createWorkAssignmentService(
       }
 
       const isApprove = input.decision === 'APPROVE';
-      const updated = await repo.updateAssignment(id, {
-        status: isApprove ? 'COMPLETED' : 'IN_PROGRESS',
-        reviewedAt: new Date(),
-        completedAt: isApprove ? new Date() : null,
-        reviewFeedback: input.feedback ?? null,
-      });
+      const updated = await change(
+        assignment,
+        {
+          status: isApprove ? 'COMPLETED' : 'IN_PROGRESS',
+          reviewedAt: new Date(),
+          completedAt: isApprove ? new Date() : null,
+          reviewFeedback: input.feedback ?? null,
+        },
+        {
+          actorUserId: access.userId,
+          action: isApprove
+            ? 'work_assignment.approve'
+            : 'work_assignment.request_revision',
+          ip,
+        },
+      );
 
       if (notifier) {
         await notifier.notifyEmployee(assignment.assignedToId, {
@@ -331,6 +391,49 @@ export function createWorkAssignmentService(
       }
 
       return updated;
+    },
+
+    async cancelAssignment(access, id, ip) {
+      const assignment = await repo.findAssignmentById(id);
+      if (!assignment) {
+        throw new HttpError(404, 'NOT_FOUND', 'Work assignment not found.');
+      }
+      const isAssigner = assignment.assignedById === access.userId;
+      const isOwnWork = assignment.assignedToId === access.employeeId;
+      if (!isAssigner && (access.scope !== 'all' || isOwnWork)) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'Only the person who gave this work can cancel it.',
+        );
+      }
+      if (
+        assignment.status === 'COMPLETED' ||
+        assignment.status === 'CANCELLED'
+      ) {
+        throw new HttpError(
+          409,
+          'CONFLICT',
+          'This work was already completed or cancelled.',
+        );
+      }
+
+      const cancelled = await change(
+        assignment,
+        { status: 'CANCELLED' },
+        {
+          actorUserId: access.userId,
+          action: 'work_assignment.cancel',
+          ip,
+        },
+      );
+      await notifier?.notifyEmployee(assignment.assignedToId, {
+        kind: 'work.cancelled',
+        title: 'Work Cancelled',
+        body: `You no longer need to do "${assignment.title}".`,
+        link: `/work-assignments?assignment=${id}`,
+      });
+      return cancelled;
     },
   };
 }

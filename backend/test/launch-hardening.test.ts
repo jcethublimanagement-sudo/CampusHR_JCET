@@ -274,7 +274,7 @@ test('on-duty apply and approval exclude calendar holidays when AcademicCalendar
     async findById() {
       return stored;
     },
-    async transition(_id, _fromStatus, update, attendance) {
+    async transition(_id, _fromStatus, update, _audit, attendance) {
       if (!stored) return null;
       if (attendance) {
         creditedDates = attendance.dates.map((d) =>
@@ -438,17 +438,15 @@ test('settings GET overlays live workload thresholds & academic year, PATCH sync
         return {};
       },
     },
-    async $transaction(work: (tx: unknown) => Promise<unknown>) {
+    async $transaction(
+      work: (tx: unknown) => Promise<unknown>,
+    ): Promise<unknown> {
       return work({
+        ...prisma,
         async $executeRaw() {
           if (policyCopyFails) throw new Error('copy failed');
           policyCopies += 1;
           return 12;
-        },
-        auditLog: {
-          async create() {
-            return {};
-          },
         },
       });
     },

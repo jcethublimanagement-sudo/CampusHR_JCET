@@ -391,14 +391,39 @@ const departmentCorrectionSchema = correctionSchema.extend({
     departmentId: z.number(),
     department: z.object({ name: z.string() }),
   }),
+  // Sent by newer servers; older ones leave it out.
+  canDecide: z.boolean().optional(),
+  // The day as stored now, sent with pending requests by newer servers.
+  attendance: attendanceSchema
+    .pick({ status: true, checkIn: true, checkOut: true })
+    .nullable()
+    .optional(),
 });
 
 export type DepartmentCorrection = z.infer<typeof departmentCorrectionSchema>;
+
+/** Nobody decides their own request, and the server may rule out others. */
+export const canDecideCorrection = (
+  correction: DepartmentCorrection,
+  user: AuthUser,
+) =>
+  correction.canDecide !== false && correction.employeeId !== user.employeeId;
+
+const reviewsEveryDepartment = (user: AuthUser) =>
+  user.permissions.includes('attendance_correction.approve.all');
 
 export function canReviewDepartmentCorrections(
   user: AuthUser | null,
   token: string | null,
 ) {
+  // HR and the Principal review everyone, with or without a staff record.
+  if (
+    user &&
+    token &&
+    !token.startsWith('demo-') &&
+    reviewsEveryDepartment(user)
+  )
+    return true;
   return Boolean(
     user &&
     actsAsHod(user) &&
@@ -417,7 +442,8 @@ export function canReviewDepartmentCorrections(
 function checkDepartmentCorrection(raw: unknown, user: AuthUser) {
   const correction = departmentCorrectionSchema.parse(raw);
   if (
-    correction.employee.departmentId !== user.departmentId ||
+    (!reviewsEveryDepartment(user) &&
+      correction.employee.departmentId !== user.departmentId) ||
     correction.employeeId !== correction.employee.id
   )
     throw new Error('Attendance correction is outside your department.');
@@ -465,6 +491,8 @@ export async function decideDepartmentCorrection(
   if (!canReviewDepartmentCorrections(user, token))
     throw new Error('Attendance review is unavailable for your account.');
   checkDepartmentCorrection(correction, user);
+  if (!canDecideCorrection(correction, user))
+    throw new Error('Someone else must decide this request.');
   const response = await apiFetch(`/attendance/corrections/${correction.id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -485,6 +513,7 @@ export async function getCorrectionAttendance(
   if (!canReviewDepartmentCorrections(user, token))
     throw new Error('Attendance review is unavailable for your account.');
   checkDepartmentCorrection(correction, user);
+  if (correction.attendance !== undefined) return correction.attendance;
   const date = correction.date.slice(0, 10);
   const query = new URLSearchParams({
     employeeId: correction.employeeId,

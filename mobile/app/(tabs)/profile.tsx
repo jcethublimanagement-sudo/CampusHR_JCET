@@ -11,6 +11,7 @@ import { AccountSupportSheet } from '../../components/profile/AccountSupportShee
 import { useAuth } from '../../lib/auth-context';
 import { getOwnProfile } from '../../lib/profile-api';
 import { getHomeWorkload, homeUnavailable } from '../../lib/home-api';
+import { canSeePersonalAttendanceAndLeaveTabs } from '../../lib/roles';
 import { theme } from '../../lib/theme';
 
 export default function ProfileTab() {
@@ -214,7 +215,7 @@ export default function ProfileTab() {
           </Text>
         )}
       </View>
-      {user?.role === 'HOD' && (
+      {!!user?.employeeId && !canSeePersonalAttendanceAndLeaveTabs(user) && (
         <View style={styles.section}>
           <Text accessibilityRole="header" style={styles.groupLabel}>
             Your personal records

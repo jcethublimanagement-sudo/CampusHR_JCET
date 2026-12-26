@@ -120,8 +120,11 @@ Mobile bundles:
 ```sh
 cd mobile
 npx expo install --check
-npx expo export --platform android
+APP_VARIANT=local npx expo export --platform android
 ```
+
+`APP_VARIANT=local` is only for this check. Without it the export stops unless
+`EXPO_PUBLIC_API_URL` is the public HTTPS address ending in `/api/v1`.
 
 ## Known issues
 
@@ -152,12 +155,12 @@ Project environment variables (Production):
 | ------------------- | --------------------------------------------------------------------------------------- |
 | `DATABASE_URL`      | Railway Postgres **public** (TCP proxy) URL; the private one is unreachable from Vercel |
 | `JWT_ACCESS_SECRET` | a random value of at least 32 characters                                                |
-| `CORS_ORIGIN`       | the production URL, e.g. `https://campushr.vercel.app`                                  |
+| `CORS_ORIGIN`       | the production URL, e.g. `https://campushr-jcet-rust.vercel.app`                        |
 | `VITE_API_URL`      | `/api/v1` (read when the web app is built)                                              |
 | `CRON_SECRET`       | a random value of at least 16 characters; the daily job does nothing without it         |
 
 `NODE_ENV` is set by Vercel. Add `RESEND_API_KEY`, `RESEND_FROM`, `SIGNUP_CODE`,
-`BIOMETRIC_SYNC_SECRET` and `ESSL_ALLOWED_SNS` as in `backend/.env.example`.
+`BIOMETRIC_SYNC_SECRET`, `ESSL_ALLOWED_SNS` and `ESSL_RELAY_SECRET` as in `backend/.env.example`.
 
 Limits on the Hobby plan:
 

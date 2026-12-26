@@ -7,8 +7,13 @@ import {
   weekdayOf,
 } from '../substitution/substitution.rules.js';
 import { weeklyHours } from '../workload/workload.calc.js';
-import type { PrismaClient } from '../../generated/prisma/client.js';
+import type {
+  EmployeeStatus,
+  Prisma,
+  PrismaClient,
+} from '../../generated/prisma/client.js';
 import { campusDay } from '../../common/campus-time.js';
+import { hasPhd } from '../accreditation/phd.js';
 import {
   countDays,
   findMissingDays,
@@ -81,6 +86,7 @@ export interface ReportsRepository {
       name: string;
       department: string;
       designation: string;
+      status: EmployeeStatus;
       present: number;
       late: number;
       halfDay: number;
@@ -106,6 +112,7 @@ export interface ReportsRepository {
       name: string;
       department: string;
       designation: string;
+      status: EmployeeStatus;
       totalRequests: number;
       totalApprovedDays: number;
       /** Days per leave type code; types not taken are left out. */
@@ -255,7 +262,11 @@ export function createReportsRepository(
       const [employees, departments] = await Promise.all([
         prisma.employee.findMany({
           where: empWhere,
-          include: { designation: true, department: true },
+          include: {
+            designation: true,
+            department: true,
+            qualifications: { select: { degree: true } },
+          },
         }),
         prisma.department.findMany(),
       ]);
@@ -276,13 +287,7 @@ export function createReportsRepository(
           nonTeaching++;
         }
 
-        const qual = (emp.qualification || '').toUpperCase();
-        if (
-          emp.designation.category === 'TEACHING' &&
-          (qual.includes('PH.D') ||
-            qual.includes('PHD') ||
-            qual === 'DOCTORATE')
-        ) {
+        if (emp.designation.category === 'TEACHING' && hasPhd(emp)) {
           doctorates++;
         }
 
@@ -484,9 +489,17 @@ export function createReportsRepository(
     async getAttendanceReport({ from, to, departmentId }) {
       const today = campusDay();
       const last = to && toDate(to) < today ? toDate(to) : today;
+      const inRange = {
+        ...(from ? { gte: toDate(from) } : {}),
+        lte: last,
+      };
       const employees = await prisma.employee.findMany({
         where: {
-          status: 'ACTIVE',
+          // Someone who has left stays in the report of the days they worked.
+          OR: [
+            { status: 'ACTIVE' },
+            { attendance: { some: { date: inRange } } },
+          ],
           ...(departmentId ? { departmentId } : {}),
         },
         select: {
@@ -494,8 +507,13 @@ export function createReportsRepository(
           employeeCode: true,
           firstName: true,
           lastName: true,
+          status: true,
           departmentId: true,
           joiningDate: true,
+          serviceEvents: {
+            where: { kind: 'LEFT' },
+            select: { effectiveDate: true },
+          },
           department: { select: { code: true } },
           designation: { select: { name: true, category: true } },
         },
@@ -504,7 +522,7 @@ export function createReportsRepository(
       const recorded = await prisma.attendance.findMany({
         where: {
           employeeId: { in: employees.map((emp) => emp.id) },
-          date: { ...(from ? { gte: toDate(from) } : {}), lte: last },
+          date: inRange,
         },
         select: { employeeId: true, date: true, status: true },
       });
@@ -517,7 +535,21 @@ export function createReportsRepository(
       const daysOf = new Map<string, { status: DayStatus }[]>(
         employees.map((emp) => [emp.id, []]),
       );
-      for (const day of [...recorded, ...missing])
+      // Nobody is absent after they left; with no leaving date on record,
+      // only the recorded days count.
+      const lastDayOf = new Map(
+        employees
+          .filter((emp) => emp.status !== 'ACTIVE')
+          .map((emp) => [
+            emp.id,
+            emp.serviceEvents[0]?.effectiveDate ?? new Date(0),
+          ]),
+      );
+      const expected = missing.filter(({ employeeId, date }) => {
+        const lastDay = lastDayOf.get(employeeId);
+        return !lastDay || date <= lastDay;
+      });
+      for (const day of [...recorded, ...expected])
         daysOf.get(day.employeeId)?.push(day);
 
       let totalRateSum = 0;
@@ -537,6 +569,7 @@ export function createReportsRepository(
           name: `${emp.firstName} ${emp.lastName}`.trim(),
           department: emp.department.code,
           designation: emp.designation.name,
+          status: emp.status,
           ...counts,
           totalRecorded: total,
           attendanceRate: rate,
@@ -561,29 +594,30 @@ export function createReportsRepository(
       if (from) dateFilter.gte = new Date(`${from}T00:00:00.000Z`);
       if (to) dateFilter.lte = new Date(`${to}T23:59:59.999Z`);
 
+      const hasRange = Object.keys(dateFilter).length > 0;
+      const approvedInRange = {
+        status: 'APPROVED',
+        ...(dateFilter.lte ? { startDate: { lte: dateFilter.lte } } : {}),
+        ...(dateFilter.gte ? { endDate: { gte: dateFilter.gte } } : {}),
+      } satisfies Prisma.LeaveRequestWhereInput;
+
       const [employees, leaveTypes] = await Promise.all([
         prisma.employee.findMany({
           where: {
-            status: 'ACTIVE',
+            // Someone who has left keeps the leave they took in these dates.
+            OR: [
+              { status: 'ACTIVE' },
+              ...(hasRange
+                ? [{ leaveRequests: { some: approvedInRange } }]
+                : []),
+            ],
             ...(departmentId ? { departmentId } : {}),
           },
           include: {
             department: true,
             designation: true,
             leaveRequests: {
-              where: {
-                status: 'APPROVED',
-                ...(Object.keys(dateFilter).length
-                  ? {
-                      ...(dateFilter.lte
-                        ? { startDate: { lte: dateFilter.lte } }
-                        : {}),
-                      ...(dateFilter.gte
-                        ? { endDate: { gte: dateFilter.gte } }
-                        : {}),
-                    }
-                  : {}),
-              },
+              where: approvedInRange,
               include: { leaveType: true },
             },
           },
@@ -612,6 +646,7 @@ export function createReportsRepository(
             name: `${emp.firstName} ${emp.lastName}`.trim(),
             department: emp.department.code,
             designation: emp.designation.name,
+            status: emp.status,
             totalRequests: emp.leaveRequests.length,
             totalApprovedDays: Object.values(days).reduce(
               (sum, count) => sum + count,

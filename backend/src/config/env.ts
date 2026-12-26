@@ -59,6 +59,16 @@ export const envSchema = z
     // Comma-separated allowlist of eSSL/ZKTeco ADMS device serial numbers (SN).
     // Leave unset to keep /iclock/* disabled.
     ESSL_ALLOWED_SNS: z.string().trim().optional(),
+    // Sent by scripts/essl-relay.mjs as a header. When set, /iclock/* refuses
+    // every request without it, so a known serial number is not enough.
+    ESSL_RELAY_SECRET: z
+      .string()
+      .trim()
+      .regex(
+        /^([!-~]{16,})?$/,
+        'Use at least 16 characters without spaces, or leave it empty',
+      )
+      .optional(),
     // Authorizes Vercel daily maintenance cron (`GET /api/v1/cron/cleanup`).
     CRON_SECRET: z.string().min(16).optional(),
     MIN_MOBILE_VERSION: z

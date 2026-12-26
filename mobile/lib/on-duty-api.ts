@@ -175,7 +175,7 @@ export async function uploadOnDutyCertificate(
   if (!res.ok) {
     const errorJson = await res.json().catch(() => ({}));
     throw new Error(
-      errorJson?.error?.message || 'Failed to upload attendance certificate',
+      errorJson?.error?.message || 'Certificate link not saved. Try again.',
     );
   }
   const json = await res.json();

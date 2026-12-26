@@ -328,6 +328,87 @@ describe('attendance rules (PostgreSQL)', () => {
     assert.equal(refused.status, 403);
   });
 
+  test('an Acting HOD sees the stored day of a correction that waits for them', async () => {
+    await delegate();
+    const date = fromToday(-3);
+    const day = iso(date);
+    await t.prisma.attendance.createMany({
+      data: [teacher, deputy, hod, lone].map((who) => ({
+        employeeId: who.id,
+        date,
+        status: 'LATE' as const,
+      })),
+    });
+    // What the mobile review card asks for.
+    const seen = async (who: Person) =>
+      (
+        await list(
+          `employeeId=${who.id}&date=${day}&limit=1&workedOut=true`,
+          deputy,
+        )
+      ).data.map((row) => row.employeeId);
+    const own = [deputy.id];
+    assert.deepEqual(await seen(teacher), own, 'nothing is waiting yet');
+    for (const who of [teacher, hod, lone])
+      assert.equal((await correct(who, day)).status, 201);
+    assert.deepEqual(await seen(teacher), [teacher.id]);
+    assert.deepEqual(await seen(hod), own, 'not the HOD');
+    assert.deepEqual(await seen(lone), own, 'not another department');
+    const month = await list(
+      `employeeId=${teacher.id}&startDate=${day}&endDate=${day}`,
+      deputy,
+    );
+    assert.deepEqual(
+      month.data.map((row) => row.employeeId),
+      own,
+      'only the day under review',
+    );
+  });
+
+  test('each correction says whether the caller can decide it', async () => {
+    const day = iso(fromToday(-3));
+    const second = await t.person({
+      key: 'ar-hod2',
+      role: 'HOD',
+      code: 'AR-HOD2',
+      department: 'AR1',
+    });
+    for (const who of [teacher, hod, second, hr])
+      assert.equal((await correct(who, day)).status, 201);
+    const decidable = async (who: Person) =>
+      (await t.request('GET', '/attendance/corrections', who.token)).data
+        .filter((row: { canDecide: boolean }) => row.canDecide)
+        .map((row: { employeeId: string }) => row.employeeId)
+        .sort();
+    assert.deepEqual(await decidable(hod), [teacher.id]);
+    assert.deepEqual(await decidable(teacher), []);
+    assert.deepEqual(await decidable(deputy), []);
+    assert.deepEqual(
+      await decidable(hr),
+      [teacher.id, hod.id, second.id].sort(),
+    );
+    await delegate();
+    assert.deepEqual(await decidable(deputy), [teacher.id]);
+    await t.prisma.attendanceCorrection.updateMany({
+      where: { employeeId: teacher.id },
+      data: { status: 'REJECTED' },
+    });
+    assert.deepEqual(await decidable(hod), []);
+  });
+
+  test('staff cannot mark their own punch as a machine scan or HR entry', async () => {
+    for (const source of ['MANUAL', 'BIOMETRIC'])
+      assert.equal(
+        (
+          await t.request('POST', '/attendance/punch', teacher.token, {
+            source,
+          })
+        ).status,
+        400,
+      );
+    assert.equal(await stored(teacher, today), null);
+  });
+
   test('HR Admin is alerted when the department has nobody to decide', async () => {
     const kind = 'attendance.correction.requested';
     const before = await alerts(hr, kind);
@@ -434,6 +515,11 @@ describe('attendance rules (PostgreSQL)', () => {
     assert.equal(saved.data.attendanceStartDate, '2019-03-07');
     const wrong = await setStart('7 March');
     assert.equal(wrong.status, 400);
+    // A mistyped year would throw away every scan until then.
+    assert.equal((await setStart(iso(fromToday(60)))).status, 200);
+    const far = await setStart(iso(fromToday(61)));
+    assert.equal(far.status, 400);
+    assert.match(far.error!.message, /within the next 60 days/);
   });
 
   test('scans, imports and corrections outside the dates are refused and reported', async () => {

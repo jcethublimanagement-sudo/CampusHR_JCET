@@ -203,7 +203,10 @@ describe('onboarding approval (PostgreSQL)', () => {
     const repo = createOnboardingRepository(t.prisma);
     const seenUpdatedAt = new Date(approved.updatedAt);
     await assert.rejects(
-      repo.update(candidate.id, { status: 'OFFER_ISSUED' }, seenUpdatedAt),
+      repo.update(candidate.id, { status: 'OFFER_ISSUED' }, seenUpdatedAt, {
+        actorUserId: null,
+        action: 'onboarding.issue_letter',
+      }),
       { status: 409 },
     );
     const email = 'new.hire.stale@jcet.test';
@@ -221,6 +224,7 @@ describe('onboarding approval (PostgreSQL)', () => {
           employmentType: 'PERMANENT',
           joiningDate: new Date('2027-01-15T00:00:00Z'),
         },
+        actor: { actorUserId: null },
       }),
       { status: 409 },
     );
@@ -264,5 +268,94 @@ describe('onboarding approval (PostgreSQL)', () => {
         .status,
       200,
     );
+  });
+
+  test('every step is in the audit log, without contact details', async () => {
+    const candidate = await addCandidate();
+    await decide(candidate, hod);
+    await post(candidate.id, 'issue-letter');
+    await post(candidate.id, 'status', { status: 'OFFER_ACCEPTED' });
+    const done = await post(candidate.id, 'complete', {
+      temporaryPassword: tempPassword,
+    });
+    assert.equal(done.status, 200);
+    const steps = await t.prisma.auditLog.findMany({
+      where: { resourceId: candidate.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    assert.deepEqual(
+      steps.map((entry) => entry.action),
+      [
+        'onboarding.create',
+        'onboarding.approve',
+        'onboarding.issue_letter',
+        'onboarding.status',
+        'onboarding.complete',
+      ],
+    );
+    const employeeId = done.data.employee.id as string;
+    const user = await t.prisma.user.findFirstOrThrow({
+      where: { employeeId },
+    });
+    const created = await t.prisma.auditLog.findMany({
+      where: { resourceId: { in: [employeeId, user.id] } },
+      orderBy: { action: 'asc' },
+    });
+    assert.deepEqual(
+      created.map((entry) => entry.action),
+      ['employee.create', 'user.create'],
+    );
+    const text = JSON.stringify([...steps, ...created]);
+    for (const secret of [candidate.email, candidate.phone, user.passwordHash])
+      assert.ok(!text.includes(secret));
+  });
+
+  test('letter stages follow the letter, and a closed hire must be reopened', async () => {
+    const candidate = await addCandidate();
+    await decide(candidate, hod);
+    const setStatus = async (status: string) =>
+      (await post(candidate.id, 'status', { status })).status;
+    assert.equal(await setStatus('OFFER_ACCEPTED'), 409, 'no letter yet');
+    await post(candidate.id, 'issue-letter');
+    assert.equal(await setStatus('OFFER_ACCEPTED'), 200);
+    assert.equal(await setStatus('WITHDRAWN'), 200);
+    assert.equal(await setStatus('OFFER_ACCEPTED'), 409, 'closed');
+    assert.equal(await setStatus('REJECTED'), 409, 'closed');
+    assert.equal(await setStatus('OFFER_PENDING'), 200);
+  });
+
+  test('an email in use is named, whatever its capitals', async () => {
+    const candidate = await addCandidate();
+    const taken = 'OBHR@jcet.test';
+    const path = `/onboarding/${candidate.id}`;
+    const edited = await t.request('PATCH', path, hr.token, { email: taken });
+    assert.equal(edited.status, 409);
+    assert.match(edited.error!.message, /obhr@jcet\.test/);
+
+    // Someone without a staff record already signs in with this email.
+    const role = await t.prisma.role.findUniqueOrThrow({
+      where: { name: 'Super Admin' },
+    });
+    const login = await t.prisma.user.create({
+      data: {
+        email: candidate.email,
+        passwordHash: 'unused-test-hash',
+        roleId: role.id,
+      },
+    });
+    try {
+      await decide(candidate, hod);
+      const blocked = await post(candidate.id, 'complete', {
+        temporaryPassword: tempPassword,
+      });
+      assert.equal(blocked.status, 409);
+      assert.match(blocked.error!.message, /^A login for .* already exists/);
+      assert.equal(
+        await t.prisma.employee.count({ where: { email: candidate.email } }),
+        0,
+      );
+    } finally {
+      await t.prisma.user.delete({ where: { id: login.id } });
+    }
   });
 });

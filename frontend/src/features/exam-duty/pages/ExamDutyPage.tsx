@@ -12,6 +12,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Plus, Sparkles, Clock, Check, X } from 'lucide-react';
 import { useCan } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
+import { listRooms } from '@/features/timetable/api/timetable';
+import { campusDayFromNow } from '@/lib/campusDate';
 import {
   autoAllotExamDuties,
   createExamSession,
@@ -19,6 +21,7 @@ import {
   exportExamDutyCsv,
   fetchExamDuties,
   fetchExamSessions,
+  fetchSwapColleagues,
   requestDutySwap,
   type ExamDuty,
   type ExamSession,
@@ -66,17 +69,34 @@ export default function ExamDutyPage() {
     name: '',
     academicYear: '2026-27',
     examType: 'VTU_SEMESTER' as ExamSession['examType'],
-    startDate: new Date().toISOString().slice(0, 10),
-    endDate: new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10),
+    startDate: campusDayFromNow(),
+    endDate: campusDayFromNow(15),
     notes: '',
   }));
 
   const [autoAllotForm, setAutoAllotForm] = useState(() => ({
-    date: new Date().toISOString().slice(0, 10),
+    date: campusDayFromNow(),
     sessionTime: 'MORNING' as 'MORNING' | 'AFTERNOON',
     reportingTime: '09:00 AM',
-    roomInput: '101, 102, 103, 104, 105',
+    roomIds: [] as number[],
   }));
+  const rooms = useQuery({
+    queryKey: ['timetable', 'rooms'],
+    queryFn: listRooms,
+    enabled: canManage && showAutoAllotModal,
+  });
+  const toggleRoom = (id: number) =>
+    setAutoAllotForm((form) => ({
+      ...form,
+      roomIds: form.roomIds.includes(id)
+        ? form.roomIds.filter((roomId) => roomId !== id)
+        : [...form.roomIds, id],
+    }));
+  const colleagues = useQuery({
+    queryKey: ['exam-duty', 'swap-colleagues'],
+    queryFn: fetchSwapColleagues,
+    enabled: showSwapModal,
+  });
 
   const [swapForm, setSwapForm] = useState({
     swapWithFacultyId: '',
@@ -114,13 +134,9 @@ export default function ExamDutyPage() {
     if (!selectedSessionId) return;
     setActionError(null);
     try {
-      const roomIds = autoAllotForm.roomInput
-        .split(',')
-        .map((s) => parseInt(s.trim(), 10))
-        .filter((n) => !isNaN(n) && n > 0);
-
+      const { roomIds } = autoAllotForm;
       if (roomIds.length === 0) {
-        setActionError('Please specify at least one valid room number.');
+        setActionError('Choose at least one room.');
         return;
       }
 
@@ -132,10 +148,16 @@ export default function ExamDutyPage() {
         roomIds,
       });
 
+      const unstaffed = res.unallocatedRoomIds.map(
+        (id) => rooms.data?.find((room) => room.id === id)?.name ?? `#${id}`,
+      );
       setShowAutoAllotModal(false);
       setActionSuccess(
-        `Fair Allotment completed: ${res.allottedCount} faculty successfully assigned to ${roomIds.length} examination halls.`,
+        unstaffed.length === 0
+          ? `${res.allottedCount} faculty assigned. Every room you chose has staff.`
+          : `${res.allottedCount} faculty assigned. Rooms still without staff: ${unstaffed.join(', ')}.`,
       );
+      setAutoAllotForm((form) => ({ ...form, roomIds: [] }));
       await refresh();
     } catch (error) {
       setActionError(
@@ -197,7 +219,7 @@ export default function ExamDutyPage() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `JCET-Exam-Duty-Roster-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `JCET-Exam-Duty-Roster-${campusDayFromNow()}.csv`;
       a.click();
       window.URL.revokeObjectURL(url);
     } catch (error) {
@@ -429,6 +451,21 @@ export default function ExamDutyPage() {
                             label="Swap Requested"
                           />
                         )}
+                        {d.status === 'SWAP_REQUESTED' && (
+                          <div className="mt-1.5 max-w-64 text-xs text-muted-foreground">
+                            {d.swapWithFaculty && (
+                              <p>
+                                Take over:{' '}
+                                <span className="font-medium text-foreground">
+                                  {d.swapWithFaculty.firstName}{' '}
+                                  {d.swapWithFaculty.lastName} (
+                                  {d.swapWithFaculty.employeeCode})
+                                </span>
+                              </p>
+                            )}
+                            {d.swapReason && <p>Reason: {d.swapReason}</p>}
+                          </div>
+                        )}
                         {d.status === 'SWAPPED' && (
                           <StatusBadge status="Approved" label="Swapped" />
                         )}
@@ -467,6 +504,7 @@ export default function ExamDutyPage() {
                                 onClick={() =>
                                   handleDecideSwap(d.id, 'APPROVED')
                                 }
+                                aria-label="Approve Swap"
                                 title="Approve Swap"
                               >
                                 <Check className="size-3.5" />
@@ -504,11 +542,11 @@ export default function ExamDutyPage() {
             className="p-6 sm:max-w-md"
           >
             <DialogTitle className="text-lg font-bold flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-indigo-600" />
+              <Sparkles className="w-5 h-5 text-interactive" />
               Fair Auto-Allotment Engine
             </DialogTitle>
             <p className="text-xs text-muted-foreground mt-1">
-              Select date, session time, and room IDs. The algorithm prioritizes
+              Choose the date, session time and rooms. The algorithm prioritizes
               faculty with lowest previous duties and excludes faculty on
               approved leave.
             </p>
@@ -586,28 +624,53 @@ export default function ExamDutyPage() {
                 </div>
               </div>
 
-              <div>
-                <label
-                  htmlFor="exam-duty-field-4"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              <fieldset className="min-w-0">
+                <legend className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Exam rooms
+                </legend>
+                <div
+                  className="max-h-40 space-y-1 overflow-y-auto rounded-lg border bg-muted/30 p-2"
+                  aria-busy={rooms.isFetching}
                 >
-                  Room IDs / Examination Halls (Comma separated)
-                </label>
-                <input
-                  id="exam-duty-field-4"
-                  type="text"
-                  placeholder="e.g. 101, 102, 103, 104, 105"
-                  value={autoAllotForm.roomInput}
-                  onChange={(e) =>
-                    setAutoAllotForm({
-                      ...autoAllotForm,
-                      roomInput: e.target.value,
-                    })
-                  }
-                  required
-                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-                />
-              </div>
+                  {rooms.isPending && (
+                    <p role="status" className="text-xs text-muted-foreground">
+                      Loading rooms…
+                    </p>
+                  )}
+                  {rooms.isError && !rooms.data && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p role="alert" className="text-xs text-destructive">
+                        Rooms could not be loaded.
+                      </p>
+                      <button
+                        type="button"
+                        className="min-h-11 text-xs font-semibold underline"
+                        onClick={() => void rooms.refetch()}
+                      >
+                        Try again
+                      </button>
+                    </div>
+                  )}
+                  {rooms.data?.length === 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      No rooms yet. Add them on the Timetable page.
+                    </p>
+                  )}
+                  {rooms.data?.map((room) => (
+                    <label
+                      key={room.id}
+                      className="flex cursor-pointer items-center gap-2 rounded p-1.5 text-sm hover:bg-muted"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={autoAllotForm.roomIds.includes(room.id)}
+                        onChange={() => toggleRoom(room.id)}
+                      />
+                      {room.name}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
 
               <div className="flex justify-end gap-2 pt-3 border-t">
                 <button
@@ -802,8 +865,8 @@ export default function ExamDutyPage() {
             </DialogTitle>
             <p className="text-xs text-muted-foreground mt-1">
               Duty on {new Date(selectedDutyForSwap.date).toLocaleDateString()}{' '}
-              ({selectedDutyForSwap.sessionTime}) at Hall{' '}
-              {selectedDutyForSwap.roomId}.
+              ({selectedDutyForSwap.sessionTime}) in{' '}
+              {selectedDutyForSwap.room?.name ?? 'a room not yet set'}.
             </p>
 
             <form
@@ -819,12 +882,10 @@ export default function ExamDutyPage() {
                   htmlFor="exam-duty-field-10"
                   className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
                 >
-                  Substitute Faculty ID / UUID
+                  Colleague to take this duty
                 </label>
-                <input
+                <select
                   id="exam-duty-field-10"
-                  type="text"
-                  placeholder="Enter colleague's employee UUID"
                   value={swapForm.swapWithFacultyId}
                   onChange={(e) =>
                     setSwapForm({
@@ -833,8 +894,40 @@ export default function ExamDutyPage() {
                     })
                   }
                   required
+                  disabled={!colleagues.data}
                   className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-                />
+                >
+                  <option value="">
+                    {colleagues.isPending
+                      ? 'Loading colleagues…'
+                      : 'Choose a colleague'}
+                  </option>
+                  {colleagues.data?.map((colleague) => (
+                    <option key={colleague.id} value={colleague.id}>
+                      {colleague.name} ({colleague.employeeCode} ·{' '}
+                      {colleague.department.code})
+                    </option>
+                  ))}
+                </select>
+                {colleagues.isError && !colleagues.data && (
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <p role="alert" className="text-xs text-destructive">
+                      Colleagues could not be loaded.
+                    </p>
+                    <button
+                      type="button"
+                      className="min-h-11 text-xs font-semibold underline"
+                      onClick={() => void colleagues.refetch()}
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+                {colleagues.data?.length === 0 && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    No colleague is available for a swap. Ask your HOD.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -848,6 +941,8 @@ export default function ExamDutyPage() {
                   id="exam-duty-field-11"
                   placeholder="e.g. Personal emergency, University committee meeting"
                   rows={3}
+                  minLength={5}
+                  maxLength={300}
                   value={swapForm.reason}
                   onChange={(e) =>
                     setSwapForm({ ...swapForm, reason: e.target.value })
@@ -867,8 +962,8 @@ export default function ExamDutyPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={actionPending}
-                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                  disabled={actionPending || !swapForm.swapWithFacultyId}
+                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   Submit Swap Request
                 </button>

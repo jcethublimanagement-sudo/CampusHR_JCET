@@ -101,6 +101,13 @@ export function FacultyDashboard() {
 
   const isCheckedIn = Boolean(todayAttendance?.checkIn);
   const isCheckedOut = Boolean(todayAttendance?.checkOut);
+  // Approved leave or duty explains a day without a punch.
+  const away =
+    todayAttendance?.status === 'ON_DUTY'
+      ? { label: 'On duty', detail: 'No punch is needed today' }
+      : todayAttendance?.status === 'ON_LEAVE'
+        ? { label: 'On leave', detail: 'You are on leave today' }
+        : null;
 
   const departmentName = workloadData?.faculty?.department?.name;
   // Day mapping
@@ -207,7 +214,7 @@ export function FacultyDashboard() {
                   ? `Checked out at ${formatTime(todayAttendance?.checkOut)}`
                   : isCheckedIn
                     ? `Checked in at ${formatTime(todayAttendance?.checkIn)}`
-                    : 'No check-in recorded',
+                    : (away?.label ?? 'No check-in recorded'),
             href: '/attendance',
             permission: 'attendance.read',
           },
@@ -250,14 +257,23 @@ export function FacultyDashboard() {
         <MetricCard
           label="Today's attendance"
           value={
-            isCheckedOut ? 'Completed' : isCheckedIn ? 'Present' : 'Not marked'
+            isCheckedOut
+              ? 'Completed'
+              : isCheckedIn
+                ? 'Present'
+                : (away?.label ??
+                  (todayAttendance === undefined ? '—' : 'Not marked'))
           }
           detail={
             isCheckedOut
               ? `Out at ${formatTime(todayAttendance?.checkOut)}`
               : isCheckedIn
                 ? `In at ${formatTime(todayAttendance?.checkIn)}`
-                : 'Self-punch before 09:00 AM'
+                : attendanceError
+                  ? 'Attendance could not load'
+                  : loadingAttendance
+                    ? 'Loading attendance…'
+                    : (away?.detail ?? 'Not punched in yet')
           }
           href="/attendance"
         />
@@ -399,14 +415,18 @@ export function FacultyDashboard() {
                       ? 'Present'
                       : isCheckedIn
                         ? 'Present'
-                        : 'Absent'
+                        : todayAttendance?.status === 'ON_LEAVE'
+                          ? 'On Leave'
+                          : away
+                            ? 'Present'
+                            : 'Absent'
                   }
                   label={
                     isCheckedOut
                       ? 'Logged Out'
                       : isCheckedIn
                         ? 'On Duty'
-                        : 'Pending'
+                        : (away?.label ?? 'Pending')
                   }
                 />
               }
@@ -424,7 +444,7 @@ export function FacultyDashboard() {
                       ? 'Shift Completed'
                       : isCheckedIn
                         ? 'Shift In Progress'
-                        : 'Not Checked In'}
+                        : (away?.label ?? 'Not Checked In')}
                   </p>
                 </div>
               </div>

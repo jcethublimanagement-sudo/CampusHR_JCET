@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import express, { Router, type Request, type Response } from 'express';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import type { AttendanceService } from './attendance.service.js';
@@ -9,6 +10,8 @@ export interface ParsedEsslPunch {
   verificationType: 'FINGERPRINT' | 'FACE' | 'RFID' | 'MANUAL';
 }
 
+const RELAY_SECRET_HEADER = 'x-campushr-relay-secret';
+const sha256 = (value: string) => createHash('sha256').update(value).digest();
 const CONTACT_SAVE_MS = 5 * 60_000;
 const ESSL_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})$/;
 
@@ -97,8 +100,10 @@ export function createEsslAdmsRouter(
   attendance: AttendanceService,
   prisma: PrismaClient,
   allowedSerialsRaw?: string,
+  relaySecret?: string,
 ) {
   const allowedSerials = parseAllowedSerials(allowedSerialsRaw);
+  const relayDigest = relaySecret ? sha256(relaySecret) : undefined;
   const contactSavedAt = new Map<string, number>();
 
   /**
@@ -131,6 +136,16 @@ export function createEsslAdmsRouter(
         .status(503)
         .type('text/plain')
         .send('eSSL ADMS is not configured (set ESSL_ALLOWED_SNS).');
+      return null;
+    }
+    if (
+      relayDigest &&
+      !timingSafeEqual(sha256(req.get(RELAY_SECRET_HEADER) ?? ''), relayDigest)
+    ) {
+      res
+        .status(403)
+        .type('text/plain')
+        .send('Relay secret is missing or wrong (check ESSL_RELAY_SECRET).');
       return null;
     }
     const sn = String(req.query.SN ?? req.query.sn ?? '')

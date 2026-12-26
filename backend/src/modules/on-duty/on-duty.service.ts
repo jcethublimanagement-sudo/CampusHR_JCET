@@ -82,13 +82,14 @@ export interface OnDutyService {
     access: Access,
     id: string,
     rawInput: ReviewOnDutyInput,
+    ip?: string,
   ): Promise<OnDutyRecord>;
   uploadCertificate(
     access: Access,
     id: string,
     rawInput: UploadCertificateInput,
   ): Promise<OnDutyRecord>;
-  cancel(access: Access, id: string): Promise<OnDutyRecord>;
+  cancel(access: Access, id: string, ip?: string): Promise<OnDutyRecord>;
 }
 
 export interface OnDutyCalendarChecker {
@@ -225,12 +226,14 @@ export function createOnDutyService(
   async function transition(
     request: OnDutyRecord,
     data: Parameters<OnDutyRepository['transition']>[2],
-    attendance?: Parameters<OnDutyRepository['transition']>[3],
+    audit: Parameters<OnDutyRepository['transition']>[3],
+    attendance?: Parameters<OnDutyRepository['transition']>[4],
   ) {
     const updated = await repo.transition(
       request.id,
       request.status,
       data,
+      audit,
       attendance,
     );
     if (!updated) {
@@ -475,7 +478,12 @@ export function createOnDutyService(
       return created;
     },
 
-    async review(access, id, rawInput) {
+    async review(access, id, rawInput, ip) {
+      const auditAs = (action: string) => ({
+        actorUserId: access.userId,
+        action: `on_duty.${action}`,
+        ip,
+      });
       const input = reviewOnDutySchema.parse(rawInput);
       const request = await repo.findById(id);
       if (!request) {
@@ -534,12 +542,16 @@ export function createOnDutyService(
               'The department has already recommended this On-Duty request.',
             );
           }
-          const updated = await transition(request, {
-            status: 'RECOMMENDED',
-            hodReviewedById: access.userId,
-            hodReviewedAt: new Date(),
-            hodNote: input.note,
-          });
+          const updated = await transition(
+            request,
+            {
+              status: 'RECOMMENDED',
+              hodReviewedById: access.userId,
+              hodReviewedAt: new Date(),
+              hodNote: input.note,
+            },
+            auditAs('recommend'),
+          );
 
           if (notifier) {
             await notifier.notifyRole('Principal', null, {
@@ -554,12 +566,16 @@ export function createOnDutyService(
         }
 
         if (input.decision === 'REJECT') {
-          const updated = await transition(request, {
-            status: 'REJECTED',
-            hodReviewedById: access.userId,
-            hodReviewedAt: new Date(),
-            hodNote: input.note,
-          });
+          const updated = await transition(
+            request,
+            {
+              status: 'REJECTED',
+              hodReviewedById: access.userId,
+              hodReviewedAt: new Date(),
+              hodNote: input.note,
+            },
+            auditAs('reject'),
+          );
 
           if (notifier) {
             await notifier.notifyEmployee(request.employeeId, {
@@ -604,6 +620,7 @@ export function createOnDutyService(
             finalApprovedAt: new Date(),
             finalNote: input.note,
           },
+          auditAs('approve'),
           { employeeId: request.employeeId, dates, dutyTitle: request.title },
         );
 
@@ -620,12 +637,16 @@ export function createOnDutyService(
       }
 
       if (input.decision === 'REJECT') {
-        const updated = await transition(request, {
-          status: 'REJECTED',
-          finalApprovedById: access.userId,
-          finalApprovedAt: new Date(),
-          finalNote: input.note,
-        });
+        const updated = await transition(
+          request,
+          {
+            status: 'REJECTED',
+            finalApprovedById: access.userId,
+            finalApprovedAt: new Date(),
+            finalNote: input.note,
+          },
+          auditAs('reject'),
+        );
 
         if (notifier) {
           await notifier.notifyEmployee(request.employeeId, {
@@ -664,7 +685,7 @@ export function createOnDutyService(
       return updated;
     },
 
-    async cancel(access, id) {
+    async cancel(access, id, ip) {
       const request = await repo.findById(id);
       if (!request) {
         throw new HttpError(404, 'NOT_FOUND', 'On-Duty request not found.');
@@ -688,7 +709,11 @@ export function createOnDutyService(
         );
       }
 
-      return transition(request, { status: 'CANCELLED' });
+      return transition(
+        request,
+        { status: 'CANCELLED' },
+        { actorUserId: access.userId, action: 'on_duty.cancel', ip },
+      );
     },
   };
 }

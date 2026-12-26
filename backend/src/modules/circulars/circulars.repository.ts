@@ -7,6 +7,7 @@ import type {
   StaffCategory,
 } from '../../generated/prisma/client.js';
 import { writeAudit, type AuditEntry } from '../../common/audit.js';
+import { campusDay } from '../../common/campus-time.js';
 import { HttpError } from '../../common/http-error.js';
 import {
   audienceUsers,
@@ -370,7 +371,7 @@ export function createCircularRepository(
     },
 
     async getNextCircularNumber() {
-      const year = new Date().getFullYear();
+      const year = campusDay().getUTCFullYear();
       const prefix = `JCET/CIR/${year}/`;
       const count = await prisma.circular.count({
         where: { circularNumber: { startsWith: prefix } },

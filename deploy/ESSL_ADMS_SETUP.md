@@ -15,6 +15,8 @@ CampusHR supports direct real-time attendance pushes from **eSSL / ZKTeco** biom
    *(For multiple campus devices, separate serial numbers with commas: `SN1,SN2,SN3`.)*
 3. Redeploy. Only serial numbers listed in `ESSL_ALLOWED_SNS` are accepted; all other callers receive `403`.
 
+> **A serial number is not a password.** Anyone at the keypad can read it, and with it they could send false scans from anywhere. If your machines use the relay below, also set `ESSL_RELAY_SECRET`.
+
 ---
 
 ## 2. Configure the eSSL Machine (`L/BM/01` Keypad)
@@ -23,7 +25,7 @@ CampusHR supports direct real-time attendance pushes from **eSSL / ZKTeco** biom
 2. Set:
    - **Server Mode:** `ADMS`
    - **Enable Domain Name:** `ON`
-   - **Server Address:** your Vercel production domain, e.g. `campushr.vercel.app`
+   - **Server Address:** your Vercel production domain, e.g. `campushr-jcet-rust.vercel.app`
    - **Server Port:** `443`
    - **HTTPS:** `ON` *(required for Vercel)*
    - **Enable Proxy Server:** `OFF`
@@ -45,9 +47,32 @@ CampusHR supports direct real-time attendance pushes from **eSSL / ZKTeco** biom
 4. Give the computer a fixed IP (a DHCP reservation on the router), so the address does not change.
 5. Set the relay to start when the computer starts (Task Scheduler on Windows, `systemd` on Linux, `launchd` on macOS).
 
-Each request is printed as a line ending in its status: `200` is accepted, `403` or `503` means `ESSL_ALLOWED_SNS` is wrong or missing, `502` means the computer cannot reach CampusHR.
+#### Protect the relay with a secret
 
-> **Add staff with their machine IDs before you connect the machine.** The server asks for everything the machine has stored (`ATTLOGStamp=0`), so old punches may upload too. They are saved whatever their date, and punches from IDs that match no active employee are dropped. Check that no ID was reused from someone who has left, or their old punches go to the new person.
+With `ESSL_RELAY_SECRET` set on the server, CampusHR refuses every machine request that did not come through a relay that knows the secret. Without it, everything works as before.
+
+1. Copy the current `essl-relay.mjs` onto the relay computer.
+2. Make a secret of at least 16 characters, without spaces:
+   ```bash
+   node -p "require('node:crypto').randomBytes(32).toString('hex')"
+   ```
+3. Set it on the relay computer **first**, as the environment variable `ESSL_RELAY_SECRET`, and restart the relay. It prints `Sending ESSL_RELAY_SECRET with each request.`
+   - Windows: `setx ESSL_RELAY_SECRET "<the secret>"`, then open a new window.
+   - Linux and macOS: set it in the `systemd` or `launchd` service.
+4. Then add the same value as `ESSL_RELAY_SECRET` in Vercel (Production) and redeploy.
+
+If the two do not match, the relay prints `403`. The machine should keep its scans and send them again once this is fixed; check that the latest ones arrive.
+
+What this does not cover:
+
+- A machine that connects straight to CampusHR over HTTPS cannot send the secret, so it is refused once the secret is set. Move every machine to the relay first, or leave the secret unset and accept the risk above.
+- The relay adds the secret for **any** computer that can reach it. In the relay computer's firewall, allow port `8081` only from the machine's own IP address.
+
+#### Reading the relay window
+
+Each request is printed as a line ending in its status: `200` is accepted, `403` means the serial number is not in `ESSL_ALLOWED_SNS` or the relay secret does not match, `503` means `ESSL_ALLOWED_SNS` is not set, `502` means the computer cannot reach CampusHR.
+
+> **Add staff with their machine IDs before you connect the machine.** The server asks for everything the machine has stored (`ATTLOGStamp=0`), so old punches may upload too. Scans dated before the attendance start date (**Attendance → Attendance timings → Count from**) or in the future are not saved, and the machine does not send them again, so check that date first. While no start date is set, every past scan is saved. Punches from IDs that match no active employee are dropped. Check that no ID was reused from someone who has left, or their old punches go to the new person.
 
 ---
 

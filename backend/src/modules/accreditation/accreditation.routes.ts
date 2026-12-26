@@ -6,6 +6,7 @@ import { parse } from '../../common/validate.js';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { requirePermission } from '../../middleware/auth.js';
 import type { Access, AuthService } from '../auth/auth.service.js';
+import { hasPhd } from './phd.js';
 
 const access = (res: Response) => res.locals.access as Access;
 
@@ -13,11 +14,6 @@ const accreditationQuerySchema = z.object({
   departmentId: z.coerce.number().int().positive().optional(),
   format: z.enum(['json', 'csv']).default('json'),
 });
-
-function isPhdText(text: string | null | undefined): boolean {
-  if (!text) return false;
-  return /\bph\.?\s*d\b|doctorate|doctoral/i.test(text);
-}
 
 function yearsSince(date: Date, now: Date): number {
   const diff = now.getTime() - date.getTime();
@@ -117,10 +113,8 @@ export function createAccreditationRouter(
       else if (desigLower.includes('professor')) professors++;
       else otherTeaching++;
 
-      const hasPhd =
-        isPhdText(emp.qualification) ||
-        emp.qualifications.some((q) => isPhdText(q.degree));
-      if (hasPhd) phdCount++;
+      const isPhd = hasPhd(emp);
+      if (isPhd) phdCount++;
 
       const serviceYears = yearsSince(emp.joiningDate, now);
       totalExperienceYears += serviceYears;
@@ -159,7 +153,7 @@ export function createAccreditationRouter(
         deptMap.set(emp.department.id, dept);
       }
       dept.totalFaculty++;
-      if (hasPhd) dept.phdCount++;
+      if (isPhd) dept.phdCount++;
       if (desigLower.includes('assistant')) dept.assistantProfessors++;
       else if (desigLower.includes('associate')) dept.associateProfessors++;
       else if (desigLower.includes('professor')) dept.professors++;
@@ -179,7 +173,7 @@ export function createAccreditationRouter(
         joiningDate: emp.joiningDate.toISOString().slice(0, 10),
         serviceYears,
         highestQualification: highestDegree,
-        isPhd: hasPhd,
+        isPhd,
         journal,
         conference,
         bookChapter,

@@ -156,7 +156,16 @@ export function createAttendanceRouter(
       // 6. Corrections - List
       .get('/corrections', ...canRead, async (req, res) => {
         const query = parse(listCorrectionsQuerySchema, req.query);
-        const result = await attendance.listCorrections(access(res), query);
+        const actor = access(res);
+        const decides = await auth
+          .authorize(actor.userId, 'attendance_correction.approve')
+          .then(({ scope }) => scope)
+          .catch((error: unknown) => {
+            if (error instanceof HttpError && error.status === 403)
+              return undefined;
+            throw error;
+          });
+        const result = await attendance.listCorrections(actor, query, decides);
         res.json(result);
       })
 

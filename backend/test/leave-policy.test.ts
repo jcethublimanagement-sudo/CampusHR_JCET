@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import type { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
 import type {
   EmployeeWithCategoryRecord,
@@ -20,6 +20,9 @@ import {
 import { createLeaveService } from '../src/modules/leave/leave.service.js';
 import type { LeaveRepository } from '../src/modules/leave/leave.repository.js';
 import type { Access } from '../src/modules/auth/auth.service.js';
+
+// 2026 has ended, so its leave can be rolled over.
+mock.timers.enable({ apis: ['Date'], now: new Date('2027-01-05T06:00:00Z') });
 
 const FACULTY_GROUP_ID = randomUUID();
 const STAFF_GROUP_ID = randomUUID();

@@ -280,6 +280,54 @@ test('reports use recorded values, period spans and uncovered dated classes with
     assert.equal(report.summary.totalEmployees, 2);
     assert.equal(report.summary.averageRate, 50);
     assert.equal(report.records[1]!.totalRecorded, 0);
+
+    // Someone who has left stays in the reports of the days they worked.
+    await p.employee.update({
+      where: { id: employee.id },
+      data: { status: 'ARCHIVED' },
+    });
+    const past = await repo.getAttendanceReport({
+      departmentId: dept.id,
+      from: today.toISOString().slice(0, 10),
+    });
+    assert.deepEqual(
+      past.records.map((row) => [row.employeeCode, row.status]),
+      [
+        ['RPT-001', 'ARCHIVED'],
+        ['RPT-002', 'ACTIVE'],
+      ],
+    );
+    assert.equal(past.records[0]!.absent, 0);
+    const codesIn = async (range: { from?: string; to?: string }) =>
+      (
+        await repo.getLeaveReport({ departmentId: dept.id, ...range })
+      ).records.map((row) => row.employeeCode);
+    assert.deepEqual(
+      (await codesIn({ from: '2026-10-01', to: '2026-10-31' })).sort(),
+      ['RPT-001', 'RPT-002'],
+    );
+    assert.deepEqual(await codesIn({ from: '2026-09-01', to: '2026-09-30' }), [
+      'RPT-002',
+    ]);
+    assert.deepEqual(await codesIn({}), ['RPT-002']);
+
+    // A PhD still being done is not a doctorate; one on My Record is.
+    const doctorates = async () =>
+      (await repo.getExecutiveSummary(dept.id)).headcount.doctorates;
+    const other = await p.employee.update({
+      where: { employeeCode: 'RPT-002' },
+      data: { qualification: 'M.Tech, PhD (pursuing)' },
+    });
+    assert.equal(await doctorates(), 0);
+    await p.employeeQualification.create({
+      data: {
+        employeeId: other.id,
+        degree: 'Ph.D',
+        institution: 'Test University',
+        year: 2020,
+      },
+    });
+    assert.equal(await doctorates(), 1);
   } finally {
     await p.academicYear.deleteMany({
       where: { name: { in: ['Report test year', 'Report test vacation'] } },

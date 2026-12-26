@@ -4,6 +4,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { writeAudit } from '../../common/audit.js';
 import { HttpError } from '../../common/http-error.js';
+import { TRANSACTION_TIMEOUT_MS } from '../../common/transaction.js';
 import { parse } from '../../common/validate.js';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
 import type { Access, AuthService } from '../auth/auth.service.js';
@@ -20,8 +21,6 @@ import {
   type PersonalFields,
 } from './personal-details.schema.js';
 
-// Below the 30 seconds the API may run for (vercel.json).
-export const TRANSACTION_TIMEOUT_MS = 25_000;
 const KEY = 'employeeCode';
 const COLUMNS: string[] = [KEY, ...FIELDS];
 

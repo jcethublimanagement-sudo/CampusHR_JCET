@@ -36,7 +36,7 @@ const probationMonthsSchema = z
 export const createCandidateSchema = z.object({
   firstName: z.string().trim().min(1, 'First name is required'),
   lastName: z.string().trim().min(1, 'Last name is required'),
-  email: z.string().trim().email('Enter a valid email address'),
+  email: z.string().trim().toLowerCase().email('Enter a valid email address'),
   phone: z.string().trim().min(8, 'Enter a valid phone number'),
   departmentId: z.number().int().positive('Select a valid department'),
   designationId: z.number().int().positive('Select a valid designation'),
@@ -57,7 +57,7 @@ export type CreateCandidateInput = z.input<typeof createCandidateSchema>;
 export const updateCandidateSchema = z.object({
   firstName: z.string().trim().min(1).optional(),
   lastName: z.string().trim().min(1).optional(),
-  email: z.string().trim().email().optional(),
+  email: z.string().trim().toLowerCase().email().optional(),
   phone: z.string().trim().min(8).optional(),
   departmentId: z.number().int().positive().optional(),
   designationId: z.number().int().positive().optional(),

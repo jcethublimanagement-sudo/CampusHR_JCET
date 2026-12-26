@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { HttpError } from '../../common/http-error.js';
+import type { PasswordNotice } from '../email/password-notice.js';
 import type { AuthRepository, AuthUser } from './auth.repository.js';
 import { widestScope, type Scope } from './permissions.js';
 
@@ -98,6 +99,7 @@ export function createAuthService(
   repo: AuthRepository,
   accessSecret: string,
   now: () => Date = () => new Date(),
+  tellPasswordChanged?: PasswordNotice,
 ) {
   async function issue(
     user: AuthUser,
@@ -255,6 +257,7 @@ export function createAuthService(
         now(),
         { passwordHash: hash, authVersion: user.authVersion ?? 0 },
       );
+      tellPasswordChanged?.(user.email);
     },
 
     async me(userId: string) {

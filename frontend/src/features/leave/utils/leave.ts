@@ -1,3 +1,4 @@
+import { campusDayFromNow } from '@/lib/campusDate';
 import type { LeaveRequest } from '../api/leave';
 
 export const THIS_YEAR = String(new Date().getFullYear());
@@ -214,7 +215,7 @@ export function countCalendarDays(start: string, end: string) {
   return (Date.parse(end) - Date.parse(start)) / 86_400_000 + 1;
 }
 
-export const thisMonth = () => new Date().toISOString().slice(0, 7);
+export const thisMonth = () => campusDayFromNow().slice(0, 7);
 
 /** YYYY-MM moved by `delta` months. */
 export function shiftMonth(month: string, delta: number) {

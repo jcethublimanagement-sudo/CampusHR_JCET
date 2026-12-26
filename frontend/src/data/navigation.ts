@@ -364,6 +364,13 @@ export const hodNavigation: {
     group: 'Academic Operations',
   },
   {
+    path: '/academic-calendar',
+    permission: 'academic_calendar.read',
+    label: 'Academic Calendar',
+    icon: CalendarDays,
+    group: 'Academic Operations',
+  },
+  {
     path: '/employees',
     permission: 'employee.read',
     label: 'Faculty Directory',
@@ -424,6 +431,13 @@ export const hodNavigation: {
     permission: 'work_assignment.read',
     label: 'Assign & Track Work',
     icon: ClipboardList,
+    group: 'Department Staff',
+  },
+  {
+    path: '/departments',
+    permission: 'department.read',
+    label: 'Departments & Acting HOD',
+    icon: Building2,
     group: 'Department Staff',
   },
   {
@@ -685,6 +699,13 @@ export const nonTeachingNavigation: {
     permission: 'exit.read',
     label: 'My Exit',
     icon: DoorOpen,
+    group: 'My Services & Duties',
+  },
+  {
+    path: '/academic-calendar',
+    permission: 'academic_calendar.read',
+    label: 'Academic Calendar',
+    icon: CalendarDays,
     group: 'My Services & Duties',
   },
   {

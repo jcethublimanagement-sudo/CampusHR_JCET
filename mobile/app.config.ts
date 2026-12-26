@@ -2,6 +2,24 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 type BuildEnvironment = Record<string, string | undefined>;
 
+function requirePublicApi(value: string | undefined) {
+  const api = URL.canParse(value ?? '') ? new URL(value!) : null;
+  if (
+    !api ||
+    api.protocol !== 'https:' ||
+    api.username ||
+    api.password ||
+    api.search ||
+    api.hash ||
+    api.pathname !== '/api/v1' ||
+    !api.hostname.includes('.') ||
+    /^(?:\d{1,3}\.){3}\d{1,3}$/.test(api.hostname) ||
+    api.hostname.includes(':') ||
+    /(?:^|\.)(?:localhost|local|internal|test|invalid)$/.test(api.hostname)
+  )
+    throw new Error('EXPO_PUBLIC_API_URL must be a public HTTPS /api/v1 URL.');
+}
+
 /** Android is the only native build target. Hosted builds require an approved Expo project and HTTPS API. */
 export function makeAppConfig(
   config: ExpoConfig,
@@ -21,6 +39,10 @@ export function makeAppConfig(
       throw new Error(
         'APP_VARIANT=production is required for production builds.',
       );
+    // Gradle and Metro set NODE_ENV=production for a release build. Without this
+    // check it would quietly use localhost. APP_VARIANT=local opts out on purpose.
+    if (!variant && env.NODE_ENV === 'production')
+      requirePublicApi(env.EXPO_PUBLIC_API_URL);
     return androidConfig;
   }
   if (variant !== 'staging' && variant !== 'production')
@@ -43,20 +65,7 @@ export function makeAppConfig(
     throw new Error(
       'EXPO_PUBLIC_EXPO_PROJECT_ID must be the approved project UUID.',
     );
-  const api = new URL(required('EXPO_PUBLIC_API_URL'));
-  if (
-    api.protocol !== 'https:' ||
-    api.username ||
-    api.password ||
-    api.search ||
-    api.hash ||
-    api.pathname !== '/api/v1' ||
-    !api.hostname.includes('.') ||
-    /^(?:\d{1,3}\.){3}\d{1,3}$/.test(api.hostname) ||
-    api.hostname.includes(':') ||
-    /(?:^|\.)(?:localhost|local|internal|test|invalid)$/.test(api.hostname)
-  )
-    throw new Error('EXPO_PUBLIC_API_URL must be a public HTTPS /api/v1 URL.');
+  requirePublicApi(required('EXPO_PUBLIC_API_URL'));
 
   const isStaging = variant === 'staging';
   return {

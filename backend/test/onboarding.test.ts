@@ -123,6 +123,10 @@ function createMemoryOnboardingRepository(): {
       };
     },
 
+    async hasLogin() {
+      return false;
+    },
+
     async nextRefNo(year) {
       const prefix = `JCET/APPT/${year}/`;
       const matches = candidates.filter((c) =>

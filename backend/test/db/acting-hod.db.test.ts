@@ -567,4 +567,21 @@ describe('Acting HOD and departments without an HOD (PostgreSQL)', () => {
     assert.equal(byStart.get(iso(today)), 'ACTIVE');
     assert.equal(byStart.get(iso(dayFromNow(5))), 'UPCOMING');
   });
+
+  test('only those concerned read why an HOD is away', async () => {
+    const saved = await delegate(deputy, headed, 0, 0);
+    await t.prisma.actingHodDelegation.update({
+      where: { id: saved.id },
+      data: { reason: 'Private reason' },
+    });
+    const reasonFor = async (who: Person) => {
+      const { data } = await t.request('GET', '/acting-hod', who.token);
+      const row = data.find(({ id }: { id: string }) => id === saved.id);
+      assert.equal(row.actingEmployee.id, deputy.id);
+      return row.reason as string | null;
+    };
+    for (const who of [hod, deputy, hr, principal])
+      assert.equal(await reasonFor(who), 'Private reason');
+    for (const who of [teacher, lone]) assert.equal(await reasonFor(who), null);
+  });
 });

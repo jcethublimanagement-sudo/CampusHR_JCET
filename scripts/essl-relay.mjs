@@ -1,13 +1,14 @@
 // eSSL relay for terminals without HTTPS: the machine sends plain HTTP to this
 // computer on the campus LAN, and this forwards it to CampusHR over HTTPS.
 // Needs only Node 18+. Run: node essl-relay.mjs https://your-campushr-domain
+// Set ESSL_RELAY_SECRET to the same value as on the server, if it has one.
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { pathToFileURL } from 'node:url';
 
 const MAX_BODY_BYTES = 1024 * 1024; // the server's own limit
 
-export function createRelay(target, log = console.log) {
+export function createRelay(target, log = console.log, secret = '') {
   return createServer(async (req, res) => {
     const reply = (status, body) => {
       log(
@@ -38,6 +39,7 @@ export function createRelay(target, log = console.log) {
         method: req.method,
         headers: {
           'content-type': req.headers['content-type'] ?? 'text/plain',
+          ...(secret && { 'x-campushr-relay-secret': secret }),
         },
         body: req.method === 'POST' ? Buffer.concat(chunks) : undefined,
         redirect: 'manual',
@@ -61,11 +63,17 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     );
     process.exit(1);
   }
-  createRelay(target).listen(Number(port), () => {
+  const secret = process.env.ESSL_RELAY_SECRET?.trim();
+  createRelay(target, console.log, secret).listen(Number(port), () => {
     const addresses = Object.values(networkInterfaces())
       .flat()
       .filter((i) => i.family === 'IPv4' && !i.internal)
       .map((i) => i.address);
+    console.log(
+      secret
+        ? 'Sending ESSL_RELAY_SECRET with each request.'
+        : 'ESSL_RELAY_SECRET is not set. Requests are sent without it.',
+    );
     console.log(
       `Relay running. On the machine set Server Address to ${addresses.join(' or ')}, port ${port}.`,
     );

@@ -9,7 +9,7 @@ import {
   staffDatesError,
   toStaffDateColumns,
 } from './employee.schema.js';
-import { TRANSACTION_TIMEOUT_MS } from './personal-details-import.js';
+import { TRANSACTION_TIMEOUT_MS } from '../../common/transaction.js';
 import { joinedEvent } from './service-history.js';
 
 // An empty cell means there is no date.

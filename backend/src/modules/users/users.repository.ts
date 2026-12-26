@@ -16,6 +16,51 @@ export type LoginRecord = Prisma.UserGetPayload<{ select: typeof loginSelect }>;
 
 type Audit = Omit<AuditEntry, 'resource' | 'resourceId' | 'before' | 'after'>;
 
+/** Signs a person out everywhere. Raise `authVersion` in the same change. */
+async function endAllSessions(tx: Prisma.TransactionClient, userId: string) {
+  const at = new Date();
+  await tx.refreshSession.updateMany({
+    where: { userId, expiresAt: { gt: at } },
+    data: { revokedAt: at, expiresAt: at },
+  });
+  await tx.pushDevice.deleteMany({ where: { userId } });
+}
+
+/**
+ * Moves the employee's login, if they have one, to their new email. Whoever
+ * holds the old address loses open reset codes and every session.
+ */
+export async function changeLoginEmail(
+  tx: Prisma.TransactionClient,
+  employeeId: string,
+  email: string,
+  audit: Audit,
+) {
+  const before = await tx.user.findUnique({
+    where: { employeeId },
+    select: loginSelect,
+  });
+  if (!before || before.email === email) return;
+  const after = await tx.user.update({
+    where: { id: before.id },
+    data: { email, authVersion: { increment: 1 } },
+    select: loginSelect,
+  });
+  await tx.passwordResetChallenge.updateMany({
+    where: { userId: before.id, consumedAt: null },
+    data: { consumedAt: new Date(), encryptedMail: null },
+  });
+  await endAllSessions(tx, before.id);
+  await writeAudit(tx, {
+    ...audit,
+    action: 'user.update',
+    resource: 'user',
+    resourceId: before.id,
+    before,
+    after,
+  });
+}
+
 export function createUserRepository(prisma: PrismaClient) {
   return {
     roles() {
@@ -81,14 +126,7 @@ export function createUserRepository(prisma: PrismaClient) {
           data: endSessions ? { ...data, authVersion: { increment: 1 } } : data,
           select: loginSelect,
         });
-        if (endSessions) {
-          const at = new Date();
-          await tx.refreshSession.updateMany({
-            where: { userId: before.id, expiresAt: { gt: at } },
-            data: { revokedAt: at, expiresAt: at },
-          });
-          await tx.pushDevice.deleteMany({ where: { userId: before.id } });
-        }
+        if (endSessions) await endAllSessions(tx, before.id);
         await writeAudit(tx, {
           ...audit,
           resource: 'user',

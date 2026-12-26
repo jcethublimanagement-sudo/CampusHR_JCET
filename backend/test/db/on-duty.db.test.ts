@@ -111,9 +111,9 @@ test('a failed attendance upsert rolls back approval and preceding credits', asy
   });
   const simulatedFailure = createOnDutyService({
     ...repository,
-    transition(id, status, update, attendance) {
+    transition(id, status, update, audit, attendance) {
       assert.ok(attendance);
-      return repository.transition(id, status, update, {
+      return repository.transition(id, status, update, audit, {
         ...attendance,
         // The second upsert encounters an invalid test date after the first one ran.
         dates: [attendance.dates[0]!, new Date(NaN)],
@@ -143,6 +143,21 @@ test('a failed attendance upsert rolls back approval and preceding credits', asy
       status,
     ]),
     ['2026-11-16', '2026-11-17', '2026-11-18'].map((date) => [date, 'ON_DUTY']),
+  );
+  const log = await app.prisma.auditLog.findMany({
+    where: { resource: 'on_duty_request', resourceId: request.id },
+    orderBy: { createdAt: 'asc' },
+  });
+  assert.deepEqual(
+    log.map((entry) => [
+      entry.action,
+      (entry.afterJson as { status: string }).status,
+    ]),
+    [
+      ['on_duty.recommend', 'RECOMMENDED'],
+      ['on_duty.approve', 'APPROVED'],
+    ],
+    'the failed approval left no entry',
   );
 });
 

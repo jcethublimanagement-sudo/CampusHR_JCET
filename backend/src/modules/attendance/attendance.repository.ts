@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { writeAudit, type AuditEntry } from '../../common/audit.js';
+import { TRANSACTION_TIMEOUT_MS } from '../../common/transaction.js';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
 import type {
   AttendanceStatus,
@@ -269,7 +270,7 @@ export const dayKey = (row: PersonDay) =>
   `${row.employeeId}:${row.date.toISOString().slice(0, 10)}`;
 
 // A big upload may hold the lock for a while, and a punch then waits for it.
-const LOCKED_CHANGE = { timeout: 30_000, maxWait: 10_000 };
+const LOCKED_CHANGE = { timeout: TRANSACTION_TIMEOUT_MS, maxWait: 10_000 };
 
 const toSettings = (row: {
   workDayStart: string;

@@ -1,5 +1,6 @@
 // Year-end leave rollover: preview, run and CSV (features/LEAVE_MANAGEMENT.md).
 // Maternity and paternity leave are left out: they never carry forward.
+import { campusDay } from '../../common/campus-time.js';
 import { escapeCsvCell } from '../../common/csv.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
@@ -361,6 +362,14 @@ export function createLeaveRollover(
       if (access.scope !== 'all') {
         throw forbidden(
           'Only institutional HR Administrators can execute year-end leave rollover.',
+        );
+      }
+
+      if (input.fromYear >= campusDay().getUTCFullYear()) {
+        throw new HttpError(
+          409,
+          'YEAR_NOT_ENDED',
+          `${input.fromYear} has not ended yet. Run the rollover from 1 January ${input.fromYear + 1}.`,
         );
       }
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { campusDay } from '../src/common/campus-time.js';
 import { createCircularService } from '../src/modules/circulars/circulars.service.js';
 import type {
   CircularRecord,
@@ -125,7 +126,7 @@ function createMemoryCircularRepository(): {
     },
 
     async getNextCircularNumber() {
-      const year = new Date().getFullYear();
+      const year = campusDay().getUTCFullYear();
       const count = circulars.length + 1;
       return `JCET/CIR/${year}/${String(count).padStart(3, '0')}`;
     },

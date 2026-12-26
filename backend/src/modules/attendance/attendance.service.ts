@@ -1,6 +1,7 @@
 import { HttpError } from '../../common/http-error.js';
 import type { CorrectionStatus } from '../../generated/prisma/enums.js';
 import type { Access } from '../auth/auth.service.js';
+import type { Scope } from '../auth/permissions.js';
 import { hasHodReviewer } from '../departments/acting-hod.js';
 import type { Notifier } from '../notifications/notifications.service.js';
 import {
@@ -36,7 +37,8 @@ export interface AttendanceListResult {
 }
 
 export interface CorrectionListResult {
-  data: CorrectionRecord[];
+  /** `canDecide`: whether the caller may approve or reject it now. */
+  data: (CorrectionRecord & { canDecide: boolean })[];
   meta: {
     total: number;
     page: number;
@@ -112,6 +114,8 @@ export interface AttendanceService {
       page?: number;
       limit?: number;
     },
+    /** How far the caller may decide corrections; left out when they may not. */
+    decides?: Scope,
   ): Promise<CorrectionListResult>;
   reviewCorrection(
     access: Access,
@@ -210,6 +214,26 @@ export function createAttendanceService(
         employee.employeeCode.toUpperCase(),
         employee,
       ]),
+    );
+  }
+
+  /**
+   * An Acting HOD reads only their own attendance, except the day of a
+   * correction that waits for them.
+   */
+  async function isDayUnderReview(
+    { scope, actingHod, departmentId }: Access,
+    { employeeId, date }: ListAttendanceQuery,
+  ) {
+    if (scope !== 'own' || !actingHod || !departmentId || !employeeId || !date)
+      return false;
+    const waiting = await repo.findPendingCorrection(
+      employeeId,
+      startOfDate(date),
+    );
+    return (
+      waiting?.employee.departmentId === departmentId &&
+      !(await repo.headIds(departmentId)).includes(employeeId)
     );
   }
 
@@ -316,7 +340,9 @@ export function createAttendanceService(
       let employeeId = query.employeeId;
       let departmentId = query.departmentId;
 
-      if (access.scope === 'own') {
+      if (await isDayUnderReview(access, query)) {
+        departmentId = access.departmentId ?? undefined;
+      } else if (access.scope === 'own') {
         employeeId = access.employeeId ?? undefined;
       } else if (access.scope === 'department') {
         departmentId = access.departmentId ?? undefined;
@@ -480,7 +506,7 @@ export function createAttendanceService(
       return correction;
     },
 
-    async listCorrections(access: Access, query) {
+    async listCorrections(access: Access, query, decides) {
       const page = query.page ?? 1;
       const limit = query.limit ?? 50;
       const skip = (page - 1) * limit;
@@ -504,22 +530,31 @@ export function createAttendanceService(
         departmentId = access.departmentId ?? undefined;
       }
 
-      // An Acting HOD sees only what they can decide, and their own.
-      const heads =
-        scope !== access.scope && departmentId
-          ? await repo.headIds(departmentId)
-          : [];
+      const heads = departmentId ? await repo.headIds(departmentId) : [];
       const { items, total } = await repo.listCorrections({
         employeeId,
         departmentId,
-        exceptEmployeeIds: heads.filter((id) => id !== access.employeeId),
+        // An Acting HOD sees only what they can decide, and their own.
+        exceptEmployeeIds:
+          scope === access.scope
+            ? []
+            : heads.filter((id) => id !== access.employeeId),
         status: query.status,
         skip,
         take: limit,
       });
 
+      // The same rules as reviewCorrection.
+      const canDecide = ({ status, employeeId, employee }: CorrectionRecord) =>
+        status === 'PENDING' &&
+        employeeId !== access.employeeId &&
+        (decides === 'all' ||
+          (decides === 'department' &&
+            employee.departmentId === access.departmentId &&
+            !heads.includes(employeeId)));
+
       return {
-        data: items,
+        data: items.map((item) => ({ ...item, canDecide: canDecide(item) })),
         meta: {
           total,
           page,

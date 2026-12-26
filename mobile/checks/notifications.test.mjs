@@ -84,6 +84,22 @@ test('related links are allowlisted and require the destination permissions and 
     home.homeNotificationRoute('/substitution', user),
     '/(tabs)/timetable',
   );
+  for (const role of ['Faculty', 'HOD', 'Principal'])
+    assert.equal(
+      home.homeNotificationRoute('/substitution?view=swaps', {
+        ...user,
+        role,
+        permissions: ['substitution.read.own', 'substitution.assign.all'],
+      }),
+      '/class-swaps',
+    );
+  assert.equal(
+    home.homeNotificationRoute('/substitution?view=swaps', {
+      ...user,
+      permissions: [],
+    }),
+    null,
+  );
   assert.equal(
     home.homeNotificationRoute('/leave?tab=mine&request=untrusted', user),
     '/(tabs)/leave',

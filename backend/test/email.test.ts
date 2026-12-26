@@ -1,10 +1,20 @@
 import { envSchema } from '../src/config/env.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import bcrypt from 'bcrypt';
 import {
   createEmailService,
   type EmailMessage,
+  type EmailService,
 } from '../src/modules/email/email.service.js';
+import { createPasswordNotice } from '../src/modules/email/password-notice.js';
+import {
+  createAuthService,
+  type Access,
+} from '../src/modules/auth/auth.service.js';
+import type { UserRepository } from '../src/modules/users/users.repository.js';
+import { createUserService } from '../src/modules/users/users.service.js';
+import { createMemoryAuthRepository } from './fakes.js';
 import { sendResendResetMail } from '../src/modules/auth/password-reset.mail.js';
 
 test('email service reports unconfigured when API key is missing and throws on send', async () => {
@@ -175,4 +185,77 @@ test('alerts go out 100 to a call and a refused call does not stop the rest', as
     })),
   );
   assert.deepEqual(sizes, [100, 100, 50]);
+});
+
+test('a password change is told by email, and never fails the change', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const sent: string[][] = [];
+  const work: Promise<unknown>[] = [];
+  const mailer = (isConfigured: boolean, fails = false) =>
+    createPasswordNotice(
+      {
+        isConfigured: () => isConfigured,
+        async sendNotification(...message: string[]) {
+          sent.push(message);
+          if (fails) throw new Error('down');
+          return { id: 'x' };
+        },
+      } as unknown as EmailService,
+      (promise) => void work.push(promise),
+    );
+  mailer(false)('person@jcet.test');
+  assert.equal(work.length, 0);
+  mailer(true)('person@jcet.test');
+  mailer(true, true)('person@jcet.test');
+  await Promise.all(work);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0]![0], 'person@jcet.test');
+  assert.match(sent[0]![2]!, /India time.*contact the college office/);
+});
+
+test('changing your own password sends the notice only when it worked', async () => {
+  const told: string[] = [];
+  const auth = createAuthService(
+    createMemoryAuthRepository([
+      {
+        id: 'u1',
+        email: 'person@jcet.test',
+        status: 'ACTIVE',
+        role: 'Faculty',
+        permissions: [],
+        passwordHash: await bcrypt.hash('OldPassword2026!', 4),
+      },
+    ]).repo,
+    'a'.repeat(32),
+    undefined,
+    (to) => void told.push(to),
+  );
+  const change = (current: string) =>
+    auth.changePassword('u1', current, 'NewPassword2026!', undefined);
+  await assert.rejects(change('wrong'));
+  assert.deepEqual(told, []);
+  await change('OldPassword2026!');
+  assert.deepEqual(told, ['person@jcet.test']);
+});
+
+test('a new password set by HR sends the notice; other changes do not', async () => {
+  const told: string[] = [];
+  const login = {
+    id: 'u1',
+    email: 'person@jcet.test',
+    employeeId: null,
+    role: { id: 1, name: 'Faculty' },
+  };
+  const users = createUserService(
+    {
+      findById: async () => login,
+      update: async () => login,
+    } as unknown as UserRepository,
+    (to) => void told.push(to),
+  );
+  const hr = { userId: 'hr' } as Access;
+  await users.update(hr, 'u1', { status: 'INACTIVE' });
+  assert.deepEqual(told, []);
+  await users.update(hr, 'u1', { password: 'NewPassword2026!' });
+  assert.deepEqual(told, ['person@jcet.test']);
 });

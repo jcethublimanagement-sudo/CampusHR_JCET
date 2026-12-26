@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { createWorkAssignmentSchema } from '../src/modules/work-assignments/work-assignments.schema.js';
 import { createWorkAssignmentService } from '../src/modules/work-assignments/work-assignments.service.js';
 import type {
   WorkAssignmentRecord,
@@ -82,54 +83,56 @@ function createMemoryWorkAssignmentRepository(): {
       }
       return { items: filtered, total: filtered.length };
     },
-    async createAssignment(data) {
-      const emp = employees.find((e) => e.id === data.assignedToId);
-      const record: WorkAssignmentRecord = {
-        id: randomUUID(),
-        title: data.title,
-        description: data.description,
-        category: data.category,
-        priority: data.priority,
-        status: 'ASSIGNED',
-        assignedById: data.assignedById,
-        assignedBy: {
-          id: data.assignedById,
-          email: 'principal@jcethbl.edu.in',
-          role: { id: 3, name: 'Principal' },
-          employee: {
-            id: 'emp-principal',
-            firstName: 'Suresh',
-            lastName: 'Patil',
+    async createAssignments(data, assignedToIds) {
+      return assignedToIds.map((assignedToId) => {
+        const emp = employees.find((e) => e.id === assignedToId);
+        const record: WorkAssignmentRecord = {
+          id: randomUUID(),
+          title: data.title,
+          description: data.description,
+          category: data.category,
+          priority: data.priority,
+          status: 'ASSIGNED',
+          assignedById: data.assignedById,
+          assignedBy: {
+            id: data.assignedById,
+            email: 'principal@jcethbl.edu.in',
+            role: { id: 3, name: 'Principal' },
+            employee: {
+              id: 'emp-principal',
+              firstName: 'Suresh',
+              lastName: 'Patil',
+            },
           },
-        },
-        assignedToId: data.assignedToId,
-        assignedTo: {
-          id: data.assignedToId,
-          employeeCode: emp?.employeeCode ?? '',
-          firstName: emp?.firstName ?? '',
-          lastName: emp?.lastName ?? '',
-          departmentId: emp?.departmentId ?? 1,
-          phone: '9876543210',
-          email: 'faculty@jcethbl.edu.in',
-        },
-        dueDate: data.dueDate,
-        attachmentUrl: data.attachmentUrl ?? null,
-        attachmentName: data.attachmentName ?? null,
-        submissionNotes: null,
-        submissionAttachmentUrl: null,
-        submittedAt: null,
-        reviewedAt: null,
-        reviewFeedback: null,
-        completedAt: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      assignments.push(record);
-      return record;
+          assignedToId,
+          assignedTo: {
+            id: assignedToId,
+            employeeCode: emp?.employeeCode ?? '',
+            firstName: emp?.firstName ?? '',
+            lastName: emp?.lastName ?? '',
+            departmentId: emp?.departmentId ?? 1,
+            phone: '9876543210',
+            email: 'faculty@jcethbl.edu.in',
+          },
+          dueDate: data.dueDate,
+          attachmentUrl: data.attachmentUrl ?? null,
+          attachmentName: data.attachmentName ?? null,
+          submissionNotes: null,
+          submissionAttachmentUrl: null,
+          submittedAt: null,
+          reviewedAt: null,
+          reviewFeedback: null,
+          completedAt: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        };
+        assignments.push(record);
+        return record;
+      });
     },
-    async updateAssignment(id, data) {
+    async updateAssignment(id, from, data) {
       const a = assignments.find((item) => item.id === id);
-      if (!a) throw new Error('Not found');
+      if (a?.status !== from) return null;
       Object.assign(a, data, { updatedAt: new Date() });
       return a;
     },
@@ -167,7 +170,9 @@ function createMemoryWorkAssignmentRepository(): {
       );
     },
     async notifyRole() {},
-    async notifyUsers() {},
+    async notifyUsers(where, note) {
+      notificationsSent.push({ employeeId: `user:${where.id}`, note });
+    },
   };
 
   return { repo, assignments, notificationsSent, notifier };
@@ -390,4 +395,110 @@ test('nobody reviews their own work, and only submitted work is reviewed', async
   await assert.rejects(review(principalAccess, 'REQUEST_REVISION'), {
     status: 409,
   });
+});
+
+test('only the person given the work submits it, and the assigner hears', async () => {
+  const { repo, notifier, notificationsSent } =
+    createMemoryWorkAssignmentRepository();
+  const service = createWorkAssignmentService(repo, notifier);
+  const [task] = await service.createAssignments(principalAccess, {
+    title: 'Audit file',
+    description: 'Prepare the audit file.',
+    // Chosen twice by mistake: still one piece of work.
+    assignedToIds: [EMP_CSE_1, EMP_CSE_1],
+    dueDate: '2026-12-15',
+  });
+  assert.equal(notificationsSent.length, 1);
+  for (const access of [principalAccess, hodCseAccess])
+    await assert.rejects(
+      service.updateStatus(access, task!.id, { status: 'SUBMITTED' }),
+      { status: 403 },
+    );
+  await service.updateStatus(facultyCseAccess, task!.id, {
+    status: 'SUBMITTED',
+  });
+  assert.equal(
+    notificationsSent.at(-1)!.employeeId,
+    `user:${principalAccess.userId}`,
+  );
+  // Submitted work cannot go back to in progress by hand.
+  await assert.rejects(
+    service.updateStatus(facultyCseAccess, task!.id, { status: 'IN_PROGRESS' }),
+    { status: 409 },
+  );
+});
+
+test('the assigner can cancel work that is not finished', async () => {
+  const { repo, notifier, notificationsSent } =
+    createMemoryWorkAssignmentRepository();
+  const service = createWorkAssignmentService(repo, notifier);
+  const [task] = await service.createAssignments(principalAccess, {
+    title: 'Audit file',
+    description: 'Prepare the audit file.',
+    assignedToIds: [EMP_CSE_1],
+    dueDate: '2026-12-15',
+  });
+  for (const access of [facultyCseAccess, hodCseAccess])
+    await assert.rejects(service.cancelAssignment(access, task!.id), {
+      status: 403,
+    });
+  const cancelled = await service.cancelAssignment(principalAccess, task!.id);
+  assert.equal(cancelled.status, 'CANCELLED');
+  assert.equal(notificationsSent.at(-1)!.note.kind, 'work.cancelled');
+  await assert.rejects(service.cancelAssignment(principalAccess, task!.id), {
+    status: 409,
+  });
+  await assert.rejects(
+    service.updateStatus(facultyCseAccess, task!.id, { status: 'SUBMITTED' }),
+    { status: 409 },
+  );
+});
+
+test('a review that lands after someone else decided is refused', async () => {
+  const { repo, notifier } = createMemoryWorkAssignmentRepository();
+  const service = createWorkAssignmentService(repo, notifier);
+  const [task] = await service.createAssignments(principalAccess, {
+    title: 'Audit file',
+    description: 'Prepare the audit file.',
+    assignedToIds: [EMP_CSE_1],
+    dueDate: '2026-12-15',
+  });
+  await service.updateStatus(facultyCseAccess, task!.id, {
+    status: 'SUBMITTED',
+  });
+  const seen = { ...(await repo.findAssignmentById(task!.id))! };
+  repo.findAssignmentById = async () => seen;
+  await service.reviewAssignment(principalAccess, task!.id, {
+    decision: 'REQUEST_REVISION',
+  });
+  await assert.rejects(
+    service.reviewAssignment(principalAccess, task!.id, {
+      decision: 'APPROVE',
+    }),
+    { status: 409 },
+  );
+});
+
+test('work needs a real due date and https links', () => {
+  const work = {
+    title: 'Audit file',
+    description: 'Prepare the audit file.',
+    assignedToIds: [EMP_CSE_1],
+    dueDate: '2026-12-15',
+  };
+  const isValid = (input: object) =>
+    createWorkAssignmentSchema.safeParse(input).success;
+  assert.ok(isValid(work));
+  for (const attachmentUrl of ['', null, undefined])
+    assert.ok(isValid({ ...work, attachmentUrl }));
+  assert.ok(isValid({ ...work, attachmentUrl: 'https://drive.test/file' }));
+  for (const dueDate of ['soon', '2026-02-30', ''])
+    assert.equal(isValid({ ...work, dueDate }), false, dueDate);
+  for (const attachmentUrl of [
+    'javascript:alert(1)',
+    'data:text/html,hi',
+    'http://drive.test/file',
+    'drive.test/file',
+  ])
+    assert.equal(isValid({ ...work, attachmentUrl }), false, attachmentUrl);
 });

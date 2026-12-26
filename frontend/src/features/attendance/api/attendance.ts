@@ -67,6 +67,8 @@ export const correctionRecordSchema = z.object({
   reviewNote: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** Whether the server accepts a decision from the signed-in user. */
+  canDecide: z.boolean().optional(),
   employee: z.object({
     id: z.string(),
     employeeCode: z.string(),
@@ -217,12 +219,14 @@ export async function requestAttendanceCorrection(
 
 export async function listAttendanceCorrections(
   filters: {
+    employeeId?: string;
     status?: string;
     page?: number;
     limit?: number;
   } = {},
 ) {
   const params = new URLSearchParams();
+  if (filters.employeeId) params.set('employeeId', filters.employeeId);
   if (filters.status) params.set('status', filters.status);
   if (filters.page) params.set('page', String(filters.page));
   if (filters.limit) params.set('limit', String(filters.limit));

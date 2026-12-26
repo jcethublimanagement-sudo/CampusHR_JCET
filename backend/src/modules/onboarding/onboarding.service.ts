@@ -1,9 +1,11 @@
 import bcrypt from 'bcrypt';
+import { campusDay } from '../../common/campus-time.js';
 import { HttpError } from '../../common/http-error.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { Access } from '../auth/auth.service.js';
 import { BCRYPT_COST } from '../auth/auth.service.js';
 import type { Notifier } from '../notifications/notifications.service.js';
+import { isUniqueViolation, saveWithNextNumber } from '../number-taken.js';
 import { nextEmployeeCode } from '../employees/employee.service.js';
 import { joinedEvent } from '../employees/service-history.js';
 import {
@@ -35,9 +37,9 @@ export const INSTITUTION = {
 };
 
 export function formatAppointmentLetter(candidate: OnboardingCandidateRecord) {
-  const issueDate = candidate.issuedAt
-    ? candidate.issuedAt.toISOString().slice(0, 10)
-    : new Date().toISOString().slice(0, 10);
+  const issueDate = campusDay(candidate.issuedAt ?? undefined)
+    .toISOString()
+    .slice(0, 10);
   const joiningDate = candidate.expectedJoiningDate.toISOString().slice(0, 10);
 
   return {
@@ -82,6 +84,12 @@ const APPROVED_DETAILS = [
 ] as const;
 
 const CLOSED_STATUSES = ['ONBOARDED', 'REJECTED', 'WITHDRAWN'];
+/** Stages reached only through an issued letter. */
+const LETTER_STATUSES = [
+  'OFFER_ISSUED',
+  'OFFER_ACCEPTED',
+  'DOCUMENTS_SUBMITTED',
+];
 
 function assertOpen(candidate: OnboardingCandidateRecord) {
   if (CLOSED_STATUSES.includes(candidate.status)) {
@@ -90,6 +98,23 @@ function assertOpen(candidate: OnboardingCandidateRecord) {
       'CONFLICT',
       'This candidate is already onboarded, rejected or withdrawn.',
     );
+  }
+}
+
+/** Which stage HR may pick by hand from the current one. */
+function assertCanMove(candidate: OnboardingCandidateRecord, to: string) {
+  if (candidate.status === to) return;
+  if (CLOSED_STATUSES.includes(candidate.status) && to !== 'OFFER_PENDING') {
+    throw new HttpError(
+      409,
+      'CONFLICT',
+      'This hire is closed. Set it back to Offer Pending first.',
+    );
+  }
+  if (!LETTER_STATUSES.includes(to)) return;
+  assertApproved(candidate);
+  if (!LETTER_STATUSES.includes(candidate.status)) {
+    throw new HttpError(409, 'CONFLICT', 'Issue the appointment letter first.');
   }
 }
 
@@ -130,20 +155,24 @@ export interface OnboardingService {
   create(
     access: Access,
     rawInput: CreateCandidateInput,
+    ip?: string,
   ): Promise<OnboardingCandidateRecord>;
   update(
     access: Access,
     id: string,
     rawInput: UpdateCandidateInput,
+    ip?: string,
   ): Promise<OnboardingCandidateRecord>;
   decide(
     access: Access,
     id: string,
     rawInput: DecideCandidateInput,
+    ip?: string,
   ): Promise<OnboardingCandidateRecord>;
   issueLetter(
     access: Access,
     id: string,
+    ip?: string,
   ): Promise<
     OnboardingCandidateRecord & {
       letter: ReturnType<typeof formatAppointmentLetter>;
@@ -153,11 +182,13 @@ export interface OnboardingService {
     access: Access,
     id: string,
     rawInput: UpdateCandidateStatusInput,
+    ip?: string,
   ): Promise<OnboardingCandidateRecord>;
   complete(
     access: Access,
     id: string,
     rawInput: CompleteOnboardingInput,
+    ip?: string,
   ): Promise<{
     candidate: OnboardingCandidateRecord;
     employee: { id: string; employeeCode: string };
@@ -203,6 +234,30 @@ export function createOnboardingService(
         'Candidate belongs to another department.',
       );
     }
+  }
+
+  /** `ownId` is the candidate being edited, whose own email is fine. */
+  async function assertEmailFree(email: string, ownId?: string) {
+    const [candidate, employee] = await Promise.all([
+      repo.findByEmail(email),
+      repo.findEmployeeByEmail(email),
+    ]);
+    if ((candidate && candidate.id !== ownId) || employee) {
+      throw new HttpError(
+        409,
+        'ALREADY_EXISTS',
+        `${email} is already used by another candidate or staff member.`,
+      );
+    }
+  }
+
+  async function assertLoginFree(email: string) {
+    if (!(await repo.hasLogin(email))) return;
+    throw new HttpError(
+      409,
+      'ALREADY_EXISTS',
+      `A login for ${email} already exists. Change the email, or finish without creating a login.`,
+    );
   }
 
   async function askForApproval(candidate: OnboardingCandidateRecord) {
@@ -285,7 +340,7 @@ export function createOnboardingService(
       };
     },
 
-    async create(access, rawInput) {
+    async create(access, rawInput, ip) {
       if (access.scope !== 'all') {
         throw new HttpError(
           403,
@@ -307,26 +362,12 @@ export function createOnboardingService(
         throw new HttpError(400, 'VALIDATION_ERROR', 'Invalid designation.');
 
       // Check email uniqueness across both candidates and existing employees
-      const [existingCand, existingEmp] = await Promise.all([
-        repo.findByEmail(input.email),
-        repo.findEmployeeByEmail(input.email),
-      ]);
-      if (existingCand || existingEmp) {
-        throw new HttpError(
-          409,
-          'ALREADY_EXISTS',
-          'A candidate or employee with this email already exists.',
-        );
-      }
+      await assertEmailFree(input.email);
 
-      const currentYear = new Date().getFullYear();
-      const appointmentRefNo = await repo.nextRefNo(currentYear);
-
-      const created = await repo.create({
-        appointmentRefNo,
+      const data = {
         firstName: input.firstName,
         lastName: input.lastName,
-        email: input.email.toLowerCase(),
+        email: input.email,
         phone: input.phone,
         department: { connect: { id: input.departmentId } },
         designation: { connect: { id: input.designationId } },
@@ -347,13 +388,29 @@ export function createOnboardingService(
           addressProof: false,
         },
         notes: input.notes,
-      });
+      } satisfies Omit<
+        Prisma.OnboardingCandidateCreateInput,
+        'appointmentRefNo'
+      >;
+      const created = await saveWithNextNumber(
+        async () =>
+          repo.create(
+            {
+              ...data,
+              appointmentRefNo: await repo.nextRefNo(
+                campusDay().getUTCFullYear(),
+              ),
+            },
+            { actorUserId: access.userId, action: 'onboarding.create', ip },
+          ),
+        () => assertEmailFree(input.email),
+      );
 
       await askForApproval(created);
       return created;
     },
 
-    async update(access, id, rawInput) {
+    async update(access, id, rawInput, ip) {
       if (access.scope !== 'all') {
         throw new HttpError(
           403,
@@ -376,14 +433,7 @@ export function createOnboardingService(
       const input = updateCandidateSchema.parse(rawInput);
 
       if (input.email && input.email !== existing.email) {
-        const conflict = await repo.findByEmail(input.email);
-        if (conflict && conflict.id !== id) {
-          throw new HttpError(
-            409,
-            'ALREADY_EXISTS',
-            'Email is already taken by another candidate.',
-          );
-        }
+        await assertEmailFree(input.email, id);
       }
 
       const mergedChecklist = input.documentsChecklist
@@ -404,53 +454,61 @@ export function createOnboardingService(
       const needsApproval = hasNewDetails || isResubmission;
       const isOfferOpen = !CLOSED_STATUSES.includes(existing.status);
 
-      const updated = await repo.update(
-        id,
-        {
-          ...(needsApproval && {
-            approvalStatus: 'PENDING',
-            approvalNote: null,
-            decidedBy: { disconnect: true },
-            decidedAt: null,
-            // A letter for the old details no longer stands.
-            ...(isOfferOpen && {
-              status: 'OFFER_PENDING',
-              issuedBy: { disconnect: true },
-              issuedAt: null,
+      const updated = await repo
+        .update(
+          id,
+          {
+            ...(needsApproval && {
+              approvalStatus: 'PENDING',
+              approvalNote: null,
+              decidedBy: { disconnect: true },
+              decidedAt: null,
+              // A letter for the old details no longer stands.
+              ...(isOfferOpen && {
+                status: 'OFFER_PENDING',
+                issuedBy: { disconnect: true },
+                issuedAt: null,
+              }),
             }),
-          }),
-          firstName: input.firstName,
-          lastName: input.lastName,
-          email: input.email?.toLowerCase(),
-          phone: input.phone,
-          department: input.departmentId
-            ? { connect: { id: input.departmentId } }
-            : undefined,
-          designation: input.designationId
-            ? { connect: { id: input.designationId } }
-            : undefined,
-          employmentType: input.employmentType,
-          qualification: input.qualification,
-          specialization: input.specialization,
-          experienceYears: input.experienceYears,
-          expectedJoiningDate: input.expectedJoiningDate
-            ? new Date(`${input.expectedJoiningDate}T00:00:00Z`)
-            : undefined,
-          probationMonths: input.probationMonths,
-          noticePeriodMonths: input.noticePeriodMonths,
-          documentsChecklist: mergedChecklist
-            ? (mergedChecklist as Prisma.InputJsonValue)
-            : Prisma.JsonNull,
-          notes: input.notes,
-        },
-        existing.updatedAt,
-      );
+            firstName: input.firstName,
+            lastName: input.lastName,
+            email: input.email,
+            phone: input.phone,
+            department: input.departmentId
+              ? { connect: { id: input.departmentId } }
+              : undefined,
+            designation: input.designationId
+              ? { connect: { id: input.designationId } }
+              : undefined,
+            employmentType: input.employmentType,
+            qualification: input.qualification,
+            specialization: input.specialization,
+            experienceYears: input.experienceYears,
+            expectedJoiningDate: input.expectedJoiningDate
+              ? new Date(`${input.expectedJoiningDate}T00:00:00Z`)
+              : undefined,
+            probationMonths: input.probationMonths,
+            noticePeriodMonths: input.noticePeriodMonths,
+            documentsChecklist: mergedChecklist
+              ? (mergedChecklist as Prisma.InputJsonValue)
+              : Prisma.JsonNull,
+            notes: input.notes,
+          },
+          existing.updatedAt,
+          { actorUserId: access.userId, action: 'onboarding.update', ip },
+        )
+        .catch(async (error: unknown) => {
+          // Someone else took the email since the check above.
+          if (isUniqueViolation(error) && input.email)
+            await assertEmailFree(input.email, id);
+          throw error;
+        });
 
       if (needsApproval && isOfferOpen) await askForApproval(updated);
       return updated;
     },
 
-    async decide(access, id, rawInput) {
+    async decide(access, id, rawInput, ip) {
       const input = decideCandidateSchema.parse(rawInput);
       const existing = await repo.findById(id);
       if (!existing)
@@ -458,12 +516,24 @@ export function createOnboardingService(
       assertInScope(access, existing);
       assertOpen(existing);
 
-      const saved = await repo.decide(id, new Date(input.updatedAt), {
-        approvalStatus: input.decision,
-        approvalNote: input.note || null,
-        decidedById: access.userId,
-        decidedAt: new Date(),
-      });
+      const saved = await repo.decide(
+        id,
+        new Date(input.updatedAt),
+        {
+          approvalStatus: input.decision,
+          approvalNote: input.note || null,
+          decidedById: access.userId,
+          decidedAt: new Date(),
+        },
+        {
+          actorUserId: access.userId,
+          action:
+            input.decision === 'APPROVED'
+              ? 'onboarding.approve'
+              : 'onboarding.reject',
+          ip,
+        },
+      );
       if (!saved) {
         throw new HttpError(
           409,
@@ -484,7 +554,7 @@ export function createOnboardingService(
       return (await repo.findById(id))!;
     },
 
-    async issueLetter(access, id) {
+    async issueLetter(access, id, ip) {
       if (access.scope !== 'all') {
         throw new HttpError(
           403,
@@ -507,6 +577,7 @@ export function createOnboardingService(
           issuedAt: new Date(),
         },
         existing.updatedAt,
+        { actorUserId: access.userId, action: 'onboarding.issue_letter', ip },
       );
 
       return {
@@ -515,7 +586,7 @@ export function createOnboardingService(
       };
     },
 
-    async updateStatus(access, id, rawInput) {
+    async updateStatus(access, id, rawInput, ip) {
       if (access.scope !== 'all') {
         throw new HttpError(
           403,
@@ -536,10 +607,7 @@ export function createOnboardingService(
       }
 
       const input = updateCandidateStatusSchema.parse(rawInput);
-      const isForward = !['OFFER_PENDING', 'REJECTED', 'WITHDRAWN'].includes(
-        input.status,
-      );
-      if (isForward) assertApproved(existing);
+      assertCanMove(existing, input.status);
 
       const updated = await repo.update(
         id,
@@ -550,12 +618,18 @@ export function createOnboardingService(
             : existing.notes,
         },
         existing.updatedAt,
+        { actorUserId: access.userId, action: 'onboarding.status', ip },
       );
 
+      const isReopened =
+        CLOSED_STATUSES.includes(existing.status) &&
+        input.status === 'OFFER_PENDING';
+      if (isReopened && updated.approvalStatus === 'PENDING')
+        await askForApproval(updated);
       return updated;
     },
 
-    async complete(access, id, rawInput) {
+    async complete(access, id, rawInput, ip) {
       if (access.scope !== 'all') {
         throw new HttpError(
           403,
@@ -628,6 +702,7 @@ export function createOnboardingService(
           input.temporaryPassword,
           BCRYPT_COST,
         );
+        await assertLoginFree(candidate.email);
         userInput = {
           email: candidate.email,
           passwordHash,
@@ -636,12 +711,25 @@ export function createOnboardingService(
         };
       }
 
-      const result = await repo.completeOnboarding({
-        candidateId: id,
-        seenUpdatedAt: candidate.updatedAt,
-        employeeInput,
-        userInput,
-      });
+      const result = await repo
+        .completeOnboarding({
+          candidateId: id,
+          seenUpdatedAt: candidate.updatedAt,
+          employeeInput,
+          userInput,
+          actor: { actorUserId: access.userId, ip },
+        })
+        .catch(async (error: unknown) => {
+          if (!isUniqueViolation(error)) throw error;
+          await assertEmailFree(candidate.email, id);
+          if (userInput) await assertLoginFree(candidate.email);
+          // Otherwise another new employee took the code.
+          throw new HttpError(
+            409,
+            'CONFLICT',
+            'Another person was added at the same moment. Try again.',
+          );
+        });
 
       // Send welcome notification if notifier is available
       if (notifier && result.employee.id) {

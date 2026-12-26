@@ -50,6 +50,7 @@ import {
 } from '@/features/workload/api/workload';
 import { listEntries, listPeriods } from '@/features/timetable/api/timetable';
 import { leaveDates } from '@/features/leave/utils/leave';
+import { fetchOnDutyRequests } from '@/features/on-duty/api/onDuty';
 import { fetchWorkAssignments } from '@/features/work-assignments/api/workAssignments';
 import { apiRequest } from '@/services/api';
 
@@ -68,6 +69,12 @@ export function HodDashboard() {
   // 1. Pending Leaves Query awaiting HOD's approval
   const pendingLeavesQuery = useLeaveWaiting();
   const pendingLeaves = pendingLeavesQuery.data ?? [];
+
+  const onDutyWaitingQuery = useQuery({
+    queryKey: ['on-duty', 'waiting-approval'],
+    queryFn: () => fetchOnDutyRequests({ view: 'approvals-queue' }),
+    enabled: can('on_duty.approve'),
+  });
 
   // 2. Pending Corrections Query
   const correctionsQuery = useQuery({
@@ -248,6 +255,7 @@ export function HodDashboard() {
     <>
       {[
         pendingLeavesQuery,
+        onDutyWaitingQuery,
         correctionsQuery,
         substitutionQuery,
         workloadQuery,
@@ -285,6 +293,17 @@ export function HodDashboard() {
             ),
             href: '/leave?tab=requests',
             permission: 'leave.approve',
+          },
+          {
+            label: 'On-duty requests',
+            detail: queueDetail(
+              onDutyWaitingQuery.data?.meta.total,
+              onDutyWaitingQuery.isPending,
+              onDutyWaitingQuery.isError,
+              'awaiting your decision',
+            ),
+            href: '/on-duty',
+            permission: 'on_duty.approve',
           },
           {
             label: 'Faculty availability',
@@ -719,7 +738,7 @@ export function HodDashboard() {
           <CardHeader>
             <SectionHeader
               title="Department faculty workload compliance"
-              description="AICTE prescribed teaching load (14–18 hours/week)"
+              description="Compared with the configured workload limits"
             />
           </CardHeader>
           <CardContent className="flex-1 p-0">

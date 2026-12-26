@@ -213,16 +213,11 @@ export function ApplyLeaveDialog({
   }
 
   const isNonTeaching =
-    session.status === 'signedIn' &&
-    (session.user.role === 'NON_TEACHING' ||
-      (balance as unknown as { employeeCategory?: string })
-        ?.employeeCategory === 'NON_TEACHING');
+    session.status === 'signedIn' && session.user.role === 'Non-Teaching Staff';
 
-  const requiresOperationalCoverage = Boolean(
-    (balance as unknown as { requiresOperationalCoverage?: boolean })
-      ?.requiresOperationalCoverage ??
-    (code === 'CL' || code === 'EL' || code === 'SPL_ML'),
-  );
+  const requiresOperationalCoverage =
+    balance?.requiresOperationalCoverage ??
+    (code === 'CL' || code === 'EL' || code === 'SPL_ML');
 
   // Academic Impact: query scheduled teaching entries
   const timetableQuery = useQuery({
@@ -275,7 +270,11 @@ export function ApplyLeaveDialog({
           ? restrictedHolidayId
           : undefined,
         vacationPeriodId: isVacation ? vacationPeriodId : undefined,
-        coverageRequired,
+        // Without the timetable, the server decides.
+        coverageRequired:
+          isNonTeaching || timetableQuery.isSuccess
+            ? coverageRequired
+            : undefined,
         operationalCoverageRole:
           isNonTeaching && coverageRequired
             ? (session.user.role ?? 'Staff')
@@ -354,7 +353,10 @@ export function ApplyLeaveDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent
+        className="max-h-[92vh] overflow-y-auto sm:max-w-xl"
+        onInteractOutside={(event) => event.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg font-semibold">
             Apply for Leave
@@ -790,12 +792,12 @@ export function ApplyLeaveDialog({
                     <TriangleAlert className="size-3" />
                     Coverage required
                   </span>
-                ) : (
+                ) : timetableQuery.isSuccess ? (
                   <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                     <CalendarCheck2 className="size-3" />
                     No scheduled classes affected
                   </span>
-                )}
+                ) : null}
               </div>
 
               {isNonTeaching ? (
@@ -838,9 +840,22 @@ export function ApplyLeaveDialog({
                     )}
                   </ul>
                 </div>
+              ) : timetableQuery.isError ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <p role="alert">Couldn’t check your classes.</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void timetableQuery.refetch()}
+                  >
+                    Try again
+                  </Button>
+                </div>
               ) : (
-                <p className="text-xs text-muted-foreground">
-                  Your timetable has no classes on these days.
+                <p role="status" className="text-xs text-muted-foreground">
+                  {timetableQuery.isSuccess
+                    ? 'Your timetable has no classes on these days.'
+                    : 'Checking your timetable…'}
                 </p>
               )}
             </div>

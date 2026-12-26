@@ -1,3 +1,4 @@
+import { campusDayFromNow } from '@/lib/campusDate';
 import { generatePassword } from '@/lib/generatePassword';
 import { usePendingAction } from '@/lib/usePendingAction';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -5,7 +6,12 @@ import { PageTransition } from '@/components/shared/PageTransition';
 import { WorkflowDialog } from '@/components/shared/WorkflowDialog';
 import { Button } from '@/components/ui/button';
 import { DialogTitle } from '@/components/ui/dialog';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   UserPlus,
   FileCheck2,
@@ -28,8 +34,6 @@ import { useCan } from '@/features/auth/hooks/useCan';
 import {
   listDepartments,
   listDesignations,
-  type Department,
-  type Designation,
 } from '@/features/departments/api/departments';
 import {
   completeOnboarding,
@@ -105,13 +109,17 @@ const CLOSED_STATUSES: CandidateStatus[] = [
   'WITHDRAWN',
 ];
 
-const emptyForm = (departmentId: number, designationId: number) => ({
+const SEARCH_DELAY_MS = 300;
+const CANDIDATE_LIST_KEY = ['onboarding', 'candidates'];
+
+/** 0 means not chosen yet; the form asks for both before it saves. */
+const emptyForm = () => ({
   firstName: '',
   lastName: '',
   email: '',
   phone: '',
-  departmentId,
-  designationId,
+  departmentId: 0,
+  designationId: 0,
   employmentType: 'PERMANENT',
   qualification: '',
   specialization: '',
@@ -130,24 +138,52 @@ export default function OnboardingPage() {
   const canManage = can('recruitment.manage');
   const canApprove = can('recruitment.approve');
 
-  const [candidates, setCandidates] = useState<OnboardingCandidate[]>([]);
-  const [metrics, setMetrics] = useState({
-    total: 0,
-    pending: 0,
-    issued: 0,
-    accepted: 0,
-    onboarded: 0,
-  });
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
 
   // Filters
   const [selectedStatus, setSelectedStatus] = useState<string>('');
   const [selectedDept, setSelectedDept] = useState<string>('');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setDebouncedSearch(search.trim()),
+      SEARCH_DELAY_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const filters = {
+    status: selectedStatus || undefined,
+    departmentId: selectedDept ? Number(selectedDept) : undefined,
+    search: debouncedSearch || undefined,
+    pageSize: 50,
+  };
+  const candidateList = useQuery({
+    queryKey: [...CANDIDATE_LIST_KEY, filters],
+    queryFn: () => fetchCandidates(filters),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  const candidates = candidateList.data?.data ?? [];
+  const metrics = candidateList.data?.meta;
+  // Rows kept from the last search are not shown under a new one.
+  const loading =
+    candidateList.isPending ||
+    candidateList.isPlaceholderData ||
+    search.trim() !== debouncedSearch;
 
   // Dropdown data
-  const [departments, setDepartments] = useState<Department[]>([]);
-  const [designations, setDesignations] = useState<Designation[]>([]);
+  const departmentList = useQuery({
+    queryKey: ['departments'],
+    queryFn: listDepartments,
+  });
+  const designationList = useQuery({
+    queryKey: ['designations'],
+    queryFn: listDesignations,
+  });
+  const departments = departmentList.data ?? [];
+  const designations = designationList.data ?? [];
 
   // Modals
   const [showAddModal, setShowAddModal] = useState(false);
@@ -165,7 +201,7 @@ export default function OnboardingPage() {
   );
 
   // Forms
-  const [addForm, setAddForm] = useState(() => emptyForm(1, 1));
+  const [addForm, setAddForm] = useState(emptyForm);
 
   const [checklistForm, setChecklistForm] = useState({
     degreeCertificate: false,
@@ -180,54 +216,24 @@ export default function OnboardingPage() {
   const [completeForm, setCompleteForm] = useState({
     createLoginAccount: true,
     temporaryPassword: '',
-    joiningDate: new Date().toISOString().slice(0, 10),
+    joiningDate: campusDayFromNow(),
   });
 
   const [copiedLetter, setCopiedLetter] = useState(false);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const loadCandidates = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetchCandidates({
-        status: selectedStatus || undefined,
-        departmentId: selectedDept ? Number(selectedDept) : undefined,
-        search: search || undefined,
-        pageSize: 50,
-      });
-      setCandidates(res.data);
-      setMetrics({
-        total: res.meta.total,
-        pending: res.meta.pending,
-        issued: res.meta.issued,
-        accepted: res.meta.accepted,
-        onboarded: res.meta.onboarded,
-      });
-    } catch (err: unknown) {
-      setActionError((err as Error).message || 'Failed to load candidates.');
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedStatus, selectedDept, search]);
+  const loadCandidates = () =>
+    queryClient.invalidateQueries({ queryKey: CANDIDATE_LIST_KEY });
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadCandidates();
-  }, [loadCandidates]);
-
-  useEffect(() => {
-    Promise.all([listDepartments(), listDesignations()])
-      .then(([depts, desigs]) => {
-        setDepartments(depts);
-        setDesignations(desigs);
-      })
-      .catch(() => {});
-  }, []);
+  const retryLists = () => {
+    if (departmentList.isError) void departmentList.refetch();
+    if (designationList.isError) void designationList.refetch();
+  };
 
   const openAddModal = () => {
     setEditing(null);
-    setAddForm(emptyForm(departments[0]?.id ?? 1, designations[0]?.id ?? 1));
+    setAddForm(emptyForm());
     setActionError(null);
     setShowAddModal(true);
   };
@@ -267,7 +273,7 @@ export default function OnboardingPage() {
           ? 'Saved. The HOD or Principal can now approve this hire.'
           : 'Candidate details saved.',
       );
-      loadCandidates();
+      void loadCandidates();
     } catch (err: unknown) {
       setActionError((err as Error).message || 'Failed to save candidate.');
     }
@@ -301,7 +307,7 @@ export default function OnboardingPage() {
       setLetterData(res.data.letter);
       setShowLetterModal(true);
       setActionSuccess('Official Appointment Letter generated and issued!');
-      loadCandidates();
+      void loadCandidates();
     } catch (err: unknown) {
       setActionError(
         (err as Error).message || 'Failed to issue appointment letter.',
@@ -348,7 +354,7 @@ export default function OnboardingPage() {
 
       setShowChecklistModal(false);
       setActionSuccess('Document checklist and candidate status updated.');
-      loadCandidates();
+      void loadCandidates();
     } catch (err: unknown) {
       setActionError((err as Error).message || 'Failed to update checklist.');
     }
@@ -382,7 +388,7 @@ export default function OnboardingPage() {
             : ''
         }`,
       );
-      loadCandidates();
+      void loadCandidates();
     } catch (err: unknown) {
       setActionError(
         (err as Error).message || 'Failed to complete onboarding.',
@@ -502,7 +508,7 @@ ${institution.authorizedSignatory}
               <ScrollText className="h-4 w-4 text-muted-foreground" />
             </div>
             <div className="mt-2 text-2xl font-bold text-foreground">
-              {metrics.total}
+              {metrics?.total ?? '—'}
             </div>
             <span className="text-xs text-muted-foreground">
               Selected recruits
@@ -517,7 +523,7 @@ ${institution.authorizedSignatory}
               <Clock className="h-4 w-4 text-warning-ink" />
             </div>
             <div className="mt-2 text-2xl font-bold text-warning-ink">
-              {metrics.pending}
+              {metrics?.pending ?? '—'}
             </div>
             <span className="text-xs text-warning-ink">
               Letters to generate
@@ -532,7 +538,7 @@ ${institution.authorizedSignatory}
               <FileBadge className="h-4 w-4 text-interactive" />
             </div>
             <div className="mt-2 text-2xl font-bold text-interactive">
-              {metrics.issued}
+              {metrics?.issued ?? '—'}
             </div>
             <span className="text-xs text-interactive">Awaiting candidate</span>
           </div>
@@ -544,8 +550,8 @@ ${institution.authorizedSignatory}
               </span>
               <FileCheck2 className="h-4 w-4 text-interactive" />
             </div>
-            <div className="mt-2 text-2xl font-bold text-indigo-900">
-              {metrics.accepted}
+            <div className="mt-2 text-2xl font-bold text-interactive">
+              {metrics?.accepted ?? '—'}
             </div>
             <span className="text-xs text-interactive">Doc verification</span>
           </div>
@@ -558,7 +564,7 @@ ${institution.authorizedSignatory}
               <CheckCircle2 className="h-4 w-4 text-positive-ink" />
             </div>
             <div className="mt-2 text-2xl font-bold text-positive-ink">
-              {metrics.onboarded}
+              {metrics?.onboarded ?? '—'}
             </div>
             <span className="text-xs text-positive-ink">Active employees</span>
           </div>
@@ -625,6 +631,19 @@ ${institution.authorizedSignatory}
               <span className="ml-2 text-sm font-medium">
                 Loading recruits...
               </span>
+            </div>
+          ) : candidateList.isError ? (
+            <div
+              role="alert"
+              className="flex flex-col items-center gap-3 p-12 text-sm font-medium text-foreground"
+            >
+              Couldn’t load the candidates.
+              <Button
+                variant="outline"
+                onClick={() => void candidateList.refetch()}
+              >
+                Try again
+              </Button>
             </div>
           ) : candidates.length === 0 ? (
             <div className="p-12 text-center text-muted-foreground">
@@ -755,13 +774,19 @@ ${institution.authorizedSignatory}
                         </td>
 
                         <td className="px-4 py-3.5">
-                          <button
-                            onClick={() => openChecklistModal(c)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1 text-xs text-foreground hover:bg-muted"
-                          >
-                            <CheckSquare className="h-3.5 w-3.5 text-positive-ink" />
-                            <span>{verifiedCount} / 6 Verified</span>
-                          </button>
+                          {canManage ? (
+                            <button
+                              onClick={() => openChecklistModal(c)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1 text-xs text-foreground hover:bg-muted"
+                            >
+                              <CheckSquare className="h-3.5 w-3.5 text-positive-ink" />
+                              <span>{verifiedCount} / 6 Verified</span>
+                            </button>
+                          ) : (
+                            <span className="text-xs text-foreground">
+                              {verifiedCount} / 6 Verified
+                            </span>
+                          )}
                         </td>
 
                         <td className="px-4 py-3.5 text-right">
@@ -962,7 +987,8 @@ ${institution.authorizedSignatory}
                   </label>
                   <select
                     id="onboarding-field-5"
-                    value={addForm.departmentId}
+                    required
+                    value={addForm.departmentId || ''}
                     onChange={(e) =>
                       setAddForm({
                         ...addForm,
@@ -971,6 +997,7 @@ ${institution.authorizedSignatory}
                     }
                     className="mt-1 w-full rounded-lg border border-border p-2 text-sm"
                   >
+                    <option value="">Choose...</option>
                     {departments.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name} ({d.code})
@@ -987,7 +1014,8 @@ ${institution.authorizedSignatory}
                   </label>
                   <select
                     id="onboarding-field-6"
-                    value={addForm.designationId}
+                    required
+                    value={addForm.designationId || ''}
                     onChange={(e) =>
                       setAddForm({
                         ...addForm,
@@ -996,6 +1024,7 @@ ${institution.authorizedSignatory}
                     }
                     className="mt-1 w-full rounded-lg border border-border p-2 text-sm"
                   >
+                    <option value="">Choose...</option>
                     {designations.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name} ({d.category})
@@ -1004,6 +1033,18 @@ ${institution.authorizedSignatory}
                   </select>
                 </div>
               </div>
+
+              {(departmentList.isError || designationList.isError) && (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-negative-ink/25 bg-negative-surface px-4 py-3 text-sm text-negative-ink"
+                >
+                  <span>Couldn’t load the departments or designations.</span>
+                  <Button type="button" variant="outline" onClick={retryLists}>
+                    Try again
+                  </Button>
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-3">
                 <div>

@@ -10,6 +10,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DetailScreen } from '../components/ui/DetailScreen';
 import { Button } from '../components/ui/Button';
+import { DateField } from '../components/ui/DateField';
 import { Input } from '../components/ui/Input';
 import { useAuth } from '../lib/auth-context';
 import { Alert } from '../lib/dialogs';
@@ -126,7 +127,7 @@ export default function ClassSwapsScreen() {
       !ISO_DATE_RE.test(reqDate.trim()) ||
       !ISO_DATE_RE.test(peerDate.trim())
     ) {
-      setFormError('Enter both dates in YYYY-MM-DD format.');
+      setFormError('Choose both class dates.');
       return;
     }
     if (reason.trim().length < 5) {
@@ -207,9 +208,8 @@ export default function ClassSwapsScreen() {
                 )}
               </View>
 
-              <Input
-                label="Your Class Date (YYYY-MM-DD)"
-                placeholder="2026-12-21"
+              <DateField
+                label="Your class date"
                 value={reqDate}
                 onChangeText={setReqDate}
               />
@@ -246,9 +246,8 @@ export default function ClassSwapsScreen() {
                 )}
               </View>
 
-              <Input
-                label="Colleague’s Class Date (YYYY-MM-DD)"
-                placeholder="2026-12-22"
+              <DateField
+                label="Colleague’s class date"
                 value={peerDate}
                 onChangeText={setPeerDate}
               />

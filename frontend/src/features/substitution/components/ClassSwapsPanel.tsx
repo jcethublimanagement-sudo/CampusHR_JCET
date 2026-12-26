@@ -79,12 +79,15 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
   const myEmployeeId =
     session.status === 'signedIn' ? session.user.employeeId : null;
 
-  // The timetable links straight to this section.
-  const { hash } = useLocation();
+  // The timetable and swap alerts link straight to this section.
+  const { hash, search } = useLocation();
+  const isLinked =
+    hash === '#class-swaps' ||
+    new URLSearchParams(search).get('view') === 'swaps';
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (hash === '#class-swaps') section.current?.scrollIntoView();
-  }, [hash]);
+    if (isLinked) section.current?.scrollIntoView();
+  }, [isLinked]);
 
   const [open, setOpen] = useState(false);
   const [reqEntryId, setReqEntryId] = useState('');
@@ -350,7 +353,10 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent
+          className="sm:max-w-lg"
+          onInteractOutside={(event) => event.preventDefault()}
+        >
           <DialogHeader>
             <DialogTitle>Propose Mutual Class Swap</DialogTitle>
             <DialogDescription>

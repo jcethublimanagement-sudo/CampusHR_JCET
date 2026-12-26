@@ -339,8 +339,15 @@ export function EmployeeFormSheet({
                 type="email"
                 autoComplete="off"
                 {...described('email')}
+                aria-describedby={
+                  errors.email ? 'email-error email-hint' : 'email-hint'
+                }
                 {...register('email')}
               />
+              <FieldDescription id="email-hint">
+                If they have a login, changing this also changes their sign-in
+                email and signs them out.
+              </FieldDescription>
               {fieldError('email')}
             </Field>
             <Field data-invalid={Boolean(errors.phone)}>

@@ -1,7 +1,10 @@
 import { campusDay } from '../../common/campus-time.js';
 import { escapeCsvCell } from '../../common/csv.js';
 import { HttpError } from '../../common/http-error.js';
+import { parse } from '../../common/validate.js';
 import type { Access } from '../auth/auth.service.js';
+import { optionalHttpsLink } from '../https-link.js';
+import { saveWithNextNumber } from '../number-taken.js';
 import type { GroupNotifier } from '../notifications/notifications.service.js';
 import {
   audienceUsers,
@@ -197,21 +200,23 @@ export function createCircularService(
       await assertTarget(access, target);
       const expiresAt = input.expiresAt ? expiryDate(input.expiresAt) : null;
 
-      const circular = await repo.createCircular(
-        {
-          circularNumber: await repo.getNextCircularNumber(),
-          title: input.title,
-          content: input.content,
-          category: input.category,
-          priority: input.priority,
-          ...target,
-          attachmentUrl: input.attachmentUrl ?? null,
-          attachmentName: input.attachmentName ?? null,
-          isPublished: input.isPublished,
-          expiresAt,
-          createdById: access.userId,
-        },
-        { actorUserId: access.userId, action: 'circular.create', ip },
+      const circular = await saveWithNextNumber(async () =>
+        repo.createCircular(
+          {
+            circularNumber: await repo.getNextCircularNumber(),
+            title: input.title,
+            content: input.content,
+            category: input.category,
+            priority: input.priority,
+            ...target,
+            attachmentUrl: input.attachmentUrl ?? null,
+            attachmentName: input.attachmentName ?? null,
+            isPublished: input.isPublished,
+            expiresAt,
+            createdById: access.userId,
+          },
+          { actorUserId: access.userId, action: 'circular.create', ip },
+        ),
       );
       await tellAudience(access, circular);
       return present(access, circular);
@@ -250,6 +255,12 @@ export function createCircularService(
             ? null
             : undefined;
 
+      // The form sends the saved link back; an old http one may stay.
+      const attachmentUrl =
+        input.attachmentUrl === existing.attachmentUrl
+          ? undefined
+          : parse(optionalHttpsLink, input.attachmentUrl);
+
       const updated = await repo.updateCircular(
         existing,
         {
@@ -258,7 +269,7 @@ export function createCircularService(
           category: input.category,
           priority: input.priority,
           ...target,
-          attachmentUrl: input.attachmentUrl,
+          attachmentUrl,
           attachmentName: input.attachmentName,
           isPublished: input.isPublished,
           expiresAt,

@@ -32,6 +32,9 @@ export function createExamDutyRouter(
       const session = await service.createSession(access(res), input);
       res.status(201).json({ data: session });
     })
+    .get('/swap-colleagues', ...canRead, async (_req, res) => {
+      res.json({ data: await service.listSwapColleagues(access(res)) });
+    })
     .get('/duties', ...canRead, async (req, res) => {
       const query = parse(queryDutiesSchema, req.query);
       if (query.format === 'csv') {
@@ -60,13 +63,23 @@ export function createExamDutyRouter(
     .post('/duties/:id/swap-request', ...canRead, async (req, res) => {
       const dutyId = parse(z.string().uuid(), req.params.id);
       const input = parse(swapRequestSchema, req.body);
-      const updated = await service.requestSwap(access(res), dutyId, input);
+      const updated = await service.requestSwap(
+        access(res),
+        dutyId,
+        input,
+        req.ip,
+      );
       res.json({ data: updated });
     })
     .post('/duties/:id/swap-decide', ...canManage, async (req, res) => {
       const dutyId = parse(z.string().uuid(), req.params.id);
       const input = parse(swapDecideSchema, req.body);
-      const updated = await service.decideSwap(access(res), dutyId, input);
+      const updated = await service.decideSwap(
+        access(res),
+        dutyId,
+        input,
+        req.ip,
+      );
       res.json({ data: updated });
     });
 }

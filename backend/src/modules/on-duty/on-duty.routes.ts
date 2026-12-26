@@ -37,7 +37,7 @@ export function createOnDutyRouter(auth: AuthService, service: OnDutyService) {
     .post('/:id/review', ...canApprove, async (req, res) => {
       const id = parse(z.string().uuid(), req.params.id);
       const input = parse(reviewOnDutySchema, req.body);
-      const reviewed = await service.review(access(res), id, input);
+      const reviewed = await service.review(access(res), id, input, req.ip);
       res.json({ data: reviewed });
     })
     .post('/:id/certificate', ...canApply, async (req, res) => {
@@ -48,7 +48,7 @@ export function createOnDutyRouter(auth: AuthService, service: OnDutyService) {
     })
     .post('/:id/cancel', ...canApply, async (req, res) => {
       const id = parse(z.string().uuid(), req.params.id);
-      const cancelled = await service.cancel(access(res), id);
+      const cancelled = await service.cancel(access(res), id, req.ip);
       res.json({ data: cancelled });
     });
 }

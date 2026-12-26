@@ -137,7 +137,8 @@ export function AttendanceTimingsForm() {
           <CardDescription className="text-xs">
             Used to mark new punches as present, late or half day. Days already
             recorded do not change. Nobody is absent before the date attendance
-            is counted from, and earlier scans and imports are skipped.
+            is counted from. That date can be at most 60 days ahead, and machine
+            scans before it are not kept.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

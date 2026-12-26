@@ -60,6 +60,7 @@ export const balanceSchema = z.object({
   pending: z.number(),
   remaining: z.number().nullable(),
   allowHalfDay: z.boolean().optional(),
+  requiresOperationalCoverage: z.boolean().optional(),
 });
 export type Balance = z.infer<typeof balanceSchema>;
 

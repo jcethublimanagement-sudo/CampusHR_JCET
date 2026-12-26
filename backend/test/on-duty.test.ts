@@ -192,7 +192,7 @@ function createMemoryOnDutyRepository(
       return updated;
     },
 
-    async transition(id, expectedStatus, data, attendance) {
+    async transition(id, expectedStatus, data, _audit, attendance) {
       const current = requests.find((request) => request.id === id);
       if (current?.status !== expectedStatus) return null;
       if (attendance) beforeAttendanceWrite();

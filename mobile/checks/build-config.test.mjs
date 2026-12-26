@@ -117,6 +117,30 @@ test('EAS staging and production profiles cannot silently build the local app va
   );
 });
 
+test('a release bundle without a public API address fails instead of using localhost', () => {
+  for (const EXPO_PUBLIC_API_URL of [
+    undefined,
+    '',
+    'not a url',
+    'http://localhost:4000/api/v1',
+    'http://192.168.1.4:4000/api/v1',
+  ])
+    assert.throws(
+      () =>
+        makeAppConfig(base, { NODE_ENV: 'production', EXPO_PUBLIC_API_URL }),
+      /public HTTPS/,
+    );
+  const { EXPO_PUBLIC_API_URL } = production;
+  assert.ok(
+    makeAppConfig(base, { NODE_ENV: 'production', EXPO_PUBLIC_API_URL }),
+  );
+  // Development, and a local web preview that says so, may use localhost.
+  assert.ok(makeAppConfig(base, { NODE_ENV: 'development' }));
+  assert.ok(
+    makeAppConfig(base, { NODE_ENV: 'production', APP_VARIANT: 'local' }),
+  );
+});
+
 test('eas.json defines Vercel HTTPS production and staging profiles without retired Railway or Socket.IO URLs', () => {
   const eas = JSON.parse(
     readFileSync(new URL('../eas.json', import.meta.url), 'utf8'),

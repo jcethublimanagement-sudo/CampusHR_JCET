@@ -339,6 +339,26 @@ describe('circular audiences (PostgreSQL)', () => {
     );
   });
 
+  test('an edit keeps the saved link, even one from before https was asked for', async () => {
+    const { id } = (await publish(hr, { title: 'With a link' })).data;
+    const attachmentUrl = 'http://old.test/notice.pdf';
+    await t.prisma.circular.update({ where: { id }, data: { attachmentUrl } });
+    const edit = (body: object) =>
+      t.request('PATCH', `/circulars/${id}`, hr.token, body);
+    const savedLink = async () =>
+      (await t.prisma.circular.findUniqueOrThrow({ where: { id } }))
+        .attachmentUrl;
+    assert.equal((await edit({ title: 'New title' })).status, 200);
+    assert.equal((await edit({ title: 'Again', attachmentUrl })).status, 200);
+    assert.equal(await savedLink(), attachmentUrl);
+    assert.equal(
+      (await edit({ attachmentUrl: 'javascript:alert(1)' })).status,
+      400,
+    );
+    assert.equal((await edit({ attachmentUrl: '' })).status, 200);
+    assert.equal(await savedLink(), null);
+  });
+
   test('a change made from an old copy is refused and not audited', async () => {
     const { createCircularRepository } =
       await import('../../src/modules/circulars/circulars.repository.js');

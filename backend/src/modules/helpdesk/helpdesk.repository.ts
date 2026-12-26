@@ -1,3 +1,4 @@
+import { campusDay } from '../../common/campus-time.js';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import type {
   HelpdeskCategory,
@@ -59,6 +60,8 @@ export interface HelpdeskRepository {
     category?: HelpdeskCategory;
     priority?: HelpdeskPriority;
     search?: string;
+    /** Leaves internal notes out of the comment counts. */
+    publicCommentsOnly?: boolean;
   }): Promise<{ tickets: HelpdeskTicketRecord[]; summary: HelpdeskSummary }>;
   findById(id: string): Promise<HelpdeskTicketRecord | null>;
   create(data: {
@@ -79,12 +82,16 @@ export interface HelpdeskRepository {
       closedAt?: Date | null;
     },
   ): Promise<HelpdeskTicketRecord>;
-  addComment(data: {
-    ticketId: string;
-    authorId: string;
-    body: string;
-    isInternal: boolean;
-  }): Promise<HelpdeskCommentRecord>;
+  /** `reopen` also opens the ticket again if it was resolved. */
+  addComment(
+    data: {
+      ticketId: string;
+      authorId: string;
+      body: string;
+      isInternal: boolean;
+    },
+    options: { reopen: boolean },
+  ): Promise<{ comment: HelpdeskCommentRecord; isReopened: boolean }>;
   userExists(userId: string): Promise<boolean>;
 }
 
@@ -171,7 +178,13 @@ export function createHelpdeskRepository(
           include: {
             createdBy: { select: userSelect },
             assignedTo: { select: userSelect },
-            _count: { select: { comments: true } },
+            _count: {
+              select: {
+                comments: filters.publicCommentsOnly
+                  ? { where: { isInternal: false } }
+                  : true,
+              },
+            },
           },
           orderBy: [{ createdAt: 'desc' }],
           take: 200,
@@ -267,7 +280,7 @@ export function createHelpdeskRepository(
     },
 
     async create(data) {
-      const year = new Date().getUTCFullYear();
+      const year = campusDay().getUTCFullYear();
       const prefix = `HD-${year}-`;
       const existingCount = await prisma.helpdeskTicket.count({
         where: { ticketNumber: { startsWith: prefix } },
@@ -357,20 +370,31 @@ export function createHelpdeskRepository(
       };
     },
 
-    async addComment(data) {
-      const c = await prisma.helpdeskComment.create({
-        data,
-        include: { author: { select: userSelect } },
+    async addComment(data, { reopen }) {
+      return prisma.$transaction(async (tx) => {
+        const c = await tx.helpdeskComment.create({
+          data,
+          include: { author: { select: userSelect } },
+        });
+        const reopened = reopen
+          ? await tx.helpdeskTicket.updateMany({
+              where: { id: data.ticketId, status: 'RESOLVED' },
+              data: { status: 'OPEN', resolvedAt: null },
+            })
+          : { count: 0 };
+        return {
+          comment: {
+            id: c.id,
+            ticketId: c.ticketId,
+            authorId: c.authorId,
+            author: mapUser(c.author),
+            body: c.body,
+            isInternal: c.isInternal,
+            createdAt: c.createdAt,
+          },
+          isReopened: reopened.count === 1,
+        };
       });
-      return {
-        id: c.id,
-        ticketId: c.ticketId,
-        authorId: c.authorId,
-        author: mapUser(c.author),
-        body: c.body,
-        isInternal: c.isInternal,
-        createdAt: c.createdAt,
-      };
     },
 
     async userExists(userId) {

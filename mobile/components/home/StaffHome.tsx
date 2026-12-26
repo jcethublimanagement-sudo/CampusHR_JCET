@@ -28,7 +28,7 @@ export function StaffHome() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [clock, setClock] = useState(() => campusClock());
-  const attendanceDate = new Date().toISOString().slice(0, 10);
+  const attendanceDate = clock.date;
 
   const unavailable = (permission: string) =>
     homeUnavailable(user, accessToken, permission);

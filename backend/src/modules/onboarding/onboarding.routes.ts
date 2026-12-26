@@ -32,7 +32,7 @@ export function createOnboardingRouter(
     })
     .post('/', ...canManage, async (req, res) => {
       const input = parse(createCandidateSchema, req.body);
-      const candidate = await service.create(access(res), input);
+      const candidate = await service.create(access(res), input, req.ip);
       res.status(201).json({ data: candidate });
     })
     .get('/:id', ...canRead, async (req, res) => {
@@ -43,30 +43,35 @@ export function createOnboardingRouter(
     .patch('/:id', ...canManage, async (req, res) => {
       const id = parse(z.string().uuid(), req.params.id);
       const input = parse(updateCandidateSchema, req.body);
-      const candidate = await service.update(access(res), id, input);
+      const candidate = await service.update(access(res), id, input, req.ip);
       res.json({ data: candidate });
     })
     .post('/:id/decision', ...canApprove, async (req, res) => {
       const id = parse(z.string().uuid(), req.params.id);
       const input = parse(decideCandidateSchema, req.body);
-      const candidate = await service.decide(access(res), id, input);
+      const candidate = await service.decide(access(res), id, input, req.ip);
       res.json({ data: candidate });
     })
     .post('/:id/issue-letter', ...canManage, async (req, res) => {
       const id = parse(z.string().uuid(), req.params.id);
-      const result = await service.issueLetter(access(res), id);
+      const result = await service.issueLetter(access(res), id, req.ip);
       res.json({ data: result });
     })
     .post('/:id/status', ...canManage, async (req, res) => {
       const id = parse(z.string().uuid(), req.params.id);
       const input = parse(updateCandidateStatusSchema, req.body);
-      const candidate = await service.updateStatus(access(res), id, input);
+      const candidate = await service.updateStatus(
+        access(res),
+        id,
+        input,
+        req.ip,
+      );
       res.json({ data: candidate });
     })
     .post('/:id/complete', ...canManage, async (req, res) => {
       const id = parse(z.string().uuid(), req.params.id);
       const input = parse(completeOnboardingSchema, req.body);
-      const result = await service.complete(access(res), id, input);
+      const result = await service.complete(access(res), id, input, req.ip);
       res.json({ data: result });
     });
 }

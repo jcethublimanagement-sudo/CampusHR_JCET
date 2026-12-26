@@ -1,13 +1,17 @@
 import { z } from 'zod';
+import { campusDay } from '../../common/campus-time.js';
 import {
   MAX_REPORT_RANGE_DAYS,
   reportRangeDays,
 } from '../reports/reports.schema.js';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 export const punchSchema = z.object({
   action: z.enum(['CHECK_IN', 'CHECK_OUT']).optional(),
   date: z.iso.date().optional(),
-  source: z.enum(['WEB', 'MOBILE', 'BIOMETRIC', 'MANUAL']).default('WEB'),
+  // MANUAL and BIOMETRIC are set by the server only: HR entry and machines.
+  source: z.enum(['WEB', 'MOBILE']).default('WEB'),
   notes: z.string().max(250).optional(),
 });
 
@@ -73,6 +77,9 @@ export const listAttendanceQuerySchema = z
     },
   );
 
+// Scans before the start date are not kept, so a mistyped year loses them all.
+const MAX_DAYS_TO_START = 60;
+
 export const attendanceSettingsSchema = z
   .object({
     workDayStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -81,7 +88,16 @@ export const attendanceSettingsSchema = z
     halfDayHours: z.coerce.number().min(1).max(12),
     fullDayHours: z.coerce.number().min(2).max(16),
     // Left out, the saved date stays; null clears it.
-    attendanceStartDate: z.iso.date().nullable().optional(),
+    attendanceStartDate: z.iso
+      .date()
+      .refine(
+        (date) =>
+          campusDay(date).getTime() - campusDay().getTime() <=
+          MAX_DAYS_TO_START * DAY_MS,
+        `Choose a date within the next ${MAX_DAYS_TO_START} days.`,
+      )
+      .nullable()
+      .optional(),
   })
   .refine((value) => value.workDayStart < value.workDayEnd, {
     path: ['workDayEnd'],

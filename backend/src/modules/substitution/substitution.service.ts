@@ -1,3 +1,4 @@
+import { campusDay } from '../../common/campus-time.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
 import type { Notifier } from '../notifications/notifications.service.js';
@@ -40,6 +41,15 @@ const personDto = (person: {
   employeeCode: person.employeeCode,
   name: nameOf(person),
 });
+/** The class, date and periods, as alerts show them. */
+const slotText = (
+  entry: Pick<
+    EntryRecord,
+    'semester' | 'section' | 'batch' | 'startPeriod' | 'endPeriod'
+  > & { department: { code: string } },
+  date: string,
+) =>
+  `${entry.department.code} ${entry.semester}${entry.section}${entry.batch ? ` (${entry.batch})` : ''} · ${date} · ${entry.startPeriod === entry.endPeriod ? `period ${entry.startPeriod}` : `periods ${entry.startPeriod}–${entry.endPeriod}`}`;
 // ponytail: top 25 candidates; enough to choose from in one department.
 const CANDIDATE_LIMIT = 25;
 
@@ -101,6 +111,8 @@ export function createSubstitutionService(
           await calendarService.getWorkingDatesBetween(
             leave.startDate,
             leave.endDate,
+            // Only teachers have classes to cover.
+            { departmentId: leave.department.id, employeeType: 'TEACHING' },
           )
         ).map(isoDate),
       );
@@ -267,7 +279,7 @@ export function createSubstitutionService(
     /** Approved leave with classes in the caller's scope, and coverage. */
     async leaves(access: Access, from?: string) {
       if (access.scope === 'own') return [];
-      const since = toDate(from ?? isoDate(new Date()));
+      const since = from ? toDate(from) : campusDay();
       const leaves = await repo.approvedLeave({ endDate: { gte: since } });
       if (leaves.length === 0) return [];
       const [classes, periodStarts, coverage] = await Promise.all([
@@ -360,13 +372,14 @@ export function createSubstitutionService(
             note: input.note || null,
             assignedByUserId: access.userId,
           },
+          entry,
           { actorUserId: access.userId, action: 'substitution.assign', ip },
         );
         if (input.substituteId) {
           await notifier.notifyEmployee(input.substituteId, {
             kind: 'substitution.assigned',
             title: `You are covering ${entry.subject.name}`,
-            body: `${entry.department.code} ${entry.semester}${entry.section}${entry.batch ? ` (${entry.batch})` : ''} · ${input.date} · ${entry.startPeriod === entry.endPeriod ? `period ${entry.startPeriod}` : `periods ${entry.startPeriod}–${entry.endPeriod}`} · ${entry.room.name} · for ${nameOf(leave.employee)}`,
+            body: `${slotText(entry, input.date)} · ${entry.room.name} · for ${nameOf(leave.employee)}`,
             link: '/substitution',
           });
         }
@@ -399,15 +412,20 @@ export function createSubstitutionService(
         action: 'substitution.remove',
         ip,
       });
+      if (coverage.substitute && coverage.date >= campusDay()) {
+        await notifier.notifyEmployee(coverage.substitute.id, {
+          kind: 'substitution.removed',
+          title: `You are no longer covering ${coverage.timetableEntry.subject.name}`,
+          body: `${slotText(coverage.timetableEntry, isoDate(coverage.date))}. You do not need to take this class.`,
+          link: '/substitution',
+        });
+      }
     },
 
     /** Classes the caller covers for others, from today. */
     async mine(access: Access) {
       if (!access.employeeId) return [];
-      const rows = await repo.mine(
-        access.employeeId,
-        toDate(isoDate(new Date())),
-      );
+      const rows = await repo.mine(access.employeeId, campusDay());
       return rows.map((row) => ({
         ...toCoverageDto(row),
         date: isoDate(row.date),

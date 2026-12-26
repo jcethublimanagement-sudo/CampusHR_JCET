@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
@@ -27,6 +28,7 @@ import {
 import { Download, FilterX, Building, Inbox, Fingerprint } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCan, useScope } from '@/features/auth/hooks/useCan';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { listDepartments } from '@/features/departments/api/departments';
 import {
   ATTENDANCE_STATUS_MAP,
@@ -44,6 +46,7 @@ import {
 } from '../api/attendance-summary';
 import { AttendanceStatusBadge } from '../components/AttendanceStatusBadge';
 import { PunchCard } from '../components/PunchCard';
+import { MyCorrections } from '../components/MyCorrections';
 import { CorrectionsQueueDrawer } from '../components/CorrectionsQueueDrawer';
 import {
   AttendanceTimingsForm,
@@ -61,7 +64,22 @@ export default function AttendancePage() {
   const [search, setSearch] = useState('');
   const todayIso = campusToday();
   const [selectedDate, setSelectedDate] = useState(todayIso);
-  const [queueOpen, setQueueOpen] = useState(false);
+  const session = useSession();
+  const myEmployeeId =
+    session.status === 'signedIn' ? session.user.employeeId : null;
+  // Notifications link to /attendance?view=corrections.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const queueOpen = searchParams.get('view') === 'corrections';
+  const setQueueOpen = (open: boolean) =>
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (open) next.set('view', 'corrections');
+        else next.delete('view');
+        return next;
+      },
+      { replace: true },
+    );
   const [biometricModalOpen, setBiometricModalOpen] = useState(false);
 
   const departments = useQuery({
@@ -104,7 +122,7 @@ export default function AttendancePage() {
       ),
   });
   const corrections = useQuery({
-    queryKey: ['attendance', 'corrections', 'pending'],
+    queryKey: ['attendance', 'corrections', 'pending', 'count'],
     queryFn: () => listAttendanceCorrections({ status: 'PENDING', limit: 1 }),
     enabled: canApprove,
   });
@@ -256,6 +274,10 @@ export default function AttendancePage() {
       <div className="mb-6">
         <PunchCard />
       </div>
+
+      {can('attendance_correction.request') && myEmployeeId && (
+        <MyCorrections employeeId={myEmployeeId} />
+      )}
 
       {day.isPending && (
         <p role="status">Loading attendance for {selectedDate}…</p>

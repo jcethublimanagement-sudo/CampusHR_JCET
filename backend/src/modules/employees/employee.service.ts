@@ -19,6 +19,12 @@ import {
 } from './employee.schema.js';
 
 const notFound = () => new HttpError(404, 'NOT_FOUND', 'Employee not found.');
+const loginEmailTaken = () =>
+  new HttpError(
+    409,
+    'ALREADY_EXISTS',
+    'Another login already uses this email.',
+  );
 
 /**
  * Records the user may see at their scope; null when none (a department or own
@@ -158,6 +164,23 @@ export function createEmployeeService(repo: EmployeeRepository) {
     }
   }
 
+  /**
+   * The login moves with the email, and its password can be reset from there,
+   * so this follows the same rule as changing the login itself.
+   */
+  async function assertLoginMayMove(access: Access, id: string, email: string) {
+    const role = await repo.loginRole(id);
+    if (!role) return;
+    if (PROTECTED_ROLES.includes(role) && !hasFullAccess(access.role)) {
+      throw new HttpError(
+        403,
+        'FORBIDDEN',
+        `Only the Principal or a Super Admin can change the email of someone with a ${role} login.`,
+      );
+    }
+    if (await repo.isLoginEmailTaken(email, id)) throw loginEmailTaken();
+  }
+
   function assertStaffDates(...args: Parameters<typeof staffDatesError>) {
     const problem = staffDatesError(...args);
     if (problem) throw new HttpError(400, 'VALIDATION_ERROR', problem);
@@ -272,20 +295,31 @@ export function createEmployeeService(repo: EmployeeRepository) {
         ...input,
       });
       await assertReferences(input, id);
-      const updated = await repo.update(
-        before,
-        {
-          ...rest,
-          ...toStaffDateColumns(input),
-          ...(joiningDate ? { joiningDate: toDate(joiningDate) } : {}),
-        },
-        { actorUserId: access.userId, action: 'employee.update', ip },
-        {
-          effectiveDate: effectiveDate ? toDate(effectiveDate) : undefined,
-          orderRef,
-          correction,
-        },
-      );
+      const movesLogin =
+        input.email !== undefined && input.email !== before.email;
+      if (movesLogin) await assertLoginMayMove(access, id, input.email!);
+      const updated = await repo
+        .update(
+          before,
+          {
+            ...rest,
+            ...toStaffDateColumns(input),
+            ...(joiningDate ? { joiningDate: toDate(joiningDate) } : {}),
+          },
+          { actorUserId: access.userId, action: 'employee.update', ip },
+          {
+            effectiveDate: effectiveDate ? toDate(effectiveDate) : undefined,
+            orderRef,
+            correction,
+          },
+        )
+        .catch((error: unknown) => {
+          // Someone else took the email after the checks above.
+          if (movesLogin && (error as { code?: string }).code === 'P2002') {
+            throw loginEmailTaken();
+          }
+          throw error;
+        });
       return toEmployeeDto(access, updated);
     },
 

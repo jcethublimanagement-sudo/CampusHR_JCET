@@ -1,3 +1,4 @@
+import { writeAudit, type AuditEntry } from '../../common/audit.js';
 import { lockAttendance } from '../attendance/attendance-days.js';
 import { findHeadIds } from '../attendance/department-heads.js';
 import {
@@ -92,6 +93,7 @@ export interface OnDutyRepository {
     id: string,
     expectedStatus: OnDutyRecord['status'],
     data: Prisma.OnDutyRequestUncheckedUpdateManyInput,
+    audit: Pick<AuditEntry, 'actorUserId' | 'action' | 'ip'>,
     attendance?: { employeeId: string; dates: Date[]; dutyTitle: string },
   ): Promise<OnDutyRecord | null>;
   findEmployee(id: string): Promise<{
@@ -214,7 +216,7 @@ export function createOnDutyRepository(prisma: PrismaClient): OnDutyRepository {
       return toRecord(row);
     },
 
-    async transition(id, expectedStatus, data, attendance) {
+    async transition(id, expectedStatus, data, audit, attendance) {
       return prisma.$transaction(async (tx) => {
         const { count } = await tx.onDutyRequest.updateMany({
           where: { id, status: expectedStatus },
@@ -222,9 +224,16 @@ export function createOnDutyRepository(prisma: PrismaClient): OnDutyRepository {
         });
         if (count === 0) return null;
 
+        // Attendance the credit replaces, for the audit entry.
+        let replaced: { date: Date; status: string }[] | undefined;
         if (attendance) {
           const { employeeId, dates, dutyTitle } = attendance;
           await lockAttendance(tx, [employeeId]);
+          replaced = await tx.attendance.findMany({
+            where: { employeeId, date: { in: dates } },
+            select: { date: true, status: true },
+            orderBy: { date: 'asc' },
+          });
           const credit = {
             status: 'ON_DUTY',
             source: 'MANUAL',
@@ -239,12 +248,24 @@ export function createOnDutyRepository(prisma: PrismaClient): OnDutyRepository {
           }
         }
 
-        return toRecord(
-          await tx.onDutyRequest.findUniqueOrThrow({
-            where: { id },
-            include: defaultInclude,
-          }),
-        );
+        const saved = await tx.onDutyRequest.findUniqueOrThrow({
+          where: { id },
+          include: defaultInclude,
+        });
+        await writeAudit(tx, {
+          ...audit,
+          resource: 'on_duty_request',
+          resourceId: id,
+          before: { status: expectedStatus, attendance: replaced },
+          after: {
+            status: saved.status,
+            employeeId: saved.employeeId,
+            startDate: saved.startDate,
+            endDate: saved.endDate,
+            creditedDates: attendance?.dates,
+          },
+        });
+        return toRecord(saved);
       });
     },
 

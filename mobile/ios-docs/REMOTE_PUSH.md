@@ -36,6 +36,10 @@ credentials: never log them or include them in support screenshots.
 
 ## Client behavior
 
+The app reads `GET /notifications/push` before it asks Android for permission. While
+the server has push off, Settings hides the switch and says phone alerts are not
+available yet.
+
 Profile → **Remote notifications** offers explicit enable, turn off, retry and
 system Settings navigation when denied. The existing navy/white Inter interface
 and 48-point shared buttons are retained. The device preference uses SecureStore;

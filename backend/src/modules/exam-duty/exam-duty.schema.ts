@@ -77,7 +77,10 @@ export const autoAllotSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format as YYYY-MM-DD'),
   sessionTime: examDutySessionSchema.default('MORNING'),
   reportingTime: z.string().trim().max(20).default('09:00 AM'),
-  roomIds: z.array(z.number().int().positive()).min(1),
+  roomIds: z
+    .array(z.number().int().positive())
+    .min(1)
+    .transform((ids) => [...new Set(ids)]),
   departmentIds: z.array(z.number().int().positive()).optional(),
   excludeFacultyIds: z.array(z.string().uuid()).optional(),
 });

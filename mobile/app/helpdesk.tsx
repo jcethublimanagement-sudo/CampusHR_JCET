@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DetailScreen } from '../components/ui/DetailScreen';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
+import { Alert } from '../lib/dialogs';
 import { theme } from '../lib/theme';
 import {
   addHelpdeskComment,
@@ -89,6 +90,8 @@ export default function HelpdeskScreen() {
       setReplyText('');
       void queryClient.invalidateQueries({ queryKey: ['mobile-helpdesk'] });
     },
+    onError: () =>
+      Alert.alert('Reply not sent', 'Check your connection and try again.'),
   });
 
   function submitTicket() {

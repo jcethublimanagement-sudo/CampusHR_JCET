@@ -1,5 +1,5 @@
 // Counts attempts per key in a fixed window.
-// ponytail: in-memory, per process. Move to Redis (REDIS_URL) when the API runs
+// ponytail: in-memory, per process. Move to Redis when the API runs
 // as more than one instance.
 export function createFailureLimiter(max: number, windowMs: number) {
   const counts = new Map<string, { count: number; resetAt: number }>();

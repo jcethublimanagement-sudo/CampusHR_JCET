@@ -1,5 +1,6 @@
 // Runs only through `npm run test:db` (see test/db/run.ts).
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import jwt from 'jsonwebtoken';
 import { password, startTestApp } from './helpers.js';
@@ -312,6 +313,111 @@ describe('logins (PostgreSQL)', () => {
     assert.equal(fresh.status, 200);
     const { accessToken } = (await fresh.json()) as { accessToken: string };
     assert.equal((await t.request('GET', '/auth/me', accessToken)).status, 200);
+  });
+
+  test('a corrected staff email moves the login and shuts out the old address', async () => {
+    const principal = await t.person({
+      key: 'usprin',
+      role: 'Principal',
+      code: 'US-ADM-003',
+      department: 'ADMIN',
+    });
+    const person = await t.person({
+      key: 'usmoved',
+      role: 'Faculty',
+      code: 'US-CSE-035',
+      department: 'CSE',
+    });
+    const head = await t.person({
+      key: 'usmovedhod',
+      role: 'HOD',
+      code: 'US-CSE-036',
+      department: 'CSE',
+    });
+    const edit = (who: Person, id: string, body: object) =>
+      t.request('PATCH', `/employees/${id}`, who.token, body);
+    const login = (id: string) =>
+      t.prisma.user.findUniqueOrThrow({ where: { employeeId: id } });
+    const { id: userId } = await login(person.id);
+    const challenge = await t.prisma.passwordResetChallenge.create({
+      data: {
+        id: randomUUID(),
+        userId,
+        accountKey: 'usmoved',
+        otpHash: 'x',
+        encryptedMail: 'x',
+        expiresAt: new Date(Date.now() + 600_000),
+      },
+    });
+
+    // The form sends the email every time; an unchanged one signs nobody out.
+    const same = { email: 'usmoved@jcet.test', phone: '98450 11223' };
+    assert.equal((await edit(hr, person.id, same)).status, 200);
+    assert.equal(
+      (await t.request('GET', '/auth/me', person.token)).status,
+      200,
+    );
+
+    // A login without a staff record holds this address.
+    await t.prisma.user.create({
+      data: {
+        email: 'ustaken@jcet.test',
+        passwordHash: 'x',
+        roleId: roleIds.Faculty!,
+        status: 'INACTIVE',
+      },
+    });
+    const taken = await edit(hr, person.id, { email: 'ustaken@jcet.test' });
+    assert.equal(taken.status, 409);
+    assert.equal((await login(person.id)).email, 'usmoved@jcet.test');
+
+    const moved = await edit(hr, person.id, { email: 'usmoved2@jcet.test' });
+    assert.equal(moved.status, 200, moved.error?.message);
+    assert.equal((await login(person.id)).email, 'usmoved2@jcet.test');
+    assert.equal(
+      (await t.request('GET', '/auth/me', person.token)).status,
+      401,
+    );
+    assert.equal(
+      await t.prisma.refreshSession.count({
+        where: { userId, revokedAt: null },
+      }),
+      0,
+    );
+    const code = await t.prisma.passwordResetChallenge.findUniqueOrThrow({
+      where: { id: challenge.id },
+    });
+    assert.ok(code.consumedAt);
+    assert.equal(code.encryptedMail, null);
+    assert.equal((await signIn('usmoved@jcet.test', password)).status, 401);
+    assert.equal((await signIn('usmoved2@jcet.test', password)).status, 200);
+    assert.equal(
+      await t.prisma.auditLog.count({
+        where: { action: 'user.update', resourceId: userId },
+      }),
+      1,
+    );
+
+    // HR may edit an HOD's record, but not move their login.
+    const newEmail = { email: 'usmovedhod2@jcet.test' };
+    assert.equal((await edit(hr, head.id, newEmail)).status, 403);
+    assert.equal(
+      (await edit(hr, head.id, { phone: '98450 11224' })).status,
+      200,
+    );
+    assert.equal((await login(head.id)).email, 'usmovedhod@jcet.test');
+    assert.equal((await edit(principal, head.id, newEmail)).status, 200);
+    assert.equal((await login(head.id)).email, 'usmovedhod2@jcet.test');
+
+    const mine = { in: [principal.id, person.id, head.id] };
+    await t.prisma.user.updateMany({
+      where: { employeeId: mine },
+      data: { status: 'INACTIVE' },
+    });
+    await t.prisma.employee.updateMany({
+      where: { id: mine },
+      data: { status: 'ARCHIVED' },
+    });
   });
 
   test('a signed token for an unknown subject is 401, not a server error', async () => {

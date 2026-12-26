@@ -2,25 +2,32 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { createExamDutyService } from '../src/modules/exam-duty/exam-duty.service.js';
+import { createExamDutyRepository } from '../src/modules/exam-duty/exam-duty.repository.js';
+import type { PrismaClient } from '../src/generated/prisma/client.js';
 import type {
   ExamDutyRecord,
   ExamDutyRepository,
   ExamSessionRecord,
 } from '../src/modules/exam-duty/exam-duty.repository.js';
+import { saveWithNextNumber } from '../src/modules/number-taken.js';
 import type { Access } from '../src/modules/auth/auth.service.js';
 
 const FAC_1 = randomUUID();
 const FAC_2 = randomUUID();
 const FAC_3 = randomUUID();
+const UNKNOWN_ROOM = 900;
 
 function createMemoryExamDutyRepository(): {
   repo: ExamDutyRepository;
   sessions: ExamSessionRecord[];
   duties: ExamDutyRecord[];
   facultyOnLeave: Set<string>;
+  /** How many duties each save held. */
+  saves: number[];
 } {
   const sessions: ExamSessionRecord[] = [];
   const duties: ExamDutyRecord[] = [];
+  const saves: number[] = [];
   const facultyOnLeave = new Set<string>();
 
   const facultyList = [
@@ -72,7 +79,8 @@ function createMemoryExamDutyRepository(): {
       return record;
     },
     async findDutyById(id) {
-      return duties.find((d) => d.id === id) ?? null;
+      const duty = duties.find((d) => d.id === id);
+      return duty ? { ...duty } : null;
     },
     async listDuties(filters) {
       return duties.filter((d) => {
@@ -113,65 +121,66 @@ function createMemoryExamDutyRepository(): {
         ) ?? null
       );
     },
-    async createDuty(data) {
-      const faculty = facultyList.find((f) => f.id === data.facultyId);
-      const record: ExamDutyRecord = {
-        id: randomUUID(),
-        sessionId: data.sessionId,
-        date: data.date,
-        sessionTime: data.sessionTime,
-        reportingTime: data.reportingTime,
-        roomId: data.roomId ?? null,
-        room: data.roomId
-          ? { id: data.roomId, name: `Hall ${data.roomId}` }
-          : null,
-        facultyId: data.facultyId,
-        faculty: faculty
-          ? {
-              ...faculty,
-              phone: '9876543210',
-              email: `${faculty.employeeCode.toLowerCase()}@jcethbl.edu.in`,
-            }
-          : undefined,
-        role: data.role,
-        status: 'ASSIGNED',
-        swapWithFacultyId: null,
-        swapWithFaculty: null,
-        swapReason: null,
-        swapStatus: null,
-        remarks: data.remarks ?? null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      duties.push(record);
-      return record;
+    async roomsExist(roomIds) {
+      return roomIds.every((id) => id < UNKNOWN_ROOM);
     },
-    async updateDuty(id, data) {
-      const duty = duties.find((d) => d.id === id);
-      if (!duty) throw new Error('Not found');
-      const target = facultyList.find((f) => f.id === data.swapWithFacultyId);
-      Object.assign(duty, data, {
-        updatedAt: new Date(),
-        ...(target ? { swapWithFaculty: target } : {}),
+    async createDuties(rows) {
+      saves.push(rows.length);
+      return rows.map((data) => {
+        const faculty = facultyList.find((f) => f.id === data.facultyId);
+        const record: ExamDutyRecord = {
+          id: randomUUID(),
+          sessionId: data.sessionId,
+          date: data.date,
+          sessionTime: data.sessionTime,
+          reportingTime: data.reportingTime,
+          roomId: data.roomId ?? null,
+          room: data.roomId
+            ? { id: data.roomId, name: `Hall ${data.roomId}` }
+            : null,
+          facultyId: data.facultyId,
+          faculty: faculty
+            ? {
+                ...faculty,
+                phone: '9876543210',
+                email: `${faculty.employeeCode.toLowerCase()}@jcethbl.edu.in`,
+              }
+            : undefined,
+          role: data.role,
+          status: 'ASSIGNED',
+          swapWithFacultyId: null,
+          swapWithFaculty: null,
+          swapReason: null,
+          swapStatus: null,
+          remarks: data.remarks ?? null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        };
+        duties.push(record);
+        return record;
       });
-      return duty;
     },
-    async executeSwap(dutyId, targetFacultyId, decisionRemarks) {
-      const duty = duties.find((d) => d.id === dutyId);
-      if (!duty) throw new Error('Not found');
-      const targetFaculty = facultyList.find((f) => f.id === targetFacultyId);
-      duty.facultyId = targetFacultyId;
-      duty.faculty = targetFaculty
-        ? {
-            ...targetFaculty,
-            phone: '9876543210',
-            email: `${targetFaculty.employeeCode.toLowerCase()}@jcethbl.edu.in`,
-          }
-        : undefined;
-      duty.status = 'SWAPPED';
-      duty.swapStatus = 'APPROVED';
-      duty.remarks = decisionRemarks ?? 'Swap approved';
-      return duty;
+    async updateSwap(before, data) {
+      const duty = duties.find((d) => d.id === before.id);
+      if (
+        !duty ||
+        duty.facultyId !== before.facultyId ||
+        duty.status !== before.status ||
+        duty.swapWithFacultyId !== before.swapWithFacultyId
+      )
+        return null;
+      Object.assign(duty, data, { updatedAt: new Date() });
+      const faculty = facultyList.find((f) => f.id === duty.facultyId)!;
+      duty.faculty = {
+        ...faculty,
+        phone: '9876543210',
+        email: `${faculty.employeeCode.toLowerCase()}@jcethbl.edu.in`,
+      };
+      return { ...duty };
+    },
+    async hasOtherHod(departmentId, employeeIds) {
+      // FAC_2 is the only HOD, of department 1.
+      return departmentId === 1 && !employeeIds.includes(FAC_2);
     },
     async countDutiesByFacultyInSession(sessionId) {
       const map = new Map<string, number>();
@@ -196,7 +205,7 @@ function createMemoryExamDutyRepository(): {
     },
   };
 
-  return { repo, sessions, duties, facultyOnLeave };
+  return { repo, sessions, duties, facultyOnLeave, saves };
 }
 
 const adminAccess: Access = {
@@ -329,6 +338,68 @@ test('autoAllot equitably allocates duties to available faculty and skips facult
   assert.equal(result.allottedCount, 1);
   assert.equal(result.duties[0]?.facultyId, FAC_2);
   assert.equal(result.duties[0]?.roomId, 202);
+});
+
+test('autoAllot refuses unknown rooms and saves every duty together', async () => {
+  const { repo, duties, saves } = createMemoryExamDutyRepository();
+  const service = createExamDutyService(repo);
+  const session = await service.createSession(adminAccess, {
+    name: 'Room check exam',
+    academicYear: '2026-27',
+    startDate: '2026-12-05',
+    endDate: '2026-12-15',
+  });
+  const allot = (roomIds: number[]) =>
+    service.autoAllot(adminAccess, {
+      sessionId: session.id,
+      date: '2026-12-07',
+      roomIds,
+    });
+
+  await assert.rejects(allot([401, UNKNOWN_ROOM]), {
+    status: 404,
+    code: 'NOT_FOUND',
+  });
+  assert.equal(duties.length, 0);
+  await assert.rejects(
+    service.createDuty(adminAccess, {
+      sessionId: session.id,
+      date: '2026-12-07',
+      facultyId: FAC_1,
+      roomId: UNKNOWN_ROOM,
+    }),
+    { status: 404 },
+  );
+
+  // A room sent twice is staffed once.
+  const result = await allot([401, 401, 402]);
+  assert.deepEqual(
+    result.duties.map(({ roomId }) => roomId),
+    [401, 402],
+  );
+  assert.deepEqual(result.unallocatedRoomIds, []);
+  assert.deepEqual(saves, [2]);
+});
+
+test('swap colleagues hold only names, codes and departments', async () => {
+  const { repo } = createMemoryExamDutyRepository();
+  const asked: unknown[] = [];
+  const service = createExamDutyService({
+    ...repo,
+    async findEligibleFaculty(options) {
+      asked.push(options);
+      return repo.findEligibleFaculty(options);
+    },
+  });
+  const [first] = await service.listSwapColleagues(facultyAccess);
+  assert.deepEqual(asked, [{ excludeFacultyIds: [FAC_1] }]);
+  assert.deepEqual(Object.keys(first!).sort(), [
+    'department',
+    'employeeCode',
+    'id',
+    'name',
+  ]);
+  assert.deepEqual(Object.keys(first!.department), ['code']);
 });
 
 test('swap workflow allows faculty to request swap and admin to approve', async () => {
@@ -467,4 +538,118 @@ test('neither person in an exam duty swap may decide it', async () => {
     decision: 'APPROVED',
   });
   assert.equal(decided.facultyId, FAC_2);
+});
+
+test('a swap request reaches someone who can decide it', async () => {
+  const { repo } = createMemoryExamDutyRepository();
+  const approvers: [string, number | null][] = [];
+  const service = createExamDutyService(repo, {
+    async notifyEmployee() {},
+    async notifyEmployees() {},
+    async notifyUsers() {},
+    async notifyRole(role, departmentId) {
+      approvers.push([role, departmentId]);
+    },
+  });
+  const session = await service.createSession(adminAccess, {
+    name: 'VTU Exam',
+    academicYear: '2026-27',
+    startDate: '2026-12-01',
+    endDate: '2026-12-10',
+  });
+  const swap = async (from: string, to: string, date: string) => {
+    const duty = await service.createDuty(adminAccess, {
+      sessionId: session.id,
+      date,
+      sessionTime: 'MORNING',
+      facultyId: from,
+    });
+    await service.requestSwap({ ...facultyAccess, employeeId: from }, duty.id, {
+      swapWithFacultyId: to,
+      reason: 'University meeting that morning',
+    });
+  };
+  // FAC_2 is the only HOD, so they cannot decide a swap they are part of.
+  await swap(FAC_2, FAC_1, '2026-12-01');
+  // A colleague in another department is beyond the HOD.
+  await swap(FAC_1, FAC_3, '2026-12-02');
+  assert.deepEqual(approvers, [
+    ['Principal', null],
+    ['Principal', null],
+  ]);
+
+  repo.hasOtherHod = async () => true;
+  await swap(FAC_1, FAC_2, '2026-12-03');
+  assert.deepEqual(approvers.at(-1), ['HOD', 1]);
+});
+
+test('a swap decided from an out-of-date view is refused', async () => {
+  const { repo, duties } = createMemoryExamDutyRepository();
+  const service = createExamDutyService(repo);
+  const session = await service.createSession(adminAccess, {
+    name: 'VTU Exam',
+    academicYear: '2026-27',
+    startDate: '2026-12-01',
+    endDate: '2026-12-10',
+  });
+  const duty = await service.createDuty(adminAccess, {
+    sessionId: session.id,
+    date: '2026-12-01',
+    sessionTime: 'MORNING',
+    facultyId: FAC_1,
+  });
+  await service.requestSwap(facultyAccess, duty.id, {
+    swapWithFacultyId: FAC_2,
+    reason: 'University meeting that morning',
+  });
+  const seen = (await repo.findDutyById(duty.id))!;
+  repo.findDutyById = async () => seen;
+  await service.decideSwap(adminAccess, duty.id, { decision: 'REJECTED' });
+  await assert.rejects(
+    service.decideSwap(adminAccess, duty.id, { decision: 'APPROVED' }),
+    { status: 409 },
+  );
+  assert.equal(duties[0]!.facultyId, FAC_1);
+});
+
+test('a colleague given another duty meanwhile is a clash, not a crash', async () => {
+  const repo = createExamDutyRepository({
+    async $transaction() {
+      throw Object.assign(new Error('unique'), { code: 'P2002' });
+    },
+  } as unknown as PrismaClient);
+  await assert.rejects(
+    repo.updateSwap(
+      {
+        id: randomUUID(),
+        facultyId: FAC_1,
+        status: 'SWAP_REQUESTED',
+        swapWithFacultyId: FAC_2,
+      },
+      { facultyId: FAC_2, status: 'SWAPPED' },
+      { actorUserId: null, action: 'exam_duty.swap_approve' },
+    ),
+    { status: 409, code: 'TARGET_DUTY_CLASH' },
+  );
+});
+
+test('a number taken by someone else is replaced by the next one', async () => {
+  const taken = Object.assign(new Error('unique'), { code: 'P2002' });
+  let tries = 0;
+  const save = (failures: number) => {
+    tries = 0;
+    return saveWithNextNumber(async () => {
+      tries += 1;
+      if (tries <= failures) throw taken;
+      return tries;
+    });
+  };
+  assert.equal(await save(2), 3);
+  await assert.rejects(save(3), { status: 409 });
+  await assert.rejects(
+    saveWithNextNumber(async () => {
+      throw new Error('offline');
+    }),
+    /offline/,
+  );
 });

@@ -119,7 +119,7 @@ function FacultyHome() {
       listener.remove();
     };
   }, [refresh]);
-  const attendanceDate = new Date().toISOString().slice(0, 10);
+  const attendanceDate = clock.date;
   const key = ['home', user?.id];
   const schedule = useQuery({
     queryKey: [...key, 'schedule', clock.date],

@@ -25,175 +25,10 @@ interface AuthContextType extends SessionState {
     remember?: boolean,
   ) => Promise<void>;
   logout: () => Promise<void>;
+  /** Tries the saved sign-in again after 'offline'. */
+  retry: () => Promise<void>;
 }
 const AuthContext = createContext<AuthContextType | null>(null);
-
-const DEMO_ACCOUNTS: Record<string, AuthUser> = {
-  'jcet-cse-021': {
-    id: 'demo-faculty-021',
-    email: 'asha.patil@jcethbl.edu.in',
-    role: 'Faculty',
-    permissions: [
-      'timetable.read',
-      'leave.apply',
-      'leave.read',
-      'attendance.check_in',
-    ],
-    employeeId: 'JCET-CSE-021',
-    departmentId: 1,
-    employeeCode: 'JCET-CSE-021',
-    name: 'Prof. Asha Patil',
-  },
-  'asha.patil@jcethbl.edu.in': {
-    id: 'demo-faculty-021',
-    email: 'asha.patil@jcethbl.edu.in',
-    role: 'Faculty',
-    permissions: [
-      'timetable.read',
-      'leave.apply',
-      'leave.read',
-      'attendance.check_in',
-    ],
-    employeeId: 'JCET-CSE-021',
-    departmentId: 1,
-    employeeCode: 'JCET-CSE-021',
-    name: 'Prof. Asha Patil',
-  },
-  'zeeshan.faculty@jcethbl.edu.in': {
-    id: 'demo-faculty-001',
-    email: 'zeeshan.faculty@jcethbl.edu.in',
-    role: 'Faculty',
-    permissions: [
-      'timetable.read',
-      'leave.apply',
-      'leave.read',
-      'attendance.check_in',
-    ],
-    employeeId: 'JCET-CSE-001',
-    departmentId: 1,
-    employeeCode: 'JCET-CSE-001',
-    name: 'Zeeshan Madras',
-  },
-  'jcet-cse-001': {
-    id: 'demo-faculty-001',
-    email: 'zeeshan.faculty@jcethbl.edu.in',
-    role: 'Faculty',
-    permissions: [
-      'timetable.read',
-      'leave.apply',
-      'leave.read',
-      'attendance.check_in',
-    ],
-    employeeId: 'JCET-CSE-001',
-    departmentId: 1,
-    employeeCode: 'JCET-CSE-001',
-    name: 'Zeeshan Madras',
-  },
-  'hod.cse@jcethbl.edu.in': {
-    id: 'demo-hod-001',
-    email: 'hod.cse@jcethbl.edu.in',
-    role: 'HOD',
-    permissions: [
-      'timetable.read',
-      'timetable.manage',
-      'leave.apply',
-      'leave.read',
-      'leave.approve.department',
-      'attendance.read',
-    ],
-    employeeId: 'JCET-CSE-002',
-    departmentId: 1,
-    employeeCode: 'JCET-CSE-002',
-    name: 'Rajesh Kulkarni',
-  },
-  'jcet-cse-002': {
-    id: 'demo-hod-001',
-    email: 'hod.cse@jcethbl.edu.in',
-    role: 'HOD',
-    permissions: [
-      'timetable.read',
-      'timetable.manage',
-      'leave.apply',
-      'leave.read',
-      'leave.approve.department',
-      'attendance.read',
-    ],
-    employeeId: 'JCET-CSE-002',
-    departmentId: 1,
-    employeeCode: 'JCET-CSE-002',
-    name: 'Rajesh Kulkarni',
-  },
-  'principal@jcethbl.edu.in': {
-    id: 'demo-principal-001',
-    email: 'principal@jcethbl.edu.in',
-    role: 'PRINCIPAL',
-    permissions: [
-      'attendance.read',
-      'leave.read',
-      'reports.view',
-      'announcements.manage',
-    ],
-    employeeId: 'JCET-ADM-001',
-    departmentId: 1,
-    employeeCode: 'JCET-ADM-001',
-    name: 'Dr. Suresh Patil',
-  },
-  'hr@jcethbl.edu.in': {
-    id: 'demo-hr-001',
-    email: 'hr@jcethbl.edu.in',
-    role: 'HR_ADMIN',
-    permissions: [
-      'attendance.read',
-      'leave.approve.all',
-      'employees.manage',
-      'reports.view',
-    ],
-    employeeId: 'JCET-ADM-002',
-    departmentId: 1,
-    employeeCode: 'JCET-ADM-002',
-    name: 'Ananya Deshmukh',
-  },
-  'lab.cse@jcethbl.edu.in': {
-    id: 'demo-lab-004',
-    email: 'lab.cse@jcethbl.edu.in',
-    role: 'NON_TEACHING',
-    permissions: ['attendance.check_in', 'leave.apply', 'leave.read'],
-    employeeId: 'JCET-CSE-004',
-    departmentId: 1,
-    employeeCode: 'JCET-CSE-004',
-    name: 'Ramesh Kumar',
-  },
-  'jcet-cse-004': {
-    id: 'demo-lab-004',
-    email: 'lab.cse@jcethbl.edu.in',
-    role: 'NON_TEACHING',
-    permissions: ['attendance.check_in', 'leave.apply', 'leave.read'],
-    employeeId: 'JCET-CSE-004',
-    departmentId: 1,
-    employeeCode: 'JCET-CSE-004',
-    name: 'Ramesh Kumar',
-  },
-  'zeeshan@jcethbl.edu.in': {
-    id: 'demo-superadmin-001',
-    email: 'zeeshan@jcethbl.edu.in',
-    role: 'SUPER_ADMIN',
-    permissions: ['*'],
-    employeeId: 'JCET-SYS-001',
-    departmentId: 1,
-    employeeCode: 'JCET-SYS-001',
-    name: 'Zeeshan (IT Sys)',
-  },
-  'srujanmirji@jcethbl.edu.in': {
-    id: 'demo-superadmin-002',
-    email: 'srujanmirji@jcethbl.edu.in',
-    role: 'SUPER_ADMIN',
-    permissions: ['*'],
-    employeeId: 'JCET-DIR-001',
-    departmentId: 1,
-    employeeCode: 'JCET-DIR-001',
-    name: 'Srujan Mirji',
-  },
-};
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const state = useSyncExternalStore(subscribeSession, getSession, getSession);
@@ -208,7 +43,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     void restoreSession();
     const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void refreshIfExpired().catch(() => undefined);
+      if (next !== 'active') return;
+      if (getSession().status === 'offline') void restoreSession();
+      else void refreshIfExpired().catch(() => undefined);
     });
     return () => {
       unsubscribe();
@@ -217,22 +54,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [queryClient]);
 
   async function login(identifier: string, password: string, remember = false) {
-    const demo = DEMO_ACCOUNTS[identifier.trim().toLowerCase()];
-    if (
-      __DEV__ &&
-      demo &&
-      (password === 'CampusHR@2026' ||
-        password === 'campus123' ||
-        password === 'home-check-only')
-    )
-      await signInDemo(demo);
-    else await signIn(identifier, password, remember);
+    // Loaded only in development, so the demo accounts stay out of release builds.
+    if (__DEV__) {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { findDemoAccount } = require('./demo-accounts') as {
+        findDemoAccount: (id: string, password: string) => AuthUser | undefined;
+      };
+      const demo = findDemoAccount(identifier, password);
+      if (demo) return signInDemo(demo);
+    }
+    await signIn(identifier, password, remember);
   }
   async function logout() {
     await signOut();
   }
   return (
-    <AuthContext.Provider value={{ ...state, login, logout }}>
+    <AuthContext.Provider
+      value={{ ...state, login, logout, retry: restoreSession }}
+    >
       {children}
     </AuthContext.Provider>
   );

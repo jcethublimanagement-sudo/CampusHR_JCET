@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { downloadCsv } from '@/lib/csv';
+import { campusToday } from '@/features/attendance/api/attendance-summary';
 import {
   executeLeaveRollover,
   getRolloverCsv,
@@ -39,16 +40,21 @@ import { listDepartments } from '@/features/departments/api/departments';
 interface LeaveRolloverModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Others may only check the figures and download them. */
+  canFinalize: boolean;
 }
 
 export function LeaveRolloverModal({
   open,
   onOpenChange,
+  canFinalize,
 }: LeaveRolloverModalProps) {
   const queryClient = useQueryClient();
-  const currentYear = new Date().getUTCFullYear();
-  const [fromYear, setFromYear] = useState<number>(currentYear);
-  const [toYear, setToYear] = useState<number>(currentYear + 1);
+  const currentYear = Number(campusToday().slice(0, 4));
+  // The last year that has ended; the current one can only be previewed.
+  const [fromYear, setFromYear] = useState<number>(currentYear - 1);
+  const toYear = fromYear + 1;
+  const yearNotEnded = fromYear >= currentYear;
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [search, setSearch] = useState<string>('');
   const [confirmingExecute, setConfirmingExecute] = useState(false);
@@ -70,6 +76,7 @@ export function LeaveRolloverModal({
   const {
     data: summary,
     isLoading,
+    isError,
     refetch,
     isFetching,
   } = useQuery({
@@ -127,7 +134,10 @@ export function LeaveRolloverModal({
     .filter((row) => row.carriedForward + row.lapsed > 0)
     .map((row) => row.departmentCode);
   const withoutLimit = summary?.policiesWithoutLimit ?? [];
-  const cannotRun = !summary || summary.nothingLeft || withoutLimit.length > 0;
+  const cannotRun =
+    !summary || yearNotEnded || summary.nothingLeft || withoutLimit.length > 0;
+  const figure = (value: number | undefined) =>
+    isLoading ? '...' : (value ?? '—');
 
   // Filter records
   const filteredRecords = (summary?.records || []).filter((rec) => {
@@ -153,8 +163,9 @@ export function LeaveRolloverModal({
                 Annual Leave Rollover & Year-End Automation
               </DialogTitle>
               <DialogDescription>
-                Check the days each person carries forward or loses at the end
-                of the year, then save them. A saved rollover cannot be undone.
+                {canFinalize
+                  ? 'Check the days each person carries forward or loses at the end of the year, then save them. A saved rollover cannot be undone.'
+                  : 'Check the days each person carries forward or loses at the end of the year. HR saves the rollover.'}
               </DialogDescription>
             </div>
           </div>
@@ -170,19 +181,20 @@ export function LeaveRolloverModal({
               <div className="flex items-center gap-1.5 font-medium text-sm">
                 <Select
                   value={String(fromYear)}
-                  onValueChange={(v) => {
-                    setFromYear(Number(v));
-                    setToYear(Number(v) + 1);
-                  }}
+                  onValueChange={(v) => setFromYear(Number(v))}
                 >
-                  <SelectTrigger className="h-8 w-24 text-xs font-semibold">
+                  <SelectTrigger
+                    aria-label="Year to close"
+                    className="h-8 w-24 text-xs font-semibold"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="2024">2024</SelectItem>
-                    <SelectItem value="2025">2025</SelectItem>
-                    <SelectItem value="2026">2026</SelectItem>
-                    <SelectItem value="2027">2027</SelectItem>
+                    {[0, 1, 2, 3].map((ago) => (
+                      <SelectItem key={ago} value={String(currentYear - ago)}>
+                        {currentYear - ago}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
                 <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
@@ -233,7 +245,7 @@ export function LeaveRolloverModal({
               Staff to Roll Over
             </span>
             <span className="text-xl font-bold text-foreground">
-              {isLoading ? '...' : (summary?.totalEmployees ?? 0)}
+              {figure(summary?.totalEmployees)}
             </span>
           </div>
           <div className="p-3 border rounded-xl bg-card">
@@ -242,7 +254,7 @@ export function LeaveRolloverModal({
             </span>
             <span className="text-xl font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
               <TrendingUp className="h-4 w-4" />
-              {isLoading ? '...' : (summary?.totalDaysCarriedForward ?? 0)}
+              {figure(summary?.totalDaysCarriedForward)}
             </span>
           </div>
           <div className="p-3 border rounded-xl bg-card">
@@ -250,12 +262,41 @@ export function LeaveRolloverModal({
               Days Lapsed
             </span>
             <span className="text-xl font-bold text-rose-600">
-              {isLoading ? '...' : (summary?.totalDaysLapsed ?? 0)}
+              {figure(summary?.totalDaysLapsed)}
             </span>
           </div>
         </div>
 
+        {isError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm"
+          >
+            <span>
+              {summary
+                ? 'Couldn’t refresh the figures. These are from the last load.'
+                : 'Couldn’t load the rollover figures.'}
+            </span>
+            <Button
+              variant="outline"
+              onClick={() => void refetch()}
+              disabled={isFetching}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
+
         <div role="status">
+          {canFinalize && yearNotEnded && (
+            <p
+              id="rollover-year"
+              className="rounded-xl border bg-muted/40 p-3 text-sm"
+            >
+              <strong>{fromYear} has not ended.</strong> You can check the
+              figures now and finalize them from 1 January {toYear}.
+            </p>
+          )}
           {summary && rolledOver.size > 0 && (
             <p
               id="rollover-progress"
@@ -306,17 +347,19 @@ export function LeaveRolloverModal({
               <Download className="h-3.5 w-3.5 mr-1" />
               Export CSV Statement
             </Button>
-            {!confirmingExecute ? (
+            {!canFinalize ? null : !confirmingExecute ? (
               <Button
                 size="sm"
                 onClick={() => setConfirmingExecute(true)}
                 disabled={cannotRun}
                 aria-describedby={
-                  withoutLimit.length > 0
-                    ? 'rollover-limit'
-                    : summary?.nothingLeft
-                      ? 'rollover-progress'
-                      : undefined
+                  yearNotEnded
+                    ? 'rollover-year'
+                    : withoutLimit.length > 0
+                      ? 'rollover-limit'
+                      : summary?.nothingLeft
+                        ? 'rollover-progress'
+                        : undefined
                 }
                 className="h-8 text-xs bg-violet-600 hover:bg-violet-700 text-white"
               >
@@ -378,7 +421,11 @@ export function LeaveRolloverModal({
                     colSpan={7}
                     className="py-6 text-center text-muted-foreground"
                   >
-                    No faculty records found matching criteria.
+                    {isLoading
+                      ? 'Loading…'
+                      : summary
+                        ? 'No faculty records found matching criteria.'
+                        : 'No figures to show.'}
                   </td>
                 </tr>
               ) : (
