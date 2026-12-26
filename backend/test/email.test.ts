@@ -1,3 +1,4 @@
+import { envSchema } from '../src/config/env.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -135,4 +136,17 @@ test('sendResendResetMail bridges ResetMail to email service', async () => {
     }),
     /Resend/,
   );
+});
+
+test('an empty SIGNUP_CODE keeps sign-up closed instead of stopping the API', () => {
+  const parse = (SIGNUP_CODE: string) =>
+    envSchema.safeParse({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgresql://localhost/test',
+      JWT_ACCESS_SECRET: 'x'.repeat(32),
+      CORS_ORIGIN: 'http://localhost:5173',
+      SIGNUP_CODE,
+    }).success;
+  assert.equal(parse(''), true);
+  assert.equal(parse('short'), false);
 });

@@ -1,0 +1,427 @@
+// Runs only through `npm run test:db` (see test/db/run.ts).
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, test } from 'node:test';
+import type { EmailService } from '../../src/modules/email/email.service.js';
+import { createSignupService } from '../../src/modules/signup/signup.service.js';
+import { reserve } from '../../src/modules/auth/password-reset.service.js';
+import type { SignupInput } from '../../src/modules/signup/signup.schema.js';
+import { startTestApp } from './helpers.js';
+
+const COLLEGE_CODE = 'test-college-code';
+const chosen = 'ChosenPassword123!';
+
+describe('create account (PostgreSQL)', () => {
+  let t: Awaited<ReturnType<typeof startTestApp>>;
+  type Person = { id: string; token: string };
+  let admin: Person, hr: Person;
+  let adminUserId: string;
+  let base: SignupInput;
+  const codes: { to: string; otp: string }[] = [];
+  const notices: { to: string; title: string; body: string }[] = [];
+  const alerts: string[] = [];
+  let mailIsDown = false;
+  const mailbox: EmailService = {
+    isConfigured: () => true,
+    send: async () => ({ id: 'x' }),
+    sendPasswordReset: async () => ({ id: 'x' }),
+    async sendCode(to, otp) {
+      if (mailIsDown) throw new Error('down');
+      codes.push({ to, otp });
+      return { id: 'x' };
+    },
+    async sendNotification(to, title, body) {
+      notices.push({ to, title, body });
+      return { id: 'x' };
+    },
+  };
+  const service = (settings: { SIGNUP_CODE?: string; limit?: number } = {}) =>
+    createSignupService(
+      t.prisma,
+      {
+        SIGNUP_CODE: COLLEGE_CODE,
+        JWT_ACCESS_SECRET: 'a'.repeat(32),
+        PASSWORD_RESET_DAILY_LIMIT: settings.limit ?? 80,
+        ...('SIGNUP_CODE' in settings && { SIGNUP_CODE: settings.SIGNUP_CODE }),
+      },
+      mailbox,
+      {
+        notifyRole: async (role) => void alerts.push(role),
+        notifyEmployee: async () => {},
+      },
+    );
+  const details = (email: string, more: Partial<SignupInput> = {}) => ({
+    ...base,
+    email,
+    ...more,
+  });
+  /** Signs up and confirms the email; returns the request's id. */
+  async function confirmed(email: string, more?: Partial<SignupInput>) {
+    const { requestId } = await service().request(details(email, more), 'ip');
+    await service().verify(requestId, codes.at(-1)!.otp, 'ip');
+    return requestId;
+  }
+  const approval = (more = {}) => ({
+    firstName: 'Asha',
+    lastName: 'Rao',
+    phone: base.phone,
+    departmentId: base.departmentId,
+    designationId: base.designationId,
+    employmentType: 'PERMANENT' as const,
+    joiningDate: '2019-07-01',
+    biometricPin: null,
+    ...more,
+  });
+  const signIn = async (identifier: string) =>
+    (
+      await fetch(`${t.base}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, password: chosen }),
+      })
+    ).status;
+  const isError = (code: string) => (error: unknown) =>
+    (error as { code?: string }).code === code;
+
+  before(async () => {
+    t = await startTestApp();
+    admin = await t.person({
+      key: 'suadmin',
+      role: 'Super Admin',
+      code: 'SU-ADM-001',
+      department: 'ADMIN',
+      designation: 'System Administrator',
+    });
+    hr = await t.person({
+      key: 'suhr',
+      role: 'HR Admin',
+      code: 'SU-ADM-002',
+      department: 'ADMIN',
+      designation: 'Assistant Registrar / HR Officer',
+    });
+    adminUserId = (
+      await t.prisma.user.findUniqueOrThrow({
+        where: { employeeId: admin.id },
+      })
+    ).id;
+    base = {
+      collegeCode: COLLEGE_CODE,
+      firstName: 'Asha',
+      lastName: 'Rao',
+      email: '',
+      phone: '9876543210',
+      departmentId: await t.department('MBA'),
+      designationId: await t.designation('Assistant Professor'),
+      password: chosen,
+    };
+  });
+  beforeEach(async () => {
+    codes.length = notices.length = alerts.length = 0;
+    mailIsDown = false;
+    await t.prisma.accountRequest.deleteMany();
+    await t.prisma.passwordResetThrottle.deleteMany();
+  });
+  after(() => t.stop());
+
+  test('approval creates the record, the code and an ordinary login together', async () => {
+    const { requestId } = await service().request(
+      details('signup-asha@jcet.test'),
+      'ip',
+    );
+    assert.equal(codes[0]?.to, 'signup-asha@jcet.test');
+    assert.deepEqual(await service().list(), [], 'hidden until confirmed');
+    await service().verify(requestId, codes[0]!.otp, 'ip');
+    assert.deepEqual(alerts, ['Super Admin']);
+    assert.equal(
+      await signIn('signup-asha@jcet.test'),
+      401,
+      'not before approval',
+    );
+
+    const [waiting] = await service().list();
+    assert.equal(waiting?.email, 'signup-asha@jcet.test');
+    assert.ok(!JSON.stringify(waiting).includes('$2'), 'no password hash');
+
+    const result = await service().approve(
+      adminUserId,
+      requestId,
+      approval({ biometricPin: 'SU77' }),
+    );
+    assert.match(result.employeeCode, /^JCET-MBA-\d{3}$/);
+    const saved = await t.prisma.employee.findUniqueOrThrow({
+      where: { id: result.employeeId },
+      include: { user: { include: { role: true } }, serviceEvents: true },
+    });
+    assert.equal(saved.user?.role.name, 'Faculty');
+    assert.equal(saved.biometricPin, 'SU77');
+    assert.equal(saved.joiningDate.toISOString().slice(0, 10), '2019-07-01');
+    assert.equal(saved.serviceEvents[0]?.kind, 'JOINED');
+    assert.equal(await signIn('signup-asha@jcet.test'), 200);
+    assert.equal(await signIn(result.employeeCode), 200);
+    assert.ok(notices[0]?.body.includes(result.employeeCode));
+    await assert.rejects(
+      service().approve(adminUserId, requestId, approval()),
+      isError('NOT_FOUND'),
+    );
+  });
+
+  test('someone already in the staff list only gets a login', async () => {
+    const employee = await t.prisma.employee.create({
+      data: {
+        employeeCode: 'SU-LIB-001',
+        firstName: 'Listed',
+        lastName: 'Person',
+        email: 'listed@jcet.test',
+        departmentId: await t.department('ADMIN'),
+        designationId: await t.designation('Librarian'),
+        employmentType: 'PERMANENT',
+        joiningDate: new Date('2015-01-01'),
+      },
+    });
+    const id = await confirmed('listed@jcet.test');
+    assert.equal(
+      (await service().list())[0]?.existingEmployee?.employeeCode,
+      'SU-LIB-001',
+    );
+    const result = await service().approve(adminUserId, id, undefined);
+    assert.equal(result.employeeId, employee.id);
+    const login = await t.prisma.user.findUniqueOrThrow({
+      where: { employeeId: employee.id },
+      include: { role: true, employee: true },
+    });
+    assert.equal(login.role.name, 'Non-Teaching Staff');
+    assert.equal(login.employee?.firstName, 'Listed');
+  });
+
+  test('five wrong codes end the request, and an old code expires', async () => {
+    const { requestId } = await service().request(
+      details('wrong@jcet.test'),
+      'ip',
+    );
+    const right = codes[0]!.otp;
+    const wrong = right === '000000' ? '000001' : '000000';
+    for (let i = 0; i < 5; i++)
+      await assert.rejects(
+        service().verify(requestId, wrong, 'ip'),
+        isError('INVALID_CODE'),
+      );
+    await assert.rejects(
+      service().verify(requestId, right, 'ip'),
+      isError('INVALID_CODE'),
+    );
+    await t.prisma.accountRequest.update({
+      where: { id: requestId },
+      data: { otpAttempts: 0, otpExpiresAt: new Date(0) },
+    });
+    await assert.rejects(
+      service().verify(requestId, right, 'ip'),
+      isError('INVALID_CODE'),
+    );
+  });
+
+  test('refuses a wrong college code, Principal, quick resends and a full day', async () => {
+    await assert.rejects(
+      service().request(details('a@jcet.test', { collegeCode: 'no' }), 'ip'),
+      isError('WRONG_COLLEGE_CODE'),
+    );
+    await assert.rejects(
+      service().request(
+        details('a@jcet.test', {
+          designationId: await t.designation('Principal'),
+        }),
+        'ip',
+      ),
+      isError('VALIDATION_ERROR'),
+    );
+    assert.equal(codes.length, 0);
+    await service().request(details('a@jcet.test'), 'ip');
+    await assert.rejects(
+      service().request(details('a@jcet.test'), 'ip'),
+      isError('RESET_RATE_LIMIT'),
+    );
+    await assert.rejects(
+      service({ limit: 1 }).request(details('b@jcet.test'), 'ip'),
+      /Today’s limit/,
+    );
+  });
+
+  test('a person with a login is told so only after confirming the email', async () => {
+    const { requestId } = await service().request(
+      details('suhr@jcet.test'),
+      'ip',
+    );
+    await assert.rejects(
+      service().verify(requestId, codes[0]!.otp, 'ip'),
+      isError('ALREADY_EXISTS'),
+    );
+    assert.equal(await t.prisma.accountRequest.count(), 0);
+  });
+
+  test('a login under an older email, or one turned off, is explained', async () => {
+    await t.prisma.employee.update({
+      where: { id: hr.id },
+      data: { email: 'suhr.new@jcet.test' },
+    });
+    const { requestId } = await service().request(
+      details('suhr.new@jcet.test'),
+      'ip',
+    );
+    await assert.rejects(
+      service().verify(requestId, codes[0]!.otp, 'ip'),
+      /employee ID/,
+    );
+    await t.prisma.user.update({
+      where: { employeeId: hr.id },
+      data: { status: 'INACTIVE' },
+    });
+    try {
+      await t.prisma.passwordResetThrottle.deleteMany();
+      const second = await service().request(
+        details('suhr.new@jcet.test'),
+        'ip',
+      );
+      await assert.rejects(
+        service().verify(second.requestId, codes[1]!.otp, 'ip'),
+        /turned off/,
+      );
+    } finally {
+      await t.prisma.user.update({
+        where: { employeeId: hr.id },
+        data: { status: 'ACTIVE' },
+      });
+      await t.prisma.employee.update({
+        where: { id: hr.id },
+        data: { email: 'suhr@jcet.test' },
+      });
+    }
+  });
+
+  test('someone else asking for the same email does not cancel the code', async () => {
+    const mine = await service().request(details('mine@jcet.test'), 'ip');
+    const myCode = codes[0]!.otp;
+    await t.prisma.passwordResetThrottle.deleteMany();
+    await service().request(details('mine@jcet.test'), 'other');
+    await service().verify(mine.requestId, myCode, 'ip');
+    assert.equal((await service().list()).length, 1);
+  });
+
+  test('requests that overlap are not taken for a full day', async () => {
+    const bucket = { key: 'test-overlap', max: 5, window: 1e6, cooldown: 0 };
+    const now = Date.now();
+    for (const at of [now + 50, now])
+      await t.prisma.$transaction((tx) => reserve(tx, [bucket], new Date(at)));
+    const row = await t.prisma.passwordResetThrottle.findUniqueOrThrow({
+      where: { key: bucket.key },
+    });
+    assert.equal(row.count, 2);
+  });
+
+  test('the same phone or name in the staff list is pointed out', async () => {
+    await t.prisma.employee.update({
+      where: { id: hr.id },
+      data: { phone: '+91 99000 11223' },
+    });
+    await confirmed('other.address@jcet.test', {
+      firstName: 'Unlisted',
+      phone: '9900011223',
+    });
+    const [row] = await service().list();
+    assert.deepEqual(
+      row?.possibleDuplicates.map((person) => person.employeeCode),
+      ['SU-ADM-002'],
+    );
+  });
+
+  test('a new unconfirmed request cannot replace a confirmed one', async () => {
+    const first = await confirmed('twice@jcet.test');
+    await t.prisma.passwordResetThrottle.deleteMany();
+    const { requestId } = await service().request(
+      details('twice@jcet.test', { firstName: 'Second' }),
+      'ip',
+    );
+    assert.equal((await service().list())[0]?.id, first);
+    await service().verify(requestId, codes.at(-1)!.otp, 'ip');
+    const list = await service().list();
+    assert.deepEqual(
+      list.map((row) => row.firstName),
+      ['Second'],
+    );
+  });
+
+  test('a failed approval keeps the request; a taken machine ID is explained', async () => {
+    await t.prisma.employee.update({
+      where: { id: hr.id },
+      data: { biometricPin: 'SU88' },
+    });
+    const id = await confirmed('pin@jcet.test');
+    await assert.rejects(
+      service().approve(adminUserId, id, approval({ biometricPin: 'SU88' })),
+      /Machine ID SU88/,
+    );
+    await assert.rejects(
+      service().approve(adminUserId, id, undefined),
+      isError('VALIDATION_ERROR'),
+    );
+    assert.equal((await service().list()).length, 1);
+  });
+
+  test('rejecting emails the reason and removes the request', async () => {
+    const id = await confirmed('no@jcet.test');
+    await service().reject(adminUserId, id, 'Not on the staff roll.');
+    assert.match(notices[0]!.body, /Not on the staff roll/);
+    assert.equal(await t.prisma.accountRequest.count(), 0);
+    assert.equal(
+      await t.prisma.auditLog.count({
+        where: { action: 'account_request.reject', resourceId: id },
+      }),
+      1,
+    );
+  });
+
+  test('leaves nothing behind when the email cannot be sent', async () => {
+    mailIsDown = true;
+    await assert.rejects(
+      service().request(details('down@jcet.test'), 'ip'),
+      isError('EMAIL_FAILED'),
+    );
+    assert.equal(await t.prisma.accountRequest.count(), 0);
+  });
+
+  test('is off without a college code, and only a Super Admin decides', async () => {
+    await assert.rejects(
+      service({ SIGNUP_CODE: undefined }).request(details('x@jcet.test'), 'ip'),
+      isError('SIGNUP_UNAVAILABLE'),
+    );
+    const options = await t.request('GET', '/auth/signup/options');
+    assert.equal(options.data.enabled, false);
+    const names = (await service().options()).designations.map((d) => d.name);
+    assert.ok(names.includes('Professor') && !names.includes('Principal'));
+
+    const id = await confirmed('role@jcet.test');
+    assert.equal((await t.request('GET', '/account-requests')).status, 401);
+    for (const [method, path] of [
+      ['GET', ''],
+      ['POST', `/${id}/approve`],
+      ['POST', `/${id}/reject`],
+    ] as const)
+      assert.equal(
+        (
+          await t.request(
+            method,
+            `/account-requests${path}`,
+            hr.token,
+            method === 'POST' ? { reason: 'No thanks' } : undefined,
+          )
+        ).status,
+        403,
+      );
+    const list = await t.request('GET', '/account-requests', admin.token);
+    assert.equal(list.data.length, 1);
+    const approved = await t.request(
+      'POST',
+      `/account-requests/${id}/approve`,
+      admin.token,
+      approval(),
+    );
+    assert.equal(approved.status, 201);
+  });
+});

@@ -1,5 +1,10 @@
 import { createPasswordResetService } from './modules/auth/password-reset.service.js';
 import { createPasswordResetRouter } from './modules/auth/password-reset.routes.js';
+import { createSignupService } from './modules/signup/signup.service.js';
+import {
+  createAccountRequestRouter,
+  createSignupRouter,
+} from './modules/signup/signup.routes.js';
 import { createEmailService } from './modules/email/email.service.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -115,6 +120,7 @@ export const REGISTERED_SPA_ROUTES = new Set([
   '/login',
   '/forgot-password',
   '/reset-password',
+  '/create-account',
   '/dashboard',
   '/employees',
   '/departments',
@@ -231,6 +237,15 @@ export function createApp(
       env.CORS_ORIGIN,
     ),
   );
+  const signup = createSignupService(
+    prisma,
+    env,
+    emailService,
+    notifications.notifier,
+    defer,
+  );
+  app.use('/api/v1/auth/signup', createSignupRouter(signup, env.CORS_ORIGIN));
+  app.use('/api/v1/account-requests', createAccountRequestRouter(auth, signup));
   app.use(
     '/api/v1/auth',
     createAuthRouter(auth, {

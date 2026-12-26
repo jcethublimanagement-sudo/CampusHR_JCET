@@ -22,7 +22,7 @@
     { "source": "/iclock/:path*", "destination": "/api" },
     { "source": "/", "destination": "/index.html" },
     {
-      "source": "/:route(login|forgot-password|reset-password|dashboard|employees|departments|attendance|leave|on-duty|academic-calendar|timetable|workload|substitution|exam-duty|circulars|work-assignments|onboarding|exits|training|appraisals|reports|accreditation|notifications|helpdesk|audit-logs|settings)(/?)",
+      "source": "/:route(login|forgot-password|reset-password|create-account|dashboard|employees|departments|attendance|leave|on-duty|academic-calendar|timetable|workload|substitution|exam-duty|circulars|work-assignments|onboarding|exits|training|appraisals|reports|accreditation|notifications|helpdesk|audit-logs|settings)(/?)",
       "destination": "/index.html"
     }
   ],

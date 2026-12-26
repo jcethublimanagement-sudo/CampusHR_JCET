@@ -156,7 +156,7 @@ Project environment variables (Production):
 | `VITE_API_URL`      | `/api/v1` (read when the web app is built)                                              |
 | `CRON_SECRET`       | a random value of at least 16 characters; the daily job does nothing without it         |
 
-`NODE_ENV` is set by Vercel. Add `RESEND_API_KEY`, `RESEND_FROM`,
+`NODE_ENV` is set by Vercel. Add `RESEND_API_KEY`, `RESEND_FROM`, `SIGNUP_CODE`,
 `BIOMETRIC_SYNC_SECRET` and `ESSL_ALLOWED_SNS` as in `backend/.env.example`.
 
 Limits on the Hobby plan:

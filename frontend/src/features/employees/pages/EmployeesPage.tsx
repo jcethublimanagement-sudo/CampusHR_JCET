@@ -7,6 +7,7 @@ import {
   FilterX,
   Search,
   Upload,
+  UserCheck,
   UserPlus,
 } from 'lucide-react';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -37,6 +38,8 @@ import {
   type Employee,
   type EmployeeFilters,
 } from '../api/employees';
+import { AccountRequestsSheet } from '../components/AccountRequestsSheet';
+import { useAccountRequests } from '../hooks/useAccountRequests';
 import { BulkImportEmployeesDialog } from '../components/BulkImportEmployeesDialog';
 import { EmployeeFormSheet } from '../components/EmployeeFormSheet';
 import { EmployeeProfileDrawer } from '../components/EmployeeProfileDrawer';
@@ -68,6 +71,18 @@ export default function EmployeesPage() {
   const [selected, setSelected] = useState<Employee | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  // The server allows only a Super Admin, whatever the page shows.
+  const isSuperAdmin = user?.role === 'Super Admin';
+  const accountRequests = useAccountRequests(isSuperAdmin);
+  const waiting = accountRequests.data?.length ?? 0;
+  // Kept in the address, so the notification link works from this page too.
+  const requestsOpen = searchParams.get('requests') === 'open';
+  const setRequestsOpen = (open: boolean) => {
+    const next = new URLSearchParams(searchParams);
+    if (open) next.set('requests', 'open');
+    else next.delete('requests');
+    setSearchParams(next, { replace: true });
+  };
   const [form, setForm] = useState<{ open: boolean; employee?: Employee }>({
     open: false,
   });
@@ -157,6 +172,18 @@ export default function EmployeesPage() {
         action={
           can('employee.create') ? (
             <div className="flex flex-wrap items-center gap-2">
+              {isSuperAdmin && (
+                <Button variant="outline" onClick={() => setRequestsOpen(true)}>
+                  <UserCheck />
+                  Account requests
+                  {waiting > 0 && (
+                    <Badge>
+                      {waiting}
+                      <span className="sr-only"> waiting</span>
+                    </Badge>
+                  )}
+                </Button>
+              )}
               <Button variant="outline" onClick={() => setBulkImportOpen(true)}>
                 <Upload />
                 Bulk Import CSV
@@ -487,6 +514,12 @@ export default function EmployeesPage() {
         employee={form.employee}
         onOpenChange={(next) => setForm((state) => ({ ...state, open: next }))}
       />
+      {isSuperAdmin && (
+        <AccountRequestsSheet
+          open={requestsOpen}
+          onOpenChange={setRequestsOpen}
+        />
+      )}
       <BulkImportEmployeesDialog
         open={bulkImportOpen}
         onOpenChange={setBulkImportOpen}

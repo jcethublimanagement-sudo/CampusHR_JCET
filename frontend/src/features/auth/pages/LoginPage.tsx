@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Eye,
@@ -250,6 +250,15 @@ export default function LoginPage() {
               {!isSubmitting && <ArrowRight data-icon="inline-end" />}
             </Button>
           </form>
+          <p className="text-center text-sm text-muted-foreground">
+            New to CampusHR?{' '}
+            <Link
+              to="/create-account"
+              className="inline-flex min-h-11 items-center font-medium text-interactive underline-offset-4 hover:underline"
+            >
+              Create an account
+            </Link>
+          </p>
         </div>
         <footer className="login-form-footer">
           Jain College of Engineering and Technology, Hubballi
