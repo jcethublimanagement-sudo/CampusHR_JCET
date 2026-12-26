@@ -53,8 +53,8 @@ function CompleteStep({
   if (actions.completeNeedsSuperAdmin) {
     return (
       <p className="text-sm text-muted-foreground">
-        This person has an HOD, Principal or Super Admin login, so only a Super
-        Admin can complete the exit.
+        This person has an HOD, Principal or Super Admin login, so only the
+        Principal or a Super Admin can complete the exit.
       </p>
     );
   }

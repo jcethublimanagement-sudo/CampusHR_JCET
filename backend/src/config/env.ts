@@ -42,6 +42,13 @@ export const envSchema = z
       .min(1)
       .optional()
       .default('CampusHR JCET <onboarding@resend.dev>'),
+    // College code asked for on the Create account page. Sign-up is off until
+    // this and RESEND_API_KEY are both set.
+    SIGNUP_CODE: z
+      .string()
+      .trim()
+      .regex(/^(.{8,})?$/, 'Use at least 8 characters, or leave it empty')
+      .optional(),
     PUSH_ENABLED: z
       .enum(['true', 'false'])
       .default('false')

@@ -431,8 +431,17 @@ describe('leave (PostgreSQL)', () => {
     );
   });
 
-  test('unused earned leave carries into the next year, capped', async () => {
-    // Configurable policy engine: HR sets carry forward limit to 5 on the active 2026 EL policy
+  test('earned leave carries over only if a policy says so, capped', async () => {
+    const earned = async () =>
+      (
+        await t.request('GET', '/leave/balances?year=2026', asha.token)
+      ).data.find(
+        (row: { leaveType: { code: string } }) => row.leaveType.code === 'EL',
+      );
+    const before = await earned();
+    assert.deepEqual([before.carriedIn, before.entitled], [0, 10]);
+
+    // JCET's unused days lapse; HR can still allow carry-forward in the policy.
     const elPolicies = (
       await t.request(
         'GET',
@@ -447,6 +456,7 @@ describe('leave (PostgreSQL)', () => {
         `/leave-policies/${pol.id}`,
         hr.token,
         {
+          carryForwardAllowed: true,
           carryForwardLimit: 5,
         },
       );
@@ -456,11 +466,7 @@ describe('leave (PostgreSQL)', () => {
     }
 
     // Joined 2020 with 10 EL a year and a configured carry cap of 5.
-    const el = (
-      await t.request('GET', '/leave/balances?year=2026', asha.token)
-    ).data.find(
-      (row: { leaveType: { code: string } }) => row.leaveType.code === 'EL',
-    );
+    const el = await earned();
     assert.deepEqual([el.carriedIn, el.entitled, el.remaining], [5, 15, 15]);
   });
 });

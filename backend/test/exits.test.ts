@@ -98,10 +98,13 @@ test('only the right person may decide', () => {
       .map(([name]) => name);
   assert.deepEqual(decides(facts()), ['principal', 'hod']);
   assert.deepEqual(decides(facts({ type: 'TERMINATION' })), ['principal']);
-  assert.deepEqual(decides(facts({ approver: 'SUPER_ADMIN' })), ['superAdmin']);
+  assert.deepEqual(decides(facts({ approver: 'SUPER_ADMIN' })), [
+    'superAdmin',
+    'principal',
+  ]);
   const own = facts({ employee: { ...facts().employee, id: 'e-viewer' } });
   assert.deepEqual(decides(own), []);
-  assert.deepEqual(decides(facts({ raisedById: 'u-viewer' })), []);
+  assert.deepEqual(decides(facts({ raisedById: 'u-viewer' })), ['principal']);
 });
 
 test('the reason is kept from a leaver who did not write it', () => {

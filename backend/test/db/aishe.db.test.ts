@@ -161,13 +161,8 @@ describe('AISHE worksheet (PostgreSQL)', () => {
     };
   };
 
-  test('HR and Super Admin only, in both formats', async () => {
-    for (const person of [
-      people.principal,
-      people.hod,
-      people.teacher,
-      people.office,
-    ]) {
+  test('HR, Principal and Super Admin only, in both formats', async () => {
+    for (const person of [people.hod, people.teacher, people.office]) {
       for (const query of ['', '?format=csv']) {
         assert.equal((await read(person, query)).reply.status, 403);
       }

@@ -34,6 +34,13 @@ export interface EmailMessage {
 
 export interface EmailService {
   send(message: EmailMessage): Promise<{ id: string }>;
+  /** Emails a one-time code. `copy` is our own text, never what a user typed. */
+  sendCode(
+    to: string,
+    otp: string,
+    copy: { heading: string; intro: string; ignore: string },
+    expiresInMinutes?: number,
+  ): Promise<{ id: string }>;
   sendPasswordReset(
     to: string,
     otp: string,
@@ -85,14 +92,14 @@ export function createEmailService(
       return { id: data.id };
     },
 
-    async sendPasswordReset(to: string, otp: string, expiresInMinutes = 10) {
+    async sendCode(to, otp, { heading, intro, ignore }, expiresInMinutes = 10) {
       const subject = `Your CampusHR Verification Code: ${otp}`;
       const html = `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en">
 <head>
   <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Reset your CampusHR password</title>
+  <title>${heading}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%;">
   <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f4f5f7; padding: 40px 16px;">
@@ -117,9 +124,9 @@ export function createEmailService(
           </tr>
           <tr>
             <td style="padding: 32px 36px;">
-              <h1 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 700; color: #0f172a; line-height: 1.3;">Reset your password</h1>
+              <h1 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 700; color: #0f172a; line-height: 1.3;">${heading}</h1>
               <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #4b5563;">
-                We received a request to reset your password for your <strong>CampusHR</strong> account. Enter the verification code below to continue:
+                ${intro} Enter the verification code below to continue:
               </p>
               <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin-bottom: 24px;">
                 <tr>
@@ -133,7 +140,7 @@ export function createEmailService(
                 This code will expire in <strong>${expiresInMinutes} minutes</strong>.
               </p>
               <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #9ca3af;">
-                If you didn't make this request, you can safely ignore this email. Your password will not change.
+                If you didn't make this request, you can safely ignore this email. ${ignore}
               </p>
             </td>
           </tr>
@@ -154,17 +161,31 @@ export function createEmailService(
 </body>
 </html>`;
 
-      const text = `CampusHR — JCET Password Reset
+      const text = `CampusHR — ${heading}
 
-You requested a password reset for your CampusHR account. Use the verification code below:
+${intro} Use the verification code below:
 
 Verification Code: ${otp}
 
-This code expires in ${expiresInMinutes} minutes. If you did not request this code, your account remains secure.
+This code expires in ${expiresInMinutes} minutes. If you did not make this request, you can ignore this email. ${ignore}
 
 Jain College of Engineering & Technology — CampusHR`;
 
       return this.send({ to, subject, html, text });
+    },
+
+    sendPasswordReset(to, otp, expiresInMinutes) {
+      return this.sendCode(
+        to,
+        otp,
+        {
+          heading: 'Reset your password',
+          intro:
+            'We received a request to reset your password for your CampusHR account.',
+          ignore: 'Your password will not change.',
+        },
+        expiresInMinutes,
+      );
     },
 
     async sendNotification(

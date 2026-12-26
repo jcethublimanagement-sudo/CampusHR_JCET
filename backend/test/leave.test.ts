@@ -5,6 +5,7 @@ import {
   countCalendarDays,
   countLeaveDays,
   hidePrivateDetails,
+  noticeDays,
   yearBalance,
 } from '../src/modules/leave/leave.rules.js';
 
@@ -84,13 +85,13 @@ test('private leave details are hidden from everyone outside the request', () =>
   const sees = (viewer: Parameters<typeof hidePrivateDetails>[1]) =>
     hidePrivateDetails(request, viewer) === request;
   assert.ok(sees({ employeeId: 'applicant', role: 'Faculty' }));
-  for (const role of ['HOD', 'HR Admin', 'Super Admin']) {
+  for (const role of ['HOD', 'HR Admin', 'Principal', 'Super Admin']) {
     assert.ok(sees({ employeeId: 'other', role }), role);
   }
   for (const viewer of [
     null,
     { employeeId: null },
-    { employeeId: 'other', role: 'Principal' },
+    { employeeId: 'other', role: 'Non-Teaching Staff' },
     { employeeId: 'other', role: 'Faculty' },
   ]) {
     const hidden = hidePrivateDetails(request, viewer);
@@ -104,4 +105,14 @@ test('private leave details are hidden from everyone outside the request', () =>
   assert.equal(request.reason, 'Private words', 'the original is unchanged');
   const casual = { ...request, leaveType: { code: 'CL' } };
   assert.equal(hidePrivateDetails(casual, null), casual);
+});
+
+test('notice closes at 5 pm campus time on the last day', () => {
+  const tomorrow = day('2027-03-02');
+  const at = (iso: string) => noticeDays(tomorrow, new Date(iso));
+  assert.equal(at('2027-03-01T16:59:00+05:30'), 1);
+  assert.equal(at('2027-03-01T17:00:00+05:30'), 0);
+  // 00:30 campus time is still the previous day in UTC.
+  assert.equal(at('2027-03-02T00:30:00+05:30'), 0);
+  assert.equal(at('2027-02-28T23:00:00+05:30'), 1);
 });

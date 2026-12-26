@@ -156,7 +156,7 @@ Project environment variables (Production):
 | `VITE_API_URL`      | `/api/v1` (read when the web app is built)                                              |
 | `CRON_SECRET`       | a random value of at least 16 characters; the daily job does nothing without it         |
 
-`NODE_ENV` is set by Vercel. Add `RESEND_API_KEY`, `RESEND_FROM`,
+`NODE_ENV` is set by Vercel. Add `RESEND_API_KEY`, `RESEND_FROM`, `SIGNUP_CODE`,
 `BIOMETRIC_SYNC_SECRET` and `ESSL_ALLOWED_SNS` as in `backend/.env.example`.
 
 Limits on the Hobby plan:
@@ -175,6 +175,9 @@ Limits on the Hobby plan:
 
 The function runs in `fra1` (see `vercel.json`); keep it in the region nearest
 the Railway database, since every query is a round trip.
+
+Each production deploy adds the starting roles, departments and leave policies if
+the database has no leave policies yet (`npm run db:setup`).
 
 After the first deploy, create the Super Admin once from your machine, with
 `DATABASE_URL` in `backend/.env` set to the database's public URL:

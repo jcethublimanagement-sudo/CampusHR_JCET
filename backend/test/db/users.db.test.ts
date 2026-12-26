@@ -192,7 +192,7 @@ describe('logins (PostgreSQL)', () => {
     );
   });
 
-  test('only a Super Admin manages HOD and Principal logins', async () => {
+  test('HR cannot manage HOD and Principal logins', async () => {
     for (const [index, role] of ['HOD', 'Principal'].entries()) {
       const id = await employee(`US-CSE-04${index}`, 'ACTIVE');
       const input = {

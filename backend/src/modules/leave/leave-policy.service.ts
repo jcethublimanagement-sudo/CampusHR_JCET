@@ -1,5 +1,6 @@
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
+import { hasFullAccess } from '../auth/permissions.js';
 import type { AcademicCalendarService } from '../academic-calendar/academic-calendar.service.js';
 import {
   createLeavePolicySchema,
@@ -190,9 +191,9 @@ export function createLeavePolicyService(
   }
 
   function assertManage(access: Access) {
-    if (access.role !== 'Super Admin' && access.role !== 'HR Admin') {
+    if (!hasFullAccess(access.role) && access.role !== 'HR Admin') {
       throw forbidden(
-        'Only HR Administrators and Super Admins can manage leave policies',
+        'Only HR Admins, the Principal and Super Admins can manage leave policies',
       );
     }
   }

@@ -22,6 +22,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useCan, useScope } from '@/features/auth/hooks/useCan';
+import { useSession } from '@/features/auth/hooks/useSession';
 import {
   applyOnDuty,
   cancelOnDuty,
@@ -120,6 +121,10 @@ export default function OnDutyPage() {
       : approveScope === 'department'
         ? 'PENDING'
         : null;
+  const session = useSession();
+  // The Principal may also decide before the HOD does.
+  const user = session.status === 'signedIn' ? session.user : null;
+  const isPrincipal = user?.role === 'Principal';
   const canApply = can('on_duty.apply');
 
   const [activeTab, setActiveTab] = useState<'my-requests' | 'approvals-queue'>(
@@ -233,7 +238,7 @@ export default function OnDutyPage() {
     setSelectedRequest(req);
     // If HOD, default to RECOMMEND; if Principal/Admin, default to APPROVE
     setReviewForm({
-      decision: req.status === 'PENDING' ? 'RECOMMEND' : 'APPROVE',
+      decision: approveScope === 'department' ? 'RECOMMEND' : 'APPROVE',
       note: '',
     });
     setShowReviewModal(true);
@@ -638,14 +643,16 @@ export default function OnDutyPage() {
 
                         <td className="px-4 py-3.5 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            {r.status === reviewableStatus && (
-                              <button
-                                onClick={() => openReviewModal(r)}
-                                className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
-                              >
-                                <span>Scrutinize</span>
-                              </button>
-                            )}
+                            {r.employeeId !== user?.employeeId &&
+                              (r.status === reviewableStatus ||
+                                (isPrincipal && r.status === 'PENDING')) && (
+                                <button
+                                  onClick={() => openReviewModal(r)}
+                                  className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+                                >
+                                  <span>Scrutinize</span>
+                                </button>
+                              )}
 
                             {r.status === 'PENDING' && (
                               <button
@@ -988,49 +995,51 @@ export default function OnDutyPage() {
                 <label className="text-xs font-medium text-foreground">
                   Decision *
                 </label>
-                <div className="mt-2 grid grid-cols-3 gap-2">
-                  <label
-                    htmlFor="on-duty-field-9"
-                    className={`flex cursor-pointer items-center justify-center rounded-lg border p-2 text-xs font-semibold ${
-                      reviewForm.decision === 'RECOMMEND'
-                        ? 'border-blue-600 bg-interactive-surface text-interactive'
-                        : 'border-border text-muted-foreground hover:bg-muted'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="decision"
-                      value="RECOMMEND"
-                      checked={reviewForm.decision === 'RECOMMEND'}
-                      onChange={() =>
-                        setReviewForm({ ...reviewForm, decision: 'RECOMMEND' })
-                      }
-                      className="sr-only"
-                    />
-                    <span>Recommend (HOD)</span>
-                  </label>
-
-                  <label
-                    htmlFor="on-duty-field-10"
-                    className={`flex cursor-pointer items-center justify-center rounded-lg border p-2 text-xs font-semibold ${
-                      reviewForm.decision === 'APPROVE'
-                        ? 'border-emerald-600 bg-positive-surface text-positive-ink'
-                        : 'border-border text-muted-foreground hover:bg-muted'
-                    }`}
-                  >
-                    <input
-                      id="on-duty-field-9"
-                      type="radio"
-                      name="decision"
-                      value="APPROVE"
-                      checked={reviewForm.decision === 'APPROVE'}
-                      onChange={() =>
-                        setReviewForm({ ...reviewForm, decision: 'APPROVE' })
-                      }
-                      className="sr-only"
-                    />
-                    <span>Approve & Credit</span>
-                  </label>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {approveScope === 'department' ? (
+                    <label
+                      className={`flex cursor-pointer items-center justify-center rounded-lg border p-2 text-xs font-semibold ${
+                        reviewForm.decision === 'RECOMMEND'
+                          ? 'border-blue-600 bg-interactive-surface text-interactive'
+                          : 'border-border text-muted-foreground hover:bg-muted'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="decision"
+                        value="RECOMMEND"
+                        checked={reviewForm.decision === 'RECOMMEND'}
+                        onChange={() =>
+                          setReviewForm({
+                            ...reviewForm,
+                            decision: 'RECOMMEND',
+                          })
+                        }
+                        className="sr-only"
+                      />
+                      <span>Recommend</span>
+                    </label>
+                  ) : (
+                    <label
+                      className={`flex cursor-pointer items-center justify-center rounded-lg border p-2 text-xs font-semibold ${
+                        reviewForm.decision === 'APPROVE'
+                          ? 'border-emerald-600 bg-positive-surface text-positive-ink'
+                          : 'border-border text-muted-foreground hover:bg-muted'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="decision"
+                        value="APPROVE"
+                        checked={reviewForm.decision === 'APPROVE'}
+                        onChange={() =>
+                          setReviewForm({ ...reviewForm, decision: 'APPROVE' })
+                        }
+                        className="sr-only"
+                      />
+                      <span>Approve & Credit</span>
+                    </label>
+                  )}
 
                   <label
                     className={`flex cursor-pointer items-center justify-center rounded-lg border p-2 text-xs font-semibold ${
@@ -1040,7 +1049,6 @@ export default function OnDutyPage() {
                     }`}
                   >
                     <input
-                      id="on-duty-field-10"
                       type="radio"
                       name="decision"
                       value="REJECT"

@@ -8,6 +8,7 @@ import {
 } from '../leave/leave-policy-year.js';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 function matchesBearerSecret(
@@ -50,7 +51,7 @@ export function createCronCleanupRouter(
     const thirtyDaysAgo = new Date(now - THIRTY_DAYS_MS);
     const sevenDaysAgo = new Date(now - SEVEN_DAYS_MS);
 
-    const [sessions, challenges, throttles] = await Promise.all([
+    const [sessions, challenges, throttles, unverified] = await Promise.all([
       prisma.refreshSession.deleteMany({
         where: {
           OR: [
@@ -64,6 +65,13 @@ export function createCronCleanupRouter(
       }),
       prisma.passwordResetThrottle.deleteMany({
         where: { lastAttempt: { lt: sevenDaysAgo } },
+      }),
+      // Sign-ups whose emailed code was never entered.
+      prisma.accountRequest.deleteMany({
+        where: {
+          verifiedAt: null,
+          createdAt: { lt: new Date(now - ONE_DAY_MS) },
+        },
       }),
     ]);
 
@@ -87,6 +95,7 @@ export function createCronCleanupRouter(
         refreshSessions: sessions.count,
         passwordResetChallenges: challenges.count,
         passwordResetThrottles: throttles.count,
+        unverifiedAccountRequests: unverified.count,
       },
       policiesCreated: policies.value,
       remindersSent: reminders.value,

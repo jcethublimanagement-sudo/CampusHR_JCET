@@ -31,9 +31,16 @@ export interface ResetSettings {
   PASSWORD_RESET_DAILY_LIMIT: number;
   JWT_ACCESS_SECRET?: string;
 }
-async function reserve(
+/** Counts one attempt in each bucket, or answers 429 if one is full. */
+export async function reserve(
   tx: Prisma.TransactionClient,
-  buckets: { key: string; max: number; window: number; cooldown: number }[],
+  buckets: {
+    key: string;
+    max: number;
+    window: number;
+    cooldown: number;
+    message?: string;
+  }[],
   now: Date,
 ) {
   for (const bucket of buckets.sort((a, b) => a.key.localeCompare(b.key))) {
@@ -53,7 +60,10 @@ async function reserve(
       where: {
         key: bucket.key,
         count: { lt: bucket.max },
-        lastAttempt: { lte: new Date(+now - bucket.cooldown) },
+        // Only with a cooldown: overlapping requests reserve out of order.
+        ...(bucket.cooldown > 0 && {
+          lastAttempt: { lte: new Date(+now - bucket.cooldown) },
+        }),
       },
       data: { count: { increment: 1 }, lastAttempt: now },
     });
@@ -61,7 +71,8 @@ async function reserve(
       throw new HttpError(
         429,
         'RESET_RATE_LIMIT',
-        'Please wait before trying again. Email codes can be requested once a minute and five times an hour.',
+        bucket.message ??
+          'Please wait before trying again. Email codes can be requested once a minute and five times an hour.',
       );
   }
 }

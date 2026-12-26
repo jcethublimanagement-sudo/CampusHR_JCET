@@ -1126,7 +1126,8 @@ test('RBAC: Super Admin and HR Admin can manage; HOD, Faculty, and Non-Teaching 
   assert.ok(hrAdminGrants.includes('academic_calendar.manage.all'));
   assert.ok(hrAdminGrants.includes('academic_calendar.read.all'));
 
-  // Principal has institutional read
+  // The Principal has every admin power
+  assert.ok(principalGrants.includes('academic_calendar.manage.all'));
   assert.ok(principalGrants.includes('academic_calendar.read.all'));
 
   // HOD, Faculty, and Non-Teaching have department-scoped read
@@ -1134,11 +1135,7 @@ test('RBAC: Super Admin and HR Admin can manage; HOD, Faculty, and Non-Teaching 
   assert.ok(facultyGrants.includes('academic_calendar.read.department'));
   assert.ok(nonTeachingGrants.includes('academic_calendar.read.department'));
 
-  // Principal, HOD, Faculty, Non-Teaching do NOT have manage permission
-  assert.equal(
-    principalGrants.some((g) => g.startsWith('academic_calendar.manage')),
-    false,
-  );
+  // HOD, Faculty, Non-Teaching do NOT have manage permission
   assert.equal(
     hodGrants.some((g) => g.startsWith('academic_calendar.manage')),
     false,

@@ -14,7 +14,7 @@ const uuidParam = (req: Request, name: string, what: string) => {
   return id.data;
 };
 
-// CampusHR logins for employees (`user.manage`: Super Admin, HR Admin).
+// CampusHR logins for employees (`user.manage`: Super Admin, Principal, HR Admin).
 export function createUserRouter(auth: AuthService, users: UserService) {
   const canManage = requirePermission(auth, 'user.manage');
   return Router()

@@ -156,6 +156,7 @@ model Department {
   actingHodDelegations ActingHodDelegation[]
   classSwapRequests    ClassSwapRequest[]
   serviceEvents        EmployeeServiceEvent[]
+  accountRequests      AccountRequest[]
   createdAt            DateTime              @default(now()) @map("created_at")
   updatedAt            DateTime              @updatedAt @map("updated_at")
 
@@ -172,6 +173,7 @@ model Designation {
   workload             WorkloadThreshold?
   onboardingCandidates OnboardingCandidate[]
   serviceEvents        EmployeeServiceEvent[]
+  accountRequests      AccountRequest[]
 
   @@map("designations")
 }
@@ -708,6 +710,31 @@ model PasswordResetChallenge {
   @@index([accountKey, createdAt])
   @@index([nextDeliveryAt])
   @@map("password_reset_challenges")
+}
+
+// Staff who asked for a login on the Create account page. Deleted once a Super
+// Admin decides; the audit log keeps the decision.
+model AccountRequest {
+  id            String      @id @db.Uuid
+  firstName     String      @map("first_name")
+  lastName      String      @map("last_name")
+  // Stored lowercase.
+  email         String
+  phone         String
+  departmentId  Int         @map("department_id")
+  department    Department  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  designationId Int         @map("designation_id")
+  designation   Designation @relation(fields: [designationId], references: [id], onDelete: Restrict)
+  passwordHash  String      @map("password_hash")
+  otpHash       String?     @map("otp_hash")
+  otpExpiresAt  DateTime    @map("otp_expires_at")
+  otpAttempts   Int         @default(0) @map("otp_attempts")
+  // Set once the emailed code is entered; only then does a Super Admin see it.
+  verifiedAt    DateTime?   @map("verified_at")
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  @@index([email])
+  @@map("account_requests")
 }
 
 model PasswordResetThrottle {

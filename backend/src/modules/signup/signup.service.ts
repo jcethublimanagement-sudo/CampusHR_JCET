@@ -1,0 +1,558 @@
+// Staff ask for their own login: they confirm their email with a code, then a
+// Super Admin approves. Approval creates the employee record and the login
+// together, always with an ordinary staff role.
+import {
+  createHash,
+  randomInt,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto';
+import bcrypt from 'bcrypt';
+import { writeAudit } from '../../common/audit.js';
+import { HttpError } from '../../common/http-error.js';
+import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
+import { BCRYPT_COST } from '../auth/auth.service.js';
+import { otpDigest, resetKey } from '../auth/password-reset.crypto.js';
+import { reserve } from '../auth/password-reset.service.js';
+import type { EmailService } from '../email/email.service.js';
+import { nextEmployeeCode } from '../employees/employee.service.js';
+import { joinedEvent } from '../employees/service-history.js';
+import type { Notifier } from '../notifications/notifications.service.js';
+import { hasFullAccess } from '../auth/permissions.js';
+import { SUPER_ADMIN } from '../users/users.service.js';
+import type { ApproveInput, SignupInput } from './signup.schema.js';
+
+const CODE_TTL_MS = 10 * 60 * 1000;
+const RESEND_AFTER_MS = 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const MAX_CODE_ATTEMPTS = 5;
+// The whole college can share one address, so these are generous.
+const REQUESTS_PER_IP = 200;
+const VERIFIES_PER_IP = 500;
+const TRANSACTION = { timeout: 20000, maxWait: 10000 };
+// The Super Admin adds the Principal; nobody signs up as one.
+const NOT_OFFERED = ['Principal'];
+
+export interface SignupSettings {
+  SIGNUP_CODE?: string;
+  JWT_ACCESS_SECRET: string;
+  PASSWORD_RESET_DAILY_LIMIT: number;
+}
+
+const invalid = (message: string) =>
+  new HttpError(400, 'VALIDATION_ERROR', message);
+const conflict = (message: string) =>
+  new HttpError(409, 'ALREADY_EXISTS', message);
+const gone = () =>
+  new HttpError(
+    404,
+    'NOT_FOUND',
+    'This request was already decided. Refresh the list.',
+  );
+const sha256 = (value: string) => createHash('sha256').update(value).digest();
+const fullName = (person: { firstName: string; lastName: string }) =>
+  `${person.firstName} ${person.lastName}`.toLowerCase().replace(/\s+/g, ' ');
+// The same number may be written with or without +91 and spaces.
+const lastDigits = (phone: string) => phone.replace(/\D/g, '').slice(-10);
+const isUniqueViolation = (error: unknown) =>
+  (error as { code?: string }).code === 'P2002';
+
+const requestSelect = {
+  id: true,
+  firstName: true,
+  lastName: true,
+  email: true,
+  phone: true,
+  verifiedAt: true,
+  department: { select: { id: true, code: true, name: true } },
+  designation: { select: { id: true, name: true, category: true } },
+} satisfies Prisma.AccountRequestSelect;
+
+const employeeSelect = {
+  id: true,
+  employeeCode: true,
+  firstName: true,
+  lastName: true,
+  email: true,
+  status: true,
+  department: { select: { name: true } },
+  designation: { select: { name: true, category: true } },
+} satisfies Prisma.EmployeeSelect;
+
+export function createSignupService(
+  prisma: PrismaClient,
+  env: SignupSettings,
+  email: EmailService,
+  notifier?: Notifier,
+  // Keeps the mail send alive after the response (waitUntil on Vercel).
+  defer: (work: Promise<unknown>) => void = (work) => void work,
+) {
+  const secret = env.JWT_ACCESS_SECRET;
+  const enabled = Boolean(env.SIGNUP_CODE) && email.isConfigured();
+
+  function requireEnabled() {
+    if (!enabled)
+      throw new HttpError(
+        503,
+        'SIGNUP_UNAVAILABLE',
+        'Creating an account is not available right now. Contact the college office.',
+      );
+  }
+
+  /** Best effort: a decision stands even if its email can't be sent. */
+  function tell(to: string, title: string, body: string, link?: string) {
+    if (!email.isConfigured()) return;
+    defer(
+      email
+        .sendNotification(to, title, body, link)
+        .catch((error: unknown) =>
+          console.warn('Account decision email was not sent.', error),
+        ),
+    );
+  }
+
+  async function checkPost(
+    db: Prisma.TransactionClient,
+    { departmentId, designationId }: SignupInput | ApproveInput,
+  ) {
+    const department = await db.department.findUnique({
+      where: { id: departmentId },
+      select: { code: true },
+    });
+    if (!department) throw invalid('Choose a valid department.');
+    const designation = await db.designation.findUnique({
+      where: { id: designationId },
+      select: { name: true, category: true },
+    });
+    if (!designation || NOT_OFFERED.includes(designation.name))
+      throw invalid('Choose a valid designation.');
+    return { department, designation };
+  }
+
+  /** The new record, for someone who is not in the staff list yet. */
+  async function createEmployee(
+    tx: Prisma.TransactionClient,
+    address: string,
+    input: ApproveInput,
+    actorUserId: string,
+  ) {
+    const { department } = await checkPost(tx, input);
+    if (
+      input.biometricPin &&
+      (await tx.employee.findUnique({
+        where: { biometricPin: input.biometricPin },
+        select: { id: true },
+      }))
+    )
+      throw conflict(
+        `Machine ID ${input.biometricPin} already belongs to someone else.`,
+      );
+    const codes = await tx.employee.findMany({
+      where: { employeeCode: { startsWith: `JCET-${department.code}-` } },
+      select: { employeeCode: true },
+    });
+    const joiningDate = new Date(`${input.joiningDate}T00:00:00Z`);
+    return tx.employee.create({
+      data: {
+        employeeCode: nextEmployeeCode(
+          department.code,
+          codes.map((row) => row.employeeCode),
+        ),
+        biometricPin: input.biometricPin,
+        firstName: input.firstName,
+        lastName: input.lastName,
+        email: address,
+        phone: input.phone,
+        department: { connect: { id: input.departmentId } },
+        designation: { connect: { id: input.designationId } },
+        employmentType: input.employmentType,
+        joiningDate,
+        serviceEvents: joinedEvent(input, joiningDate, actorUserId),
+      },
+      select: employeeSelect,
+    });
+  }
+
+  return {
+    async requireFullAccess(userId: string) {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { role: { select: { name: true } } },
+      });
+      if (!hasFullAccess(user?.role.name))
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'Only the Principal or a Super Admin can decide account requests.',
+        );
+    },
+
+    /** What the form offers. Empty while sign-up is off. */
+    async options() {
+      if (!enabled) return { enabled, departments: [], designations: [] };
+      const [departments, designations] = await Promise.all([
+        prisma.department.findMany({
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' },
+        }),
+        prisma.designation.findMany({
+          where: { name: { notIn: NOT_OFFERED } },
+          select: { id: true, name: true, category: true },
+          orderBy: [{ level: 'asc' }, { name: 'asc' }],
+        }),
+      ]);
+      return { enabled, departments, designations };
+    },
+
+    /** Saves the details and emails a code. Sending it again starts over. */
+    async request(input: SignupInput, ip: string) {
+      requireEnabled();
+      const now = new Date();
+      // Committed on its own, so wrong college codes count too.
+      await prisma.$transaction(
+        (tx) =>
+          reserve(
+            tx,
+            [
+              {
+                key: 'signup-ip:' + resetKey('ip', ip, secret),
+                max: REQUESTS_PER_IP,
+                window: HOUR,
+                cooldown: 0,
+                message: 'Too many attempts. Try again in an hour.',
+              },
+            ],
+            now,
+          ),
+        TRANSACTION,
+      );
+      if (!timingSafeEqual(sha256(input.collegeCode), sha256(env.SIGNUP_CODE!)))
+        throw new HttpError(
+          403,
+          'WRONG_COLLEGE_CODE',
+          'That college code is not right. Ask the college office for it.',
+        );
+      await checkPost(prisma, input);
+
+      const id = randomUUID();
+      const code = randomInt(1000000).toString().padStart(6, '0');
+      const passwordHash = await bcrypt.hash(input.password, BCRYPT_COST);
+      await prisma.$transaction(async (tx) => {
+        await reserve(
+          tx,
+          [
+            {
+              key: 'signup-email:' + resetKey('account', input.email, secret),
+              max: 5,
+              window: HOUR,
+              cooldown: RESEND_AFTER_MS,
+            },
+            {
+              key: 'signup-global',
+              max: env.PASSWORD_RESET_DAILY_LIMIT,
+              window: 24 * HOUR,
+              cooldown: 0,
+              message:
+                'Today’s limit for new accounts is reached. Try again tomorrow.',
+            },
+          ],
+          now,
+        );
+        // Earlier codes keep working, so nobody can cancel someone else's.
+        await tx.accountRequest.create({
+          data: {
+            id,
+            firstName: input.firstName,
+            lastName: input.lastName,
+            email: input.email,
+            phone: input.phone,
+            departmentId: input.departmentId,
+            designationId: input.designationId,
+            passwordHash,
+            otpHash: otpDigest(id, code, secret),
+            otpExpiresAt: new Date(+now + CODE_TTL_MS),
+          },
+        });
+      }, TRANSACTION);
+      try {
+        await email.sendCode(input.email, code, {
+          heading: 'Confirm your email',
+          intro:
+            'Someone asked for a CampusHR account with this email address.',
+          ignore: 'No account will be created.',
+        });
+      } catch (error) {
+        console.error('Sign-up code was not sent.', error);
+        await prisma.accountRequest.deleteMany({ where: { id } });
+        throw new HttpError(
+          502,
+          'EMAIL_FAILED',
+          'We could not send the code. Check the email address and try again in a minute.',
+        );
+      }
+      return {
+        requestId: id,
+        expiresIn: CODE_TTL_MS / 1000,
+        resendAfter: RESEND_AFTER_MS / 1000,
+      };
+    },
+
+    /** Confirms the email; from here the Super Admin sees the request. */
+    async verify(id: string, code: string, ip: string) {
+      requireEnabled();
+      const now = new Date();
+      await prisma.$transaction(
+        (tx) =>
+          reserve(
+            tx,
+            [
+              {
+                key: 'signup-verify-ip:' + resetKey('ip', ip, secret),
+                max: VERIFIES_PER_IP,
+                window: HOUR,
+                cooldown: 0,
+                message: 'Too many attempts. Try again in an hour.',
+              },
+            ],
+            now,
+          ),
+        TRANSACTION,
+      );
+      // Problems are returned, not thrown, so a wrong attempt stays counted.
+      const result = await prisma.$transaction(async (tx) => {
+        const attempt = await tx.accountRequest.updateMany({
+          where: {
+            id,
+            verifiedAt: null,
+            otpExpiresAt: { gt: now },
+            otpAttempts: { lt: MAX_CODE_ATTEMPTS },
+          },
+          data: { otpAttempts: { increment: 1 } },
+        });
+        if (!attempt.count) return 'WRONG_CODE' as const;
+        const row = await tx.accountRequest.findUniqueOrThrow({
+          where: { id },
+          select: { email: true, otpHash: true },
+        });
+        if (row.otpHash !== otpDigest(id, code, secret))
+          return 'WRONG_CODE' as const;
+        // Said only now: this person has shown the address is theirs.
+        // The login may still have an older email than the staff record.
+        const login = await tx.user.findFirst({
+          where: {
+            OR: [{ email: row.email }, { employee: { email: row.email } }],
+          },
+          select: { status: true },
+        });
+        if (login) {
+          await tx.accountRequest.delete({ where: { id } });
+          return login.status === 'ACTIVE'
+            ? ('HAS_LOGIN' as const)
+            : ('LOGIN_OFF' as const);
+        }
+        // A newer request replaces one still waiting.
+        await tx.accountRequest.deleteMany({
+          where: { email: row.email, id: { not: id } },
+        });
+        await tx.accountRequest.update({
+          where: { id },
+          data: { verifiedAt: now, otpHash: null },
+        });
+        return {
+          waiting: await tx.accountRequest.count({
+            where: { verifiedAt: { not: null } },
+          }),
+        };
+      }, TRANSACTION);
+      if (result === 'WRONG_CODE')
+        throw new HttpError(
+          400,
+          'INVALID_CODE',
+          'This code is wrong or has expired. Check it, or send a new one.',
+        );
+      if (result === 'HAS_LOGIN')
+        throw conflict(
+          'You already have an account. Sign in with your employee ID, or use “Forgot password?”.',
+        );
+      if (result === 'LOGIN_OFF')
+        throw conflict(
+          'Your account is turned off. Contact the college office.',
+        );
+      // One alert when the list stops being empty, not one per person.
+      if (result.waiting === 1)
+        await notifier?.notifyRole(SUPER_ADMIN, null, {
+          kind: 'account_request',
+          title: 'New account requests',
+          body: 'Staff are waiting for you to approve their CampusHR accounts.',
+          link: '/employees?requests=open',
+        });
+    },
+
+    /** Confirmed requests, oldest first, with any matching staff record. */
+    async list() {
+      const requests = await prisma.accountRequest.findMany({
+        where: { verifiedAt: { not: null } },
+        select: requestSelect,
+        orderBy: { verifiedAt: 'asc' },
+      });
+      const employees = await prisma.employee.findMany({
+        where: { email: { in: requests.map((request) => request.email) } },
+        select: employeeSelect,
+      });
+      const byEmail = new Map(employees.map((row) => [row.email, row]));
+      // Someone in the staff list under another email would get a second record.
+      const staff = requests.some((request) => !byEmail.has(request.email))
+        ? await prisma.employee.findMany({
+            where: { status: 'ACTIVE' },
+            select: {
+              employeeCode: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              phone: true,
+            },
+          })
+        : [];
+      return requests.map((request) => ({
+        ...request,
+        existingEmployee: byEmail.get(request.email) ?? null,
+        possibleDuplicates: byEmail.has(request.email)
+          ? []
+          : staff
+              .filter(
+                (row) =>
+                  fullName(row) === fullName(request) ||
+                  (row.phone !== null &&
+                    lastDigits(row.phone) === lastDigits(request.phone)),
+              )
+              .map(({ employeeCode, firstName, lastName, email }) => ({
+                employeeCode,
+                firstName,
+                lastName,
+                email,
+              })),
+      }));
+    },
+
+    async approve(
+      actorUserId: string,
+      id: string,
+      input: ApproveInput | undefined,
+      ip?: string,
+    ) {
+      const employee = await prisma
+        .$transaction(async (tx) => {
+          const request = await tx.accountRequest.findFirst({
+            where: { id, verifiedAt: { not: null } },
+            select: { email: true, passwordHash: true },
+          });
+          // Deleting first makes sure only one decision goes through.
+          const { count } = await tx.accountRequest.deleteMany({
+            where: { id, verifiedAt: { not: null } },
+          });
+          if (!request || !count) throw gone();
+
+          const existing = await tx.employee.findUnique({
+            where: { email: request.email },
+            select: employeeSelect,
+          });
+          if (existing?.status === 'ARCHIVED')
+            throw conflict(
+              `${existing.employeeCode} with this email is archived, so it can’t be given a login. Reject this request and ask them to use a different email.`,
+            );
+          if (
+            existing &&
+            (await tx.user.findUnique({
+              where: { employeeId: existing.id },
+              select: { id: true },
+            }))
+          )
+            throw conflict(
+              `${existing.employeeCode} already has a login. Reject this request and ask them to sign in with that employee ID.`,
+            );
+          if (!existing && !input)
+            throw invalid('Enter the joining date and check the details.');
+          const person =
+            existing ??
+            (await createEmployee(tx, request.email, input!, actorUserId));
+
+          const role = await tx.role.findUniqueOrThrow({
+            where: {
+              name:
+                person.designation.category === 'TEACHING'
+                  ? 'Faculty'
+                  : 'Non-Teaching Staff',
+            },
+            select: { id: true, name: true },
+          });
+          await tx.user.create({
+            data: {
+              email: request.email,
+              passwordHash: request.passwordHash,
+              roleId: role.id,
+              employeeId: person.id,
+            },
+          });
+          await writeAudit(tx, {
+            actorUserId,
+            action: 'account_request.approve',
+            resource: 'employee',
+            resourceId: person.id,
+            after: {
+              employeeCode: person.employeeCode,
+              email: request.email,
+              role: role.name,
+              createdEmployee: !existing,
+            },
+            ip,
+          });
+          return person;
+        }, TRANSACTION)
+        .catch((error: unknown) => {
+          if (isUniqueViolation(error))
+            throw conflict(
+              'This person already has a login, or their employee code was just taken. Refresh and try again.',
+            );
+          throw error;
+        });
+      tell(
+        employee.email,
+        'Your account is approved',
+        `Welcome to CampusHR, ${employee.firstName}. Your employee ID is ${employee.employeeCode}. Sign in with this email or your employee ID, and the password you chose.`,
+        '/login',
+      );
+      return { employeeId: employee.id, employeeCode: employee.employeeCode };
+    },
+
+    async reject(actorUserId: string, id: string, reason: string, ip?: string) {
+      const request = await prisma.$transaction(async (tx) => {
+        const row = await tx.accountRequest.findFirst({
+          where: { id, verifiedAt: { not: null } },
+          select: { email: true, firstName: true, lastName: true },
+        });
+        const { count } = await tx.accountRequest.deleteMany({
+          where: { id, verifiedAt: { not: null } },
+        });
+        if (!row || !count) throw gone();
+        await writeAudit(tx, {
+          actorUserId,
+          action: 'account_request.reject',
+          resource: 'account_request',
+          resourceId: id,
+          before: row,
+          after: { reason },
+          ip,
+        });
+        return row;
+      }, TRANSACTION);
+      tell(
+        request.email,
+        'Your account request was not approved',
+        `Reason: ${reason} You can send a new request, or contact the college office.`,
+        '/create-account',
+      );
+    },
+  };
+}
+
+export type SignupService = ReturnType<typeof createSignupService>;

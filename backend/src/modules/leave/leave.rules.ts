@@ -1,5 +1,6 @@
 // Leave rules that need no database (features/LEAVE_MANAGEMENT.md).
-import type { RoleName } from '../auth/permissions.js';
+import { campusDay } from '../../common/campus-time.js';
+import { hasFullAccess, type RoleName } from '../auth/permissions.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SUNDAY = 0;
@@ -51,6 +52,17 @@ export function countLeaveDays(
   }
   return days;
 }
+
+/** JCET takes a day's leave applications until 5 pm. */
+const NOTICE_CUTOFF_HOUR = 17;
+
+/** Days of notice given by applying `now`; after 5 pm it counts as tomorrow. */
+export const noticeDays = (start: Date, now = new Date()) =>
+  (start.getTime() -
+    campusDay(
+      new Date(now.getTime() + (24 - NOTICE_CUTOFF_HOUR) * 3_600_000),
+    ).getTime()) /
+  DAY_MS;
 
 /** Every date in an inclusive range, for leave counted in calendar days. */
 export const countCalendarDays = (start: Date, end: Date) =>
@@ -162,7 +174,7 @@ const PRIVATE_REASON =
 
 /**
  * The request without its private details, unless the viewer may see them:
- * the applicant, HR Admin, Super Admin and this request's approver roles.
+ * the applicant, HR Admin, Principal, Super Admin and this request's approver roles.
  * Pass null for a copy that many people can read, such as the audit log.
  */
 export function hidePrivateDetails<
@@ -181,7 +193,7 @@ export function hidePrivateDetails<
   if (
     viewer?.employeeId === request.employee.id ||
     role === 'HR Admin' ||
-    role === 'Super Admin' ||
+    hasFullAccess(role) ||
     request.approverRoles.includes(role)
   ) {
     return request;
@@ -327,12 +339,12 @@ export const JCET_LEAVE_TYPES: readonly JcetLeavePolicy[] = [
     description:
       'Earned through continuous service periods as per university norms.',
     annualEntitlement: 10,
-    carryForwardAllowed: true,
-    carryForwardLimit: 15,
+    carryForwardAllowed: false,
+    carryForwardLimit: 0,
     allowHalfDay: false,
     attachmentRequired: false,
     reasonRequired: true,
-    minimumNoticeDays: 7,
+    minimumNoticeDays: 1,
     maximumConsecutiveDays: 15,
     approvalChain: ['HOD', 'HR Admin', 'Principal'],
     attendanceStatus: 'Leave',

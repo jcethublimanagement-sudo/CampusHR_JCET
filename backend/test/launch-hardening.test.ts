@@ -65,6 +65,9 @@ test('notification service obeys live emailAlerts and inAppNotifications toggles
       async sendPasswordReset() {
         return { id: '1' };
       },
+      async sendCode() {
+        return { id: '1' };
+      },
       async sendNotification(to) {
         sentEmails.push(to);
         return { id: '1' };
@@ -386,6 +389,11 @@ test('settings GET overlays live workload thresholds & academic year, PATCH sync
         return { count: 3 };
       },
     },
+    accountRequest: {
+      async deleteMany() {
+        return { count: 2 };
+      },
+    },
   } as unknown as PrismaClient;
 
   const env = envSchema.parse({
@@ -482,6 +490,7 @@ test('settings GET overlays live workload thresholds & academic year, PATCH sync
       refreshSessions: 14,
       passwordResetChallenges: 5,
       passwordResetThrottles: 3,
+      unverifiedAccountRequests: 2,
     });
     assert.equal(deletedSessions + deletedChallenges + deletedThrottles, 22);
 

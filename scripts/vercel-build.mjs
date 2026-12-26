@@ -25,6 +25,7 @@ export function runVercelBuild(env = process.env) {
   // Only production deploys migrate, so a preview can never change the live data.
   if (env.VERCEL_ENV === 'production') {
     run('npm run db:deploy --workspace @campushr/api');
+    run('npm run db:setup --workspace @campushr/api');
   }
 }
 

@@ -24,7 +24,7 @@ After deploying:
   - the 2027 policies are complete. The daily job copies nothing into a year that already has any policy;
   - each policy has a leave type, or its used days are not counted;
   - any minimum service value is right, because it is now enforced;
-  - Earned Leave has a carry-forward maximum. The built-in policies have none, and the year-end rollover refuses to run until HR sets it;
+  - Earned Leave does not carry forward: JCET's unused days lapse on 31 December. The built-in policies say so, but policies that already exist are not changed;
   - no older maternity, paternity or compensatory off type exists under another code.
 - [ ] Check that an academic year exists, or nobody can start an appraisal.
 
@@ -38,7 +38,7 @@ If you must go back, see the rollback steps in section 4.
 4. Are the six no-dues sections right: department, library, laboratory, IT, accounts and HR office?
 5. May someone leave before their notice period ends? CampusHR allows it and shows the approver the shortfall.
 6. Are the reminder times right: 30 days for probation, 60 for contracts, 180 for retirement?
-7. Is it right that only HR Admin, Super Admin and the person see category, date of birth and emergency contacts?
+7. Is it right that only HR Admin, the Principal, Super Admin and the person see category, date of birth and emergency contacts?
 8. Should an approved leave policy stay approved when it is copied to the next year? It does today.
 9. Is it right that the reason for medical leave stays visible to approvers, HR and the Principal, as before? Only maternity and paternity reasons are hidden.
 10. May HR still archive an ordinary staff member without an exit? CampusHR only advises against it.
@@ -100,6 +100,7 @@ Set Node.js Version to **`24.x`** in **Vercel → Settings → General**, align 
 | `RESEND_API_KEY` | Recommended | Live Resend API key for password reset OTPs and notification emails |
 | `RESEND_FROM` | Recommended | Verified JCET sender (e.g., `CampusHR JCET <noreply@jcethbl.edu.in>`) |
 | `PASSWORD_RESET_ENABLED` | Optional | Set `true` once `RESEND_API_KEY` and DNS-verified `RESEND_FROM` are active |
+| `SIGNUP_CODE` | Optional | College code (8+ characters) that opens the public `/create-account` page. Needs `RESEND_API_KEY` and a verified `RESEND_FROM`; without them the page says it is not open. New accounts per day are capped by `PASSWORD_RESET_DAILY_LIMIT` (80) |
 | `ESSL_ALLOWED_SNS` | Optional | Comma-separated campus eSSL ADMS terminal serial numbers (`/iclock/*`) |
 | `BIOMETRIC_SYNC_SECRET` | Optional | Secret header for LAN biometric bridge (`POST /api/v1/attendance/biometric/sync`) |
 | `MIN_MOBILE_VERSION` | Optional | Minimum supported Android APK semver (default `1.0.0`) |

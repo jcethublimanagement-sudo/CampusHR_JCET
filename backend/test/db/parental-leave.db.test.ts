@@ -251,12 +251,12 @@ describe('maternity and paternity leave (PostgreSQL)', () => {
         assert.ok(seen.includes(text), `${name} sees ${text}`);
       }
     }
-    // The Principal reads all leave but does not approve a faculty request.
+    // The Principal sees everything HR sees.
     const one = await t.request('GET', path, principal.token);
     assert.equal(one.status, 200);
     assert.equal(one.data.leaveType.code, 'MATERNITY');
-    assert.equal(one.data.decisions[0].note, null);
-    assert.equal(one.data.referenceNumber, null);
+    assert.equal(one.data.decisions[0].note, NOTE);
+    assert.equal(one.data.referenceNumber, CERTIFICATE);
     const list = await t.request(
       'GET',
       `/leave/requests?employeeId=${faculty.id}`,
@@ -278,7 +278,7 @@ describe('maternity and paternity leave (PostgreSQL)', () => {
     });
     assert.ok(notifications.length >= 4);
     for (const text of [REASON, CERTIFICATE, NOTE]) {
-      for (const [name, seen] of Object.entries({ one, list, logs })) {
+      for (const [name, seen] of Object.entries({ logs })) {
         assert.ok(!JSON.stringify(seen).includes(text), `${name}: ${text}`);
       }
     }
@@ -346,7 +346,8 @@ describe('maternity and paternity leave (PostgreSQL)', () => {
     );
     const by = (id: string) =>
       seen.data.find((row: { id: string }) => row.id === id);
-    assert.equal(by(saved.data.id).operationalCoverageNote, null);
+    // The Principal sees it, like HR.
+    assert.equal(by(saved.data.id).operationalCoverageNote, COVER);
     assert.equal(by(casual.data.id).reason, 'Family function');
     const audit = await t.prisma.auditLog.findFirstOrThrow({
       where: { resourceId: saved.data.id, action: 'leave.apply' },

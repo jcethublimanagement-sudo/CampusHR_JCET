@@ -41,7 +41,7 @@ async function runInserts(tx: Prisma.TransactionClient, migration: string) {
     ),
     'utf8',
   );
-  const statements = sql.match(/^INSERT INTO [^;]+;/gm) ?? [];
+  const statements = sql.match(/^(?:INSERT INTO|DELETE FROM) [^;]+;/gm) ?? [];
   assert.ok(statements.length > 0, `${migration} has data`);
   for (const statement of statements) await tx.$executeRawUnsafe(statement);
 }
@@ -138,7 +138,6 @@ test('service history starts from the current position of each employee', () =>
 
 test('the migrations grant exactly what the permission matrix says', () =>
   rolledBack(async (tx) => {
-    const isNew = (key: string) => /^(exit|appraisal)\./.test(key);
     const changed = ['employee.update.own', 'employee.read_sensitive.own'];
     await tx.permission.deleteMany({
       where: {
@@ -154,21 +153,42 @@ test('the migrations grant exactly what the permission matrix says', () =>
         permission: { key: { in: changed } },
       },
     });
+    // The Principal before 26 December 2026: none of HR's or IT's powers.
+    const hrOnly = defaultGrants('HR Admin').filter((key) =>
+      /\.(manage|create|update|archive|record|clear|read_sensitive)\.all$/.test(
+        key,
+      ),
+    );
+    const itOnly = ['timetable.manage', 'substitution.assign', 'role.manage'];
+    await tx.rolePermission.deleteMany({
+      where: {
+        role: { name: 'Principal' },
+        permission: {
+          key: {
+            in: [
+              ...hrOnly.filter((key) => !/^(circular|exam_duty)/.test(key)),
+              ...itOnly.map((key) => `${key}.all`),
+              'settings.manage.all',
+              'attendance_correction.approve.all',
+            ],
+          },
+        },
+      },
+    });
 
     for (let run = 0; run < 2; run += 1) {
       await runInserts(tx, '20261225090000_staff_record');
       await runInserts(tx, '20261225110000_employee_exits');
       await runInserts(tx, '20261225140000_appraisals');
+      await runInserts(tx, '20261226200000_principal_full_access');
       for (const name of ROLES) {
         const role = await tx.role.findUniqueOrThrow({
           where: { name },
           select: { permissions: { select: { permission: true } } },
         });
-        const relevant = (keys: string[]) =>
-          keys.filter((key) => isNew(key) || changed.includes(key)).sort();
         assert.deepEqual(
-          relevant(role.permissions.map((row) => row.permission.key)),
-          relevant(defaultGrants(name)),
+          role.permissions.map((row) => row.permission.key).sort(),
+          defaultGrants(name).sort(),
           name,
         );
       }

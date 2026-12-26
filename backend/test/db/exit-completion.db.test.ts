@@ -50,7 +50,7 @@ describe('exit completion and records (PostgreSQL)', () => {
       const asha = await add('Faculty');
       const id = await approved(asha);
       await tickAll(id);
-      await expect(complete(principal, id), 403);
+      await expect(complete(hod, id), 403);
       await expect(complete(hr, id), 204);
 
       const year = campusDay().getUTCFullYear();
@@ -439,7 +439,8 @@ describe('exit completion and records (PostgreSQL)', () => {
       const asha = await add('Faculty');
       const id = await approved(asha);
       assert.equal((await view(hr, id)).isLoginStillOn, true);
-      assert.equal((await view(principal, id)).isLoginStillOn, false);
+      assert.equal((await view(principal, id)).isLoginStillOn, true);
+      assert.equal((await view(hod, id)).isLoginStillOn, false);
       await t.prisma.user.updateMany({
         where: { employeeId: asha.id },
         data: { status: 'INACTIVE' },

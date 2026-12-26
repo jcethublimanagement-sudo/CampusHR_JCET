@@ -395,6 +395,7 @@ const facultyAccess: Access = {
 };
 const principalAccess: Access = {
   scope: 'all',
+  role: 'Principal',
   userId: randomUUID(),
   employeeId: null,
   departmentId: null,
@@ -513,18 +514,36 @@ test('an attendance write failure leaves the application retryable', async () =>
   assert.equal(approved.status, 'APPROVED');
 });
 
-test('the Principal cannot approve or reject before the HOD recommends', async () => {
+test('only the Principal may decide before the HOD recommends', async () => {
   const { repo, creditedAttendance, notifier } = createMemoryOnDutyRepository();
   const service = createOnDutyService(repo, notifier);
   const { id } = await service.apply(facultyAccess, application);
 
   for (const decision of ['APPROVE', 'REJECT'] as const) {
-    await assert.rejects(service.review(principalAccess, id, { decision }), {
-      code: 'CONFLICT',
-    });
+    await assert.rejects(
+      service.review({ ...principalAccess, role: 'HR Admin' }, id, {
+        decision,
+      }),
+      { code: 'CONFLICT' },
+    );
   }
+  await assert.rejects(
+    service.review(
+      { ...principalAccess, employeeId: facultyAccess.employeeId },
+      id,
+      { decision: 'APPROVE' },
+    ),
+    { status: 403 },
+    'never their own',
+  );
   assert.equal((await repo.findById(id))?.status, 'PENDING');
   assert.equal(creditedAttendance.length, 0);
+
+  const done = await service.review(principalAccess, id, {
+    decision: 'APPROVE',
+  });
+  assert.equal(done.status, 'APPROVED');
+  assert.ok(creditedAttendance.length > 0);
 });
 
 test('a request with no HOD above it goes straight to the Principal', async () => {

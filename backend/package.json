@@ -19,6 +19,7 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx src/database/seed.ts",
     "db:deploy": "prisma migrate deploy",
+    "db:setup": "tsx src/database/setup.ts",
     "pretest:db": "prisma generate",
     "test:db": "tsx test/db/run.ts"
   },

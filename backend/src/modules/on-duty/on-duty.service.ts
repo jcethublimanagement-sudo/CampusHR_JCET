@@ -20,6 +20,8 @@ import type {
   OnDutyRecord,
   OnDutyRepository,
 } from './on-duty.repository.js';
+import { isWriteConflict } from '../../common/write-conflict.js';
+import { assertSemesterLimit } from '../leave/semester-limit.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ON_DUTY_SPAN_DAYS = 366;
@@ -284,6 +286,14 @@ export function createOnDutyService(
         throw new HttpError(404, 'NOT_FOUND', 'Employee record not found.');
       }
 
+      if (employee.designation.category === 'NON_TEACHING') {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'OOD and ODE are for teaching staff. Non-teaching staff can use compensatory off.',
+        );
+      }
+
       const { totalDays } = await resolveWorkingDays(
         input.startDate,
         input.endDate,
@@ -301,30 +311,52 @@ export function createOnDutyService(
       }
 
       // A request with no HOD above it (the HOD's own, or a department
-      // without one) goes straight to the Principal instead of waiting forever.
-      const needsHod = await repo.hasHodReviewer(
-        employee.departmentId,
-        employee.id,
-      );
-      const created = await repo.create({
+      // without one) goes straight to the Principal instead of waiting forever;
+      // the Principal's own goes to the Super Admin.
+      const needsHod =
+        access.role !== 'Principal' &&
+        (await repo.hasHodReviewer(employee.departmentId, employee.id));
+      const startDate = new Date(`${input.startDate}T00:00:00Z`);
+      const data = {
         employee: { connect: { id: access.employeeId } },
         category: input.category,
         title: input.title,
         description: input.description,
         venue: input.venue,
-        startDate: new Date(`${input.startDate}T00:00:00Z`),
+        startDate,
         endDate: new Date(`${input.endDate}T00:00:00Z`),
         totalDays,
         status: needsHod ? 'PENDING' : 'RECOMMENDED',
         attachmentUrl: input.attachmentUrl,
         attachmentName: input.attachmentName,
-      });
+      } satisfies Parameters<typeof repo.create>[0];
+      const created = await repo
+        .create(data, (tx) =>
+          assertSemesterLimit(
+            tx,
+            employee.id,
+            { category: input.category },
+            { start: startDate, end: data.endDate, days: totalDays },
+          ),
+        )
+        .catch((error: unknown) => {
+          if (!isWriteConflict(error)) throw error;
+          throw new HttpError(
+            409,
+            'ON_DUTY_CHANGED',
+            'Another of your requests was saved at the same time. Try again.',
+          );
+        });
 
       // Notify leadership of application
       if (notifier) {
         notifier
           .notifyRole(
-            needsHod ? 'HOD' : 'Principal',
+            needsHod
+              ? 'HOD'
+              : access.role === 'Principal'
+                ? 'Super Admin'
+                : 'Principal',
             needsHod ? employee.departmentId : null,
             {
               kind: 'on_duty_applied',
@@ -345,6 +377,13 @@ export function createOnDutyService(
       const request = await repo.findById(id);
       if (!request) {
         throw new HttpError(404, 'NOT_FOUND', 'On-Duty request not found.');
+      }
+      if (request.employeeId === access.employeeId) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'Someone else has to decide your own On-Duty request.',
+        );
       }
 
       const isHod = access.scope === 'department';
@@ -434,8 +473,8 @@ export function createOnDutyService(
         );
       }
 
-      // Executive / Principal action (scope === 'all'): only after the HOD step.
-      if (request.status !== 'RECOMMENDED') {
+      // College-wide action: after the HOD step, which only the Principal may skip.
+      if (request.status !== 'RECOMMENDED' && access.role !== 'Principal') {
         throw new HttpError(
           409,
           'CONFLICT',

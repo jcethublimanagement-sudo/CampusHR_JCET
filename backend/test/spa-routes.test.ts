@@ -35,6 +35,7 @@ test('SPA fallback allows registered workspace routes and rejects removed or unk
     '/login/',
     '/forgot-password',
     '/reset-password',
+    '/create-account',
     '/dashboard',
     '/employees',
     '/departments',
@@ -94,5 +95,5 @@ test('SPA fallback allows registered workspace routes and rejects removed or unk
     );
   }
 
-  assert.equal(REGISTERED_SPA_ROUTES.size, 27);
+  assert.equal(REGISTERED_SPA_ROUTES.size, 28);
 });

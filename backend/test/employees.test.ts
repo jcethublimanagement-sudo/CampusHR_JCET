@@ -166,6 +166,7 @@ test('only a Super Admin archives protected logins, and nobody archives themselv
   for (const role of ['Super Admin', 'Principal', 'HOD']) {
     assert.equal(await archive('HR Admin', role), 403, role);
     assert.equal(await archive('Super Admin', role), 200, role);
+    assert.equal(await archive('Principal', role), 200, role);
   }
   for (const role of ['HR Admin', 'Faculty', 'Non-Teaching', undefined]) {
     assert.equal(await archive('HR Admin', role), 200, role);

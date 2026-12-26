@@ -211,7 +211,10 @@ export function createLeaveRepository(prisma: PrismaClient) {
      */
     submit(
       data: Prisma.LeaveRequestUncheckedCreateInput,
-      check: (taken: TakenRecord[]) => Promise<void> | void,
+      check: (
+        taken: TakenRecord[],
+        tx: Prisma.TransactionClient,
+      ) => Promise<void> | void,
       audit: Audit,
     ) {
       return prisma.$transaction(
@@ -221,6 +224,7 @@ export function createLeaveRepository(prisma: PrismaClient) {
               where: takenWhere(data.employeeId),
               select: takenSelect,
             }),
+            tx,
           );
           const created = await tx.leaveRequest.create({
             data,
