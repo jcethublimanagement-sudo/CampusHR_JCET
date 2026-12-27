@@ -8,6 +8,7 @@ import {
 import { toast } from 'sonner';
 import { StatusBadge, type Status } from '@/components/shared/StatusBadge';
 import { Button } from '@/components/ui/button';
+import { showAtOnce } from '@/lib/optimistic';
 import { showDate } from '@/features/employees/utils/dates';
 import {
   ATTENDANCE_STATUS_MAP,
@@ -38,11 +39,24 @@ export function MyCorrections({ employeeId }: { employeeId: string }) {
   });
   const cancel = useMutation({
     mutationFn: cancelAttendanceCorrection,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['attendance'] });
-      toast.success('Correction request cancelled.');
+    onMutate: (id) =>
+      showAtOnce<Awaited<ReturnType<typeof listAttendanceCorrections>>>(
+        queryClient,
+        ['attendance', 'corrections', 'mine'],
+        (shown) => ({
+          ...shown,
+          data: shown.data.map((item) =>
+            item.id === id ? { ...item, status: 'CANCELLED' as const } : item,
+          ),
+        }),
+      ),
+    onSuccess: () => toast.success('Correction request cancelled.'),
+    onError: (error, _id, undo) => {
+      undo?.();
+      toast.error(error.message);
     },
-    onError: (error) => toast.error(error.message),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: ['attendance'] }),
   });
 
   const requests = mine.data?.data ?? [];

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
+import { LoadingRows } from '@/components/shared/LoadingRows';
 import { MetricCard } from '@/components/shared/MetricCard';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -280,7 +281,9 @@ export default function AttendancePage() {
       )}
 
       {day.isPending && (
-        <p role="status">Loading attendance for {selectedDate}…</p>
+        <p role="status" className="sr-only">
+          Loading attendance for {selectedDate}…
+        </p>
       )}
       {day.isError && (
         <div role="alert" className="mb-4 flex flex-wrap items-center gap-2">
@@ -301,39 +304,46 @@ export default function AttendancePage() {
       {/* Summary Cards */}
       <section
         aria-label="Attendance key metrics"
-        className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7"
+        className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-7"
       >
         <MetricCard
+          loading={day.isPending}
           label="Present"
           value={metrics?.present ?? '—'}
           detail="Includes late arrivals"
         />
         <MetricCard
+          loading={day.isPending}
           label="Absent"
           value={metrics?.absent ?? '—'}
           detail="Working day with no punch or leave"
         />
         <MetricCard
+          loading={day.isPending}
           label="On Leave"
           value={metrics?.onLeave ?? '—'}
           detail="Approved leave"
         />
         <MetricCard
+          loading={day.isPending}
           label="On duty"
           value={metrics?.onDuty ?? '—'}
           detail="Counted as attended"
         />
         <MetricCard
+          loading={day.isPending}
           label="Not punched yet"
           value={metrics?.notPunched ?? '—'}
           detail="Today only, not in the rate"
         />
         <MetricCard
+          loading={day.isPending}
           label="Late Arrivals"
           value={metrics?.late ?? '—'}
           detail="Checked in after grace period"
         />
         <MetricCard
+          loading={day.isPending}
           label="Attendance Rate"
           value={metrics?.rate == null ? '—' : `${metrics.rate}%`}
           detail="For the selected day and department"
@@ -358,7 +368,11 @@ export default function AttendancePage() {
             </Badge>
           </div>
           {trend.isPending ? (
-            <p role="status">Loading attendance trend…</p>
+            <LoadingRows
+              label="Loading attendance trend…"
+              rows={1}
+              className="h-[220px]"
+            />
           ) : !trend.data?.length ? (
             <div role={trend.isError ? 'alert' : 'status'}>
               {trend.isError
@@ -459,7 +473,10 @@ export default function AttendancePage() {
                 </strong>
               </div>
             ))}
-            {departmentRecords.size === 0 && (
+            {day.isPending && (
+              <LoadingRows label="Loading departments…" className="h-5" />
+            )}
+            {!day.isPending && departmentRecords.size === 0 && (
               <p className="text-sm text-muted-foreground">
                 {day.data
                   ? 'No department attendance recorded for this date.'
@@ -598,11 +615,12 @@ export default function AttendancePage() {
             <tbody className="divide-y divide-border">
               {day.isPending ? (
                 <tr>
-                  <td
-                    colSpan={7}
-                    className="py-12 text-center text-sm text-muted-foreground"
-                  >
-                    Loading verified punch logs...
+                  <td colSpan={7} className="p-4">
+                    <LoadingRows
+                      label="Loading punch records…"
+                      rows={6}
+                      className="h-11"
+                    />
                   </td>
                 </tr>
               ) : filteredRecords.length === 0 ? (

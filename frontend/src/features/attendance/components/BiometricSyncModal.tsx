@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { LoadingRows } from '@/components/shared/LoadingRows';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { Textarea } from '@/components/ui/textarea';
@@ -242,9 +243,7 @@ export function BiometricSyncModal({
                 The machines could not be loaded. Use Refresh to try again.
               </p>
             ) : devicesLoading ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                Loading machines…
-              </p>
+              <LoadingRows label="Loading machines…" rows={2} />
             ) : devices?.length === 0 ? (
               <p className="rounded-lg border p-3 text-sm text-muted-foreground">
                 No machines are allowed yet. Ask your administrator to add each

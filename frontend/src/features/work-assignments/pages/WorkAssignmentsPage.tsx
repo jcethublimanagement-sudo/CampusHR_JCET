@@ -1,4 +1,5 @@
 import { usePendingAction } from '@/lib/usePendingAction';
+import { LoadingRows } from '@/components/shared/LoadingRows';
 import { MetricCard } from '@/components/shared/MetricCard';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
@@ -312,21 +313,25 @@ export default function WorkAssignmentsPage() {
           className="grid grid-cols-2 gap-4 md:grid-cols-4"
         >
           <MetricCard
+            loading={work.isPending}
             label="Assigned / New"
             value={metrics?.assigned ?? '—'}
             detail="Awaiting start"
           />
           <MetricCard
+            loading={work.isPending}
             label="In Progress"
             value={metrics?.inProgress ?? '—'}
             detail="Currently being worked on"
           />
           <MetricCard
+            loading={work.isPending}
             label="Submitted for Review"
             value={metrics?.submitted ?? '—'}
             detail="Ready for sign-off"
           />
           <MetricCard
+            loading={work.isPending}
             label="Completed"
             value={metrics?.completed ?? '—'}
             detail="Approved & archived"
@@ -389,12 +394,7 @@ export default function WorkAssignmentsPage() {
         )}
         {/* Task Cards List */}
         {work.isPending ? (
-          <div
-            role="status"
-            className="p-12 text-center text-sm text-muted-foreground"
-          >
-            Loading assigned tasks...
-          </div>
+          <LoadingRows label="Loading assigned work…" className="h-28" />
         ) : !work.data ? null : assignments.length === 0 ? (
           <div className="rounded-xl border bg-card p-12 text-center text-muted-foreground">
             <p className="text-base font-semibold text-foreground">

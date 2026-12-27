@@ -96,7 +96,7 @@ export default function AccreditationPage() {
   const data = query.data?.data;
 
   const summary = query.isLoading ? (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
       <Skeleton className="h-28 rounded-xl" />
       <Skeleton className="h-28 rounded-xl" />
       <Skeleton className="h-28 rounded-xl" />
@@ -118,7 +118,7 @@ export default function AccreditationPage() {
     <div className="flex flex-col gap-8">
       <section
         aria-label="Accreditation overview"
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
       >
         <MetricCard
           label="PhD faculty (NAAC 2.4.2)"

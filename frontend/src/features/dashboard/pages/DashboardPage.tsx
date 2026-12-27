@@ -55,6 +55,7 @@ export default function DashboardPage() {
     {
       label: 'Active employees',
       value: summary?.headcount.total,
+      loading: campus.isLoading,
       detail: 'Campus headcount',
       href: '/employees',
       permission: 'employee.read',
@@ -62,15 +63,18 @@ export default function DashboardPage() {
     {
       label: 'Present today',
       value: observed ? summary?.attendance.present : undefined,
-      detail: observed
-        ? 'Includes late arrivals'
-        : 'No recorded attendance rate available',
+      loading: campus.isLoading,
+      detail:
+        observed || campus.isLoading
+          ? 'Includes late arrivals'
+          : 'No recorded attendance rate available',
       href: '/attendance',
       permission: 'attendance.read',
     },
     {
       label: 'Approved leave today',
       value: summary?.leave.activeLeavesToday,
+      loading: campus.isLoading,
       detail: 'Approved requests covering today',
       href: '/leave',
       permission: 'leave.read',
@@ -78,6 +82,7 @@ export default function DashboardPage() {
     {
       label: 'Waiting for your review',
       value: pending.data?.length,
+      loading: pending.isLoading,
       detail: 'Leave requests assigned to you',
       href: '/leave',
       permission: 'leave.approve',
@@ -85,6 +90,7 @@ export default function DashboardPage() {
     {
       label: 'Departments',
       value: departments.data?.length,
+      loading: departments.isLoading,
       detail: 'In the directory',
       href: '/departments',
       permission: 'department.read',
@@ -94,6 +100,7 @@ export default function DashboardPage() {
       value: summary?.workload.totalAudited
         ? `${summary.workload.normalLoadPercentage}%`
         : undefined,
+      loading: campus.isLoading,
       detail: 'Faculty with a configured workload limit',
       href: '/workload',
       permission: 'workload.read',
@@ -232,7 +239,9 @@ export default function DashboardPage() {
               ))}
           </section>
           {campus.fetchStatus === 'fetching' && !summary && (
-            <p role="status">Loading campus figures…</p>
+            <p role="status" className="sr-only">
+              Loading campus figures…
+            </p>
           )}
           {!canReadReports && (
             <p>Campus-wide statistics require reports access.</p>
@@ -246,6 +255,7 @@ export default function DashboardPage() {
             </p>
           )}
           <DashboardCharts
+            loading={campus.isLoading || departments.isLoading}
             departments={departments.data}
             attendance={summary?.attendance}
           />

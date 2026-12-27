@@ -8,14 +8,17 @@ import {
   YAxis,
 } from 'recharts';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import { SectionHeader } from '@/components/shared/PageHeader';
 import type { Department } from '@/features/departments/api/departments';
 import type { ExecutiveSummaryDto } from '@/features/reports/api/reports';
 
 export function DashboardCharts({
+  loading,
   departments,
   attendance,
 }: {
+  loading: boolean;
   departments?: Department[];
   attendance?: ExecutiveSummaryDto['attendance'];
 }) {
@@ -32,7 +35,9 @@ export function DashboardCharts({
           />
         </CardHeader>
         <CardContent>
-          {data.length > 0 ? (
+          {loading ? (
+            <Skeleton className="chart-canvas" />
+          ) : data.length > 0 ? (
             <figure aria-label="Employees by department">
               <div className="chart-canvas">
                 <ResponsiveContainer width="100%" height="100%" minWidth={0}>
@@ -77,7 +82,9 @@ export function DashboardCharts({
           />
         </CardHeader>
         <CardContent>
-          {attendance?.totalToday ? (
+          {loading ? (
+            <Skeleton className="chart-canvas" />
+          ) : attendance?.totalToday ? (
             <dl className="space-y-2 text-sm">
               <div>
                 <dt>Attendance rate</dt>

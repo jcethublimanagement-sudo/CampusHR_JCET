@@ -1,4 +1,5 @@
 import { usePendingAction } from '@/lib/usePendingAction';
+import { LoadingRows } from '@/components/shared/LoadingRows';
 import { MetricCard } from '@/components/shared/MetricCard';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
@@ -339,24 +340,28 @@ export default function ExamDutyPage() {
         {/* Metric Cards */}
         <section
           aria-label="Exam duty summary"
-          className="grid grid-cols-1 gap-4 md:grid-cols-4"
+          className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4"
         >
           <MetricCard
+            loading={loading}
             label="Total Duties Allotted"
             value={duties.length}
             detail="Current exam schedule"
           />
           <MetricCard
+            loading={loading}
             label="My Assigned Duties"
             value={myDuties.length}
             detail="Duties requiring your attendance"
           />
           <MetricCard
+            loading={loading}
             label="Pending Swap Requests"
             value={duties.filter((d) => d.status === 'SWAP_REQUESTED').length}
             detail="Requires HOD / Admin approval"
           />
           <MetricCard
+            loading={loading}
             label="Examination Halls"
             value={new Set(duties.map((d) => d.roomId).filter(Boolean)).size}
             detail="Active rooms mapped"
@@ -374,7 +379,7 @@ export default function ExamDutyPage() {
                 : 'border-transparent text-muted-foreground hover:text-foreground'
             }`}
           >
-            Allotment Roster ({duties.length})
+            Allotment Roster{!loading && ` (${duties.length})`}
           </button>
           <button
             type="button"
@@ -385,15 +390,18 @@ export default function ExamDutyPage() {
                 : 'border-transparent text-muted-foreground hover:text-foreground'
             }`}
           >
-            My Exam Duties ({myDuties.length})
+            My Exam Duties{!loading && ` (${myDuties.length})`}
           </button>
         </div>
 
         {/* Table Section */}
         <div className="overflow-hidden rounded-xl border bg-card">
           {loading ? (
-            <div className="p-8 text-center text-sm text-muted-foreground">
-              Loading examination duty roster...
+            <div className="p-4">
+              <LoadingRows
+                label="Loading the exam duty roster…"
+                className="h-14"
+              />
             </div>
           ) : displayDuties.length === 0 ? (
             <div className="p-12 text-center text-muted-foreground">

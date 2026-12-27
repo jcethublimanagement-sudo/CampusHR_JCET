@@ -27,6 +27,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useScope } from '@/features/auth/hooks/useCan';
 import { formatLeaveDate, leaveDates } from '@/features/leave/utils/leave';
 import { listPeriods } from '@/features/timetable/api/timetable';
+import { showAtOnce } from '@/lib/optimistic';
 import { ApiError } from '@/services/api';
 import {
   getLeaveClasses,
@@ -68,12 +69,25 @@ export default function SubstitutionPage() {
   });
   const undo = useMutation({
     mutationFn: removeCoverage,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['substitution'] });
-      toast.success('Assignment undone; the class needs cover again.');
+    onMutate: (id) =>
+      showAtOnce<Awaited<ReturnType<typeof getLeaveClasses>>>(
+        queryClient,
+        ['substitution', 'classes'],
+        (shown) => ({
+          ...shown,
+          classes: shown.classes.map((item) =>
+            item.coverage?.id === id ? { ...item, coverage: null } : item,
+          ),
+        }),
+      ),
+    onSuccess: () =>
+      toast.success('Assignment undone; the class needs cover again.'),
+    onError: (error, _id, restore) => {
+      restore?.();
+      toast.error(error instanceof ApiError ? error.message : 'Couldn’t undo.');
     },
-    onError: (error) =>
-      toast.error(error instanceof ApiError ? error.message : 'Couldn’t undo.'),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: ['substitution'] }),
   });
 
   if (readScope === 'own') {
@@ -140,8 +154,7 @@ export default function SubstitutionPage() {
           aria-label="Loading substitution"
           className="flex flex-col gap-3"
         >
-          <Skeleton className="h-32 w-full" />
-          <Skeleton className="h-64 w-full" />
+          <Skeleton className="h-62 w-full rounded-xl" />
         </div>
       ) : leaves.isError || detail.isError ? (
         <Card>

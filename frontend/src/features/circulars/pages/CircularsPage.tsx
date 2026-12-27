@@ -1,4 +1,5 @@
 import { usePendingAction } from '@/lib/usePendingAction';
+import { LoadingRows } from '@/components/shared/LoadingRows';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
 import { StatusBadge } from '@/components/shared/StatusBadge';
@@ -291,12 +292,7 @@ export default function CircularsPage() {
 
         {/* Circular Cards Grid */}
         {searching || circularList.isPending ? (
-          <div
-            role="status"
-            className="p-12 text-center text-sm text-muted-foreground"
-          >
-            Loading institutional notices and circulars...
-          </div>
+          <LoadingRows label="Loading notices…" className="h-44" />
         ) : circularList.isError ? (
           <div className="p-12 text-center">
             <p role="alert" className="text-sm text-destructive">

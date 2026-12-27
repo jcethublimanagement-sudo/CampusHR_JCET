@@ -15,6 +15,8 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import { LoadingRows } from '@/components/shared/LoadingRows';
+import { Skeleton } from '@/components/ui/skeleton';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
 import { Button } from '@/components/ui/button';
@@ -221,7 +223,11 @@ export default function AcademicCalendarPage() {
           }
         />
 
-        {loading && <p role="status">Loading calendar overview…</p>}
+        {loading && (
+          <p role="status" className="sr-only">
+            Loading calendar overview…
+          </p>
+        )}
         {calendarError && (
           <div className="flex flex-wrap items-center gap-2">
             <p role="alert">Could not refresh the calendar overview.</p>
@@ -242,7 +248,7 @@ export default function AcademicCalendarPage() {
 
         {/* Tabs */}
         <div className="border-b border-border">
-          <nav className="flex flex-wrap gap-x-6">
+          <nav className="flex gap-x-6 overflow-x-auto whitespace-nowrap md:flex-wrap">
             <button
               onClick={() => setActiveTab('calendar')}
               className={`py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
@@ -306,7 +312,9 @@ export default function AcademicCalendarPage() {
         {(activeTab === 'calendar' || activeTab === 'list') && (
           <>
             {monthQuery.isPending && (
-              <p role="status">Loading configured dates…</p>
+              <p role="status" className="sr-only">
+                Loading configured dates…
+              </p>
             )}
             {monthQuery.isError && (
               <div className="flex flex-wrap items-center gap-2">
@@ -389,6 +397,12 @@ export default function AcademicCalendarPage() {
               aria-label="Configured dates this month"
               className="divide-y divide-border rounded-lg border bg-card md:hidden"
             >
+              {monthQuery.isPending &&
+                Array.from({ length: 3 }, (_, index) => (
+                  <li key={index} aria-hidden="true" className="p-3">
+                    <Skeleton className="h-8" />
+                  </li>
+                ))}
               {calendarDays
                 ?.filter(
                   (day) => typeFilter === 'ALL' || day.dayType === typeFilter,
@@ -596,7 +610,13 @@ export default function AcademicCalendarPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {calendarDays?.length === 0 ? (
+                    {monthQuery.isPending ? (
+                      <tr>
+                        <td colSpan={7} className="p-4">
+                          <LoadingRows label="Loading dates…" className="h-9" />
+                        </td>
+                      </tr>
+                    ) : calendarDays?.length === 0 ? (
                       <tr>
                         <td
                           colSpan={7}

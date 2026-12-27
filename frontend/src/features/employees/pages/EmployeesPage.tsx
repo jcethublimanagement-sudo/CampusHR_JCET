@@ -224,24 +224,28 @@ export default function EmployeesPage() {
 
       <section
         aria-label="Employee summary"
-        className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
       >
         <MetricCard
+          loading={employees.isPending}
           label={status === 'ACTIVE' ? 'Employees' : 'Archived'}
           value={meta?.total ?? '—'}
           detail={filtered ? 'Matching your filters' : 'In your directory'}
         />
         <MetricCard
+          loading={employees.isPending}
           label="Teaching"
           value={meta?.teaching ?? '—'}
           detail="Professors and lecturers"
         />
         <MetricCard
+          loading={employees.isPending}
           label="Non-teaching"
           value={meta?.nonTeaching ?? '—'}
           detail="Technical and administrative"
         />
         <MetricCard
+          loading={departments.isPending}
           label="Departments"
           value={departments.data?.length ?? '—'}
           detail="Including Administration"

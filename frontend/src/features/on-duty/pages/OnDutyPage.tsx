@@ -1,4 +1,6 @@
 import { usePendingAction } from '@/lib/usePendingAction';
+import { LoadingRows } from '@/components/shared/LoadingRows';
+import { NumberOrSkeleton } from '@/components/shared/MetricCard';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
 import { Pager } from '@/components/shared/Pager';
@@ -433,7 +435,9 @@ export default function OnDutyPage() {
               <FileText className="h-4 w-4 text-muted-foreground" />
             </div>
             <div className="mt-2 text-2xl font-bold text-foreground">
-              {metrics.total}
+              <NumberOrSkeleton loading={loading}>
+                {metrics.total}
+              </NumberOrSkeleton>
             </div>
             <span className="text-xs text-muted-foreground">
               Total requests
@@ -448,7 +452,9 @@ export default function OnDutyPage() {
               <Clock className="h-4 w-4 text-warning-ink" />
             </div>
             <div className="mt-2 text-2xl font-bold text-warning-ink">
-              {metrics.pending}
+              <NumberOrSkeleton loading={loading}>
+                {metrics.pending}
+              </NumberOrSkeleton>
             </div>
             <span className="text-xs text-warning-ink">Awaiting HOD check</span>
           </div>
@@ -461,7 +467,9 @@ export default function OnDutyPage() {
               <Send className="h-4 w-4 text-interactive" />
             </div>
             <div className="mt-2 text-2xl font-bold text-interactive">
-              {metrics.recommended}
+              <NumberOrSkeleton loading={loading}>
+                {metrics.recommended}
+              </NumberOrSkeleton>
             </div>
             <span className="text-xs text-interactive">With Principal</span>
           </div>
@@ -474,7 +482,9 @@ export default function OnDutyPage() {
               <FileCheck className="h-4 w-4 text-positive-ink" />
             </div>
             <div className="mt-2 text-2xl font-bold text-positive-ink">
-              {metrics.approved}
+              <NumberOrSkeleton loading={loading}>
+                {metrics.approved}
+              </NumberOrSkeleton>
             </div>
             <span className="text-xs text-positive-ink">Attendance active</span>
           </div>
@@ -547,11 +557,8 @@ export default function OnDutyPage() {
         {/* Table */}
         <div className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
           {loading ? (
-            <div className="flex items-center justify-center p-12 text-muted-foreground">
-              <Clock className="h-6 w-6 animate-spin text-interactive" />
-              <span className="ml-2 text-sm font-medium">
-                Loading requests...
-              </span>
+            <div className="p-4">
+              <LoadingRows label="Loading requests…" className="h-14" />
             </div>
           ) : requests.length === 0 ? (
             <div className="p-12 text-center text-muted-foreground">

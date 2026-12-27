@@ -23,6 +23,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { showAtOnce } from '@/lib/optimistic';
 import { ApiError } from '@/services/api';
 import {
   approveAccountRequest,
@@ -204,10 +205,7 @@ function Review({
         <RejectForm
           request={request}
           onCancel={() => setIsRejecting(false)}
-          onDone={() => {
-            onBack();
-            void refresh();
-          }}
+          onDone={onBack}
         />
       ) : request.existingEmployee ? (
         <ExistingEmployee
@@ -465,16 +463,29 @@ function RejectForm({
 }) {
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState('');
+  const queryClient = useQueryClient();
+  const queryKey = ['account-requests'];
+  // The form closes at once, so the outcome is told in a message.
   const reject = useMutation({
     mutationFn: () => rejectAccountRequest(request.id, reason.trim()),
-    onSuccess: () => {
-      toast.success(`${nameOf(request)}’s request was rejected.`);
+    onMutate: async () => {
+      const undo = await showAtOnce<AccountRequest[]>(
+        queryClient,
+        queryKey,
+        (shown) => shown.filter(({ id }) => id !== request.id),
+      );
       onDone();
+      return undo;
     },
-    onError: (error) => {
-      setProblem(errorText(error));
-      toast.error(errorText(error));
+    onSuccess: () =>
+      toast.success(`${nameOf(request)}’s request was rejected.`),
+    onError: (error, _input, undo) => {
+      undo?.();
+      toast.error(
+        `${nameOf(request)}’s request was not rejected. ${errorText(error)}`,
+      );
     },
+    onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -519,7 +530,6 @@ function RejectForm({
           disabled={reject.isPending}
           aria-busy={reject.isPending}
         >
-          {reject.isPending && <LoaderCircle className="animate-spin" />}
           Reject request
         </Button>
       </div>

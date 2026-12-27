@@ -208,6 +208,9 @@ export default function TimetablePage() {
         }
       />
 
+      {calendarOverview.isPending && (
+        <Skeleton className="mb-4 h-24 w-full rounded-xl sm:h-10" />
+      )}
       {calendarOverview.data?.currentSemester && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-2">
@@ -243,8 +246,8 @@ export default function TimetablePage() {
       )}
 
       {!ownView && (
-        <div className="mb-4 grid grid-cols-1 gap-3 rounded-xl border bg-card p-4 shadow-xs sm:grid-cols-2 lg:flex lg:flex-wrap">
-          <div className="flex flex-col gap-1.5">
+        <div className="mb-4 grid grid-cols-2 gap-3 rounded-xl border bg-card p-4 shadow-xs lg:flex lg:flex-wrap">
+          <div className="col-span-2 flex flex-col gap-1.5 sm:col-span-1">
             <Label htmlFor="timetable-department">Department</Label>
             <Select
               value={departmentId ? String(departmentId) : ''}
@@ -254,7 +257,10 @@ export default function TimetablePage() {
               }}
               disabled={departmentChoices.length < 2}
             >
-              <SelectTrigger id="timetable-department" className="lg:w-72">
+              <SelectTrigger
+                id="timetable-department"
+                className="w-full lg:w-72"
+              >
                 <SelectValue
                   placeholder={departments.isPending ? 'Loading…' : 'Choose'}
                 />
@@ -268,10 +274,10 @@ export default function TimetablePage() {
               </SelectContent>
             </Select>
           </div>
-          <div className="flex flex-col gap-1.5">
+          <div className="col-span-2 flex flex-col gap-1.5 sm:col-span-1">
             <Label htmlFor="timetable-teacher">Show</Label>
             <Select value={chosenTeacher} onValueChange={setChosenTeacher}>
-              <SelectTrigger id="timetable-teacher" className="lg:w-64">
+              <SelectTrigger id="timetable-teacher" className="w-full lg:w-64">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -292,7 +298,10 @@ export default function TimetablePage() {
                   value={String(semester)}
                   onValueChange={(value) => setSemester(Number(value))}
                 >
-                  <SelectTrigger id="timetable-semester" className="lg:w-36">
+                  <SelectTrigger
+                    id="timetable-semester"
+                    className="w-full lg:w-36"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -307,7 +316,10 @@ export default function TimetablePage() {
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="timetable-section">Section</Label>
                 <Select value={section} onValueChange={setSection}>
-                  <SelectTrigger id="timetable-section" className="lg:w-32">
+                  <SelectTrigger
+                    id="timetable-section"
+                    className="w-full lg:w-32"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

@@ -8,6 +8,7 @@ import {
   principalNavigation,
   nonTeachingNavigation,
 } from '@/data/navigation';
+import { preloadPage } from '@/app/pages';
 import { Button } from '@/components/ui/button';
 import {
   Tooltip,
@@ -138,6 +139,8 @@ export function Sidebar({
                           <NavLink
                             to={to}
                             onClick={onNavigate}
+                            onPointerEnter={() => preloadPage(path)}
+                            onFocus={() => preloadPage(path)}
                             aria-label={collapsed ? label : undefined}
                             className={cn(
                               'sidebar-link',

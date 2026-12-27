@@ -1,8 +1,14 @@
 import { useState, type FormEvent } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { LoaderCircle, MessageSquare, Plus, Search, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/shared/EmptyState';
+import { LoadingRows } from '@/components/shared/LoadingRows';
 import { MetricCard } from '@/components/shared/MetricCard';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
@@ -97,6 +103,7 @@ export default function HelpdeskPage() {
         search: search || undefined,
         mineOnly: canManage ? mineOnly : undefined,
       }),
+    placeholderData: keepPreviousData,
   });
 
   const summary = query.data?.summary;
@@ -121,24 +128,28 @@ export default function HelpdeskPage() {
 
       <section
         aria-label="Helpdesk summary"
-        className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
       >
         <MetricCard
+          loading={query.isPending}
           label="Open"
           value={summary?.open ?? '—'}
           detail="Awaiting first response"
         />
         <MetricCard
+          loading={query.isPending}
           label="In progress"
           value={summary?.inProgress ?? '—'}
           detail="Being worked on by HR"
         />
         <MetricCard
+          loading={query.isPending}
           label="Resolved"
           value={summary?.resolved ?? '—'}
           detail="Completed requests"
         />
         <MetricCard
+          loading={query.isPending}
           label="Total tickets"
           value={summary?.total ?? '—'}
           detail={canManage ? 'Across institution' : 'Your submissions'}
@@ -199,11 +210,7 @@ export default function HelpdeskPage() {
 
       {/* Ticket List */}
       {query.isLoading ? (
-        <div className="flex flex-col gap-3">
-          <Skeleton className="h-20 w-full rounded-xl" />
-          <Skeleton className="h-20 w-full rounded-xl" />
-          <Skeleton className="h-20 w-full rounded-xl" />
-        </div>
+        <LoadingRows label="Loading tickets…" className="h-20" />
       ) : query.isError ? (
         <div
           role="alert"

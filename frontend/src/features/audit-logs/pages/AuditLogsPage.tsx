@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Download, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { Pager } from '@/components/shared/Pager';
+import { LoadingRows } from '@/components/shared/LoadingRows';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
 import { Badge } from '@/components/ui/badge';
@@ -18,7 +19,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { apiRequest } from '@/services/api';
 
 interface AuditLogItem {
@@ -77,6 +77,7 @@ export default function AuditLogsPage() {
         `/audit-logs?${params.toString()}`,
       )) as AuditLogsResponse;
     },
+    placeholderData: keepPreviousData,
   });
 
   async function handleExportCsv() {
@@ -134,7 +135,10 @@ export default function AuditLogsPage() {
             setPage(1);
           }}
         >
-          <SelectTrigger className="w-48" aria-label="Filter by resource">
+          <SelectTrigger
+            className="w-full sm:w-48"
+            aria-label="Filter by resource"
+          >
             <SelectValue placeholder="All resources" />
           </SelectTrigger>
           <SelectContent>
@@ -185,11 +189,7 @@ export default function AuditLogsPage() {
       )}
 
       {query.isLoading ? (
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-14 w-full rounded-lg" />
-          <Skeleton className="h-14 w-full rounded-lg" />
-          <Skeleton className="h-14 w-full rounded-lg" />
-        </div>
+        <LoadingRows label="Loading events…" rows={8} />
       ) : query.isError ? (
         <div
           role="alert"
@@ -203,7 +203,10 @@ export default function AuditLogsPage() {
           description="Clear the search text and dates, or select All resources, to view recorded events."
         />
       ) : (
-        <Card className="divide-y overflow-hidden py-0">
+        <Card
+          aria-busy={query.isPlaceholderData}
+          className="divide-y overflow-hidden py-0 transition-opacity aria-busy:opacity-60"
+        >
           {items.map((item) => {
             const expanded = expandedId === item.id;
             const hasPayload = Boolean(item.beforeJson || item.afterJson);

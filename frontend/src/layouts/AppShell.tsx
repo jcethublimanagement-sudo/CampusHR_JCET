@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useLocation, useNavigation } from 'react-router-dom';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Topbar } from '@/components/layout/Topbar';
 import {
@@ -21,6 +21,7 @@ export default function AppShell() {
   const can = useCan();
   const location = useLocation();
   const { pathname } = location;
+  const isOpeningPage = useNavigation().state === 'loading';
   const main = useRef<HTMLElement>(null);
   useEffect(() => {
     main.current?.focus({ preventScroll: true });
@@ -45,6 +46,13 @@ export default function AppShell() {
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
+      {isOpeningPage && (
+        <div
+          role="progressbar"
+          aria-label="Opening page"
+          className="route-progress"
+        />
+      )}
       <aside className="desktop-sidebar">
         <Sidebar
           collapsed={collapsed}

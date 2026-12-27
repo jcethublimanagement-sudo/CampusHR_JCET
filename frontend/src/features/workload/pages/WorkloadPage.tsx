@@ -108,7 +108,7 @@ export default function WorkloadPage() {
           aria-label="Loading workload"
           className="flex flex-col gap-3"
         >
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             {Array.from({ length: 4 }, (_, index) => (
               <Skeleton key={index} className="h-28" />
             ))}
@@ -129,7 +129,7 @@ export default function WorkloadPage() {
           {!ownView && (
             <section
               aria-label="Workload summary"
-              className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+              className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
             >
               <MetricCard
                 label="Faculty"

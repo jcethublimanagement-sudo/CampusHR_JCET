@@ -28,6 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { LoadingRows } from '@/components/shared/LoadingRows';
 import { MetricCard } from '@/components/shared/MetricCard';
 import { SectionHeader } from '@/components/shared/PageHeader';
 import { StatusBadge } from '@/components/shared/StatusBadge';
@@ -353,6 +354,7 @@ export function HodDashboard() {
       {/* 2. Established 6-Card Metrics Grid */}
       <section aria-label="Department key indicators" className="metrics-grid">
         <MetricCard
+          loading={attendanceQuery.isPending}
           label="Department staff present"
           value={attendanceList.length ? attendedCount : '—'}
           detail={
@@ -364,6 +366,7 @@ export function HodDashboard() {
         />
 
         <MetricCard
+          loading={attendanceQuery.isPending}
           label="Department staff on leave"
           value={attendanceList.length ? onLeaveCount : '—'}
           detail="Approved leave today"
@@ -372,6 +375,7 @@ export function HodDashboard() {
         />
 
         <MetricCard
+          loading={pendingLeavesQuery.isPending}
           label="Pending leave sign-offs"
           value={pendingLeavesQuery.data ? pendingLeavesCount : '—'}
           detail="Awaiting your decision"
@@ -380,6 +384,7 @@ export function HodDashboard() {
         />
 
         <MetricCard
+          loading={substitutionQuery.isPending}
           label="Active substitution needs"
           value={substitutionQuery.data ? uncoveredClassesCount : '—'}
           detail="Uncovered classes on approved leave"
@@ -388,6 +393,7 @@ export function HodDashboard() {
         />
 
         <MetricCard
+          loading={correctionsQuery.isPending}
           label="Punch corrections"
           value={pendingCorrectionsCount ?? '—'}
           detail="Faculty attendance corrections"
@@ -627,7 +633,11 @@ export function HodDashboard() {
                 ) : pendingLeavesQuery.isPending ||
                   correctionsQuery.isPending ||
                   workAssignmentsQuery.isPending ? (
-                  <p role="status">Loading approvals…</p>
+                  <LoadingRows
+                    label="Loading approvals…"
+                    rows={1}
+                    className="h-24"
+                  />
                 ) : (
                   <>
                     <CheckCircle2 className="mx-auto h-6 w-6 text-success" />

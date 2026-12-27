@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { LoadingRows } from '@/components/shared/LoadingRows';
+import { NumberOrSkeleton } from '@/components/shared/MetricCard';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
 import { ReportPreviewModal } from '../components/ReportPreviewModal';
@@ -15,7 +17,7 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { useReportsSummary } from '../api/reports';
-import { Repeat2, ArrowRight, Loader2 } from 'lucide-react';
+import { Repeat2, ArrowRight } from 'lucide-react';
 
 export interface ReportCategory {
   id: string;
@@ -122,7 +124,11 @@ export default function ReportsPage() {
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-1">
             <h2 className="workspace-section-title">Class coverage</h2>
-            <p className="font-semibold tabular-nums">{continuityRate}</p>
+            <div className="font-semibold tabular-nums">
+              <NumberOrSkeleton loading={isLoading}>
+                {continuityRate}
+              </NumberOrSkeleton>
+            </div>
             <p className="text-sm text-muted-foreground">
               Share of affected classes with an assigned substitute.
             </p>
@@ -134,11 +140,9 @@ export default function ReportsPage() {
                 Affected Lectures
               </span>
               <div className="text-xl font-bold text-foreground">
-                {isLoading ? (
-                  <Loader2 className="h-5 w-5 animate-spin mx-auto text-muted-foreground" />
-                ) : (
-                  affectedLectures
-                )}
+                <NumberOrSkeleton loading={isLoading}>
+                  {affectedLectures}
+                </NumberOrSkeleton>
               </div>
             </div>
             <div className="rounded-lg border bg-card px-4 py-2 text-center shadow-xs">
@@ -146,11 +150,9 @@ export default function ReportsPage() {
                 Covered / Not Needed
               </span>
               <div className="text-xl font-bold text-positive-ink">
-                {isLoading ? (
-                  <Loader2 className="h-5 w-5 animate-spin mx-auto text-positive-ink" />
-                ) : (
-                  coveredLectures
-                )}
+                <NumberOrSkeleton loading={isLoading}>
+                  {coveredLectures}
+                </NumberOrSkeleton>
               </div>
             </div>
             <Button
@@ -244,13 +246,19 @@ export default function ReportsPage() {
               </ResponsiveContainer>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              {isLoading
-                ? 'Loading attendance summary…'
-                : summary
-                  ? 'No department attendance recorded today.'
-                  : 'Attendance summary unavailable.'}
-            </p>
+            <div className="flex h-[250px] flex-col justify-center text-sm text-muted-foreground">
+              {isLoading ? (
+                <LoadingRows
+                  label="Loading attendance summary…"
+                  rows={1}
+                  className="h-[250px]"
+                />
+              ) : summary ? (
+                'No department attendance recorded today.'
+              ) : (
+                'Attendance summary unavailable.'
+              )}
+            </div>
           )}
         </div>
 
@@ -308,11 +316,17 @@ export default function ReportsPage() {
               </ResponsiveContainer>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              {isLoading
-                ? 'Loading leave summary…'
-                : 'Leave summary unavailable.'}
-            </p>
+            <div className="flex h-[250px] flex-col justify-center text-sm text-muted-foreground">
+              {isLoading ? (
+                <LoadingRows
+                  label="Loading leave summary…"
+                  rows={1}
+                  className="h-[250px]"
+                />
+              ) : (
+                'Leave summary unavailable.'
+              )}
+            </div>
           )}
         </div>
       </div>
