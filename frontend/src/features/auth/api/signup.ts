@@ -19,7 +19,8 @@ export interface SignupInput {
   email: string;
   phone: string;
   departmentId: number;
-  designationId: number;
+  /** Left out on the HOD form. */
+  designationId?: number;
   password: string;
   /** From the HOD link. */
   hodToken?: string;

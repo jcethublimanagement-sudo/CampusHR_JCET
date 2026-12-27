@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type { EmailService } from '../../src/modules/email/email.service.js';
 import { createSignupService } from '../../src/modules/signup/signup.service.js';
-import type { SignupInput } from '../../src/modules/signup/signup.schema.js';
+import {
+  signupSchema,
+  type SignupInput,
+} from '../../src/modules/signup/signup.schema.js';
 import { startTestApp } from './helpers.js';
 
 const LINK = '/account-requests/hod-link';
@@ -59,7 +62,7 @@ describe('HOD link (PostgreSQL)', () => {
     lastName: 'Person',
     phone: base.phone,
     departmentId,
-    designationId: base.designationId,
+    designationId: base.designationId!,
     employmentType: 'PERMANENT' as const,
     joiningDate: '2019-07-01',
     biometricPin: null,
@@ -166,6 +169,35 @@ describe('HOD link (PostgreSQL)', () => {
     assert.equal(await headOf(departmentId), employeeId);
   });
 
+  test('the HOD form needs no designation; the approver gives the real one', async () => {
+    const hodToken = await token();
+    const { designationId, ...withoutTitle } = base;
+    const send = (more: object) =>
+      signupSchema.safeParse({
+        ...withoutTitle,
+        email: 'untitled@hodlink.test',
+        ...more,
+      });
+    assert.equal(send({}).success, false, 'the ordinary form still asks');
+    const { requestId } = await service().request(
+      send({ hodToken }).data!,
+      'ip',
+    );
+    await service().verify(requestId, code, 'ip');
+    const list = await t.request('GET', '/account-requests', admin.token);
+    assert.equal(list.data[0].designation.id, 0);
+    const { employeeId } = await service().approve(
+      adminUserId,
+      requestId,
+      approval(),
+      asHod(),
+    );
+    const saved = await t.prisma.employee.findUniqueOrThrow({
+      where: { id: employeeId },
+    });
+    assert.equal(saved.designationId, designationId);
+  });
+
   test('an approver can still give someone from the link an ordinary login', async () => {
     const id = await confirmed('forwarded', await token());
     const { employeeId } = await service().approve(
@@ -238,7 +270,7 @@ describe('HOD link (PostgreSQL)', () => {
           lastName: 'Head',
           email: `${name}@hodlink.test`,
           departmentId,
-          designationId: base.designationId,
+          designationId: base.designationId!,
           employmentType: 'PERMANENT',
           joiningDate: new Date('2015-01-01'),
         },
@@ -262,7 +294,7 @@ describe('HOD link (PostgreSQL)', () => {
         lastName: 'Head',
         email: 'listed@hodlink.test',
         departmentId,
-        designationId: base.designationId,
+        designationId: base.designationId!,
         employmentType: 'PERMANENT',
         joiningDate: new Date('2015-01-01'),
       },
@@ -271,7 +303,15 @@ describe('HOD link (PostgreSQL)', () => {
       where: { id: otherDepartmentId },
       data: { hodEmployeeId: employee.id },
     });
-    const id = await confirmed('listed', await token());
+    base = { ...base, designationId: undefined };
+    const id = await confirmed('listed', await token()).finally(() => {
+      base = { ...base, designationId: employee.designationId };
+    });
+    assert.equal(
+      (await service().list())[0]?.designation.name,
+      'Professor',
+      'from their staff record',
+    );
     await assert.rejects(
       service().approve(adminUserId, id, undefined, {
         ...asHod(),

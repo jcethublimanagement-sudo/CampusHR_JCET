@@ -58,11 +58,15 @@ const formSchema = z.object({
     .trim()
     .regex(/^\+?[0-9 ()-]{7,20}$/, 'Enter a valid phone number.'),
   departmentId: z.string().min(1, 'Choose your department.'),
-  designationId: z.string().min(1, 'Choose your designation.'),
+  designationId: z.string(),
   password: z.string().superRefine((password, context) => {
     if (!passwordIsValid(password))
       context.addIssue({ code: 'custom', message: passwordProblem(password) });
   }),
+});
+// HODs are not asked for a designation. The approver chooses it.
+const staffFormSchema = formSchema.extend({
+  designationId: z.string().min(1, 'Choose your designation.'),
 });
 type FormValues = z.infer<typeof formSchema>;
 
@@ -246,7 +250,7 @@ function DetailsForm({
     setError,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
-    resolver: zodResolver(formSchema),
+    resolver: zodResolver(hodToken ? formSchema : staffFormSchema),
     defaultValues: {
       firstName: '',
       lastName: '',
@@ -264,7 +268,7 @@ function DetailsForm({
       ...values,
       email: values.email.toLowerCase(),
       departmentId: Number(values.departmentId),
-      designationId: Number(values.designationId),
+      designationId: hodToken ? undefined : Number(values.designationId),
       hodToken,
     };
     try {
@@ -372,46 +376,50 @@ function DetailsForm({
             />
             {fieldError('departmentId')}
           </Field>
-          <Field
-            className="sm:col-span-2"
-            data-invalid={Boolean(errors.designationId)}
-          >
-            <FieldLabel htmlFor="designationId">Designation</FieldLabel>
-            <Controller
-              control={control}
-              name="designationId"
-              render={({ field }) => (
-                <Select value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger
-                    ref={field.ref}
-                    className="w-full"
-                    {...described('designationId')}
-                  >
-                    <SelectValue placeholder="Choose your designation" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(['TEACHING', 'NON_TEACHING'] as const).map((category) => (
-                      <SelectGroup key={category}>
-                        <SelectLabel>
-                          {category === 'TEACHING'
-                            ? 'Teaching'
-                            : 'Non-teaching'}
-                        </SelectLabel>
-                        {options.designations
-                          .filter((row) => row.category === category)
-                          .map(({ id, name }) => (
-                            <SelectItem key={id} value={String(id)}>
-                              {name}
-                            </SelectItem>
-                          ))}
-                      </SelectGroup>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            />
-            {fieldError('designationId')}
-          </Field>
+          {!hodToken && (
+            <Field
+              className="sm:col-span-2"
+              data-invalid={Boolean(errors.designationId)}
+            >
+              <FieldLabel htmlFor="designationId">Designation</FieldLabel>
+              <Controller
+                control={control}
+                name="designationId"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger
+                      ref={field.ref}
+                      className="w-full"
+                      {...described('designationId')}
+                    >
+                      <SelectValue placeholder="Choose your designation" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(['TEACHING', 'NON_TEACHING'] as const).map(
+                        (category) => (
+                          <SelectGroup key={category}>
+                            <SelectLabel>
+                              {category === 'TEACHING'
+                                ? 'Teaching'
+                                : 'Non-teaching'}
+                            </SelectLabel>
+                            {options.designations
+                              .filter((row) => row.category === category)
+                              .map(({ id, name }) => (
+                                <SelectItem key={id} value={String(id)}>
+                                  {name}
+                                </SelectItem>
+                              ))}
+                          </SelectGroup>
+                        ),
+                      )}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+              {fieldError('designationId')}
+            </Field>
+          )}
         </div>
         <Field data-invalid={Boolean(errors.password)}>
           <FieldLabel htmlFor="password">Password</FieldLabel>

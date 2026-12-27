@@ -88,6 +88,9 @@ const requestSelect = {
   designation: { select: { id: true, name: true, category: true } },
 } satisfies Prisma.AccountRequestSelect;
 
+// From the HOD form, which does not ask. The approver chooses the real one.
+const NO_DESIGNATION = { id: 0, name: 'Designation not chosen' };
+
 const employeeSelect = {
   id: true,
   employeeCode: true,
@@ -96,7 +99,7 @@ const employeeSelect = {
   email: true,
   status: true,
   department: { select: { id: true, name: true } },
-  designation: { select: { name: true, category: true } },
+  designation: { select: { id: true, name: true, category: true } },
 } satisfies Prisma.EmployeeSelect;
 
 export function createSignupService(
@@ -151,13 +154,14 @@ export function createSignupService(
       select: { code: true },
     });
     if (!department) throw invalid('Choose a valid department.');
+    if (designationId === undefined) return { department };
     const designation = await db.designation.findUnique({
       where: { id: designationId },
       select: { name: true, category: true },
     });
     if (!designation || NOT_OFFERED.includes(designation.name))
       throw invalid('Choose a valid designation.');
-    return { department, designation };
+    return { department };
   }
 
   /** The new record, for someone who is not in the staff list yet. */
@@ -509,6 +513,11 @@ export function createSignupService(
         : [];
       return requests.map((request) => ({
         ...request,
+        // Not null: app 1.1.3 could not read the list at all.
+        designation:
+          request.designation ??
+          byEmail.get(request.email)?.designation ??
+          NO_DESIGNATION,
         existingEmployee: byEmail.get(request.email) ?? null,
         possibleDuplicates: byEmail.has(request.email)
           ? []

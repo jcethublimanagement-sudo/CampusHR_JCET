@@ -19,12 +19,17 @@ export const signupSchema = z
       .trim()
       .regex(/^\+?[0-9 ()-]{7,20}$/, 'Enter a valid phone number.'),
     departmentId: shape.departmentId,
-    designationId: shape.designationId,
+    // Asked for on the ordinary page only.
+    designationId: shape.designationId.optional(),
     password: newPasswordSchema,
     // From the HOD link. Left out on the ordinary page.
     hodToken: hodToken.optional(),
   })
-  .strict();
+  .strict()
+  .refine((input) => input.hodToken || input.designationId !== undefined, {
+    path: ['designationId'],
+    message: 'Choose your designation.',
+  });
 export type SignupInput = z.infer<typeof signupSchema>;
 
 export const verifySchema = z
@@ -42,7 +47,11 @@ export const approveSchema = z
     lastName: shape.lastName,
     phone: shape.phone,
     departmentId: shape.departmentId,
-    designationId: shape.designationId,
+    // The list gives id 0 when none was chosen, which app 1.1.3 sends back.
+    designationId: z
+      .number()
+      .int()
+      .positive('Choose the designation in Account requests on the website.'),
     employmentType: shape.employmentType,
     // Left blank, the approval day stands in until the record is edited.
     joiningDate: shape.joiningDate.nullish(),

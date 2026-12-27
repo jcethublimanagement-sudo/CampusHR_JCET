@@ -736,8 +736,9 @@ model AccountRequest {
   phone         String
   departmentId  Int         @map("department_id")
   department    Department  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  designationId Int         @map("designation_id")
-  designation   Designation @relation(fields: [designationId], references: [id], onDelete: Restrict)
+  // Empty for a request from the HOD link: the approver chooses it.
+  designationId Int?        @map("designation_id")
+  designation   Designation? @relation(fields: [designationId], references: [id], onDelete: Restrict)
   passwordHash  String      @map("password_hash")
   otpHash       String?     @map("otp_hash")
   otpExpiresAt  DateTime    @map("otp_expires_at")

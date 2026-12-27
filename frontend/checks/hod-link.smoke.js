@@ -104,8 +104,7 @@ async function hodFillsForm(page, width) {
   await page.getByLabel('Phone').fill('9876543210');
   await page.getByLabel('Department', { exact: true }).click();
   await page.getByRole('option', { name: 'Computer Science' }).click();
-  await page.getByLabel('Designation').click();
-  await page.getByRole('option', { name: 'Professor' }).click();
+  assert.equal(await page.getByLabel('Designation').count(), 0);
   await page
     .getByLabel('Password', { exact: true })
     .fill('Chosen-Password-123');
@@ -119,6 +118,7 @@ async function hodFillsForm(page, width) {
     sent.every((body) => body.hodToken === token),
     'a new code keeps the HOD link',
   );
+  assert.ok(!('designationId' in sent[0]));
   assert.ok(await noSideScroll(page));
 }
 
@@ -158,7 +158,9 @@ async function adminApproves(page, width) {
     ...more,
   });
   const requests = [
-    person('r1', 'Meera'),
+    person('r1', 'Meera', {
+      designation: { id: 0, name: 'Designation not chosen' },
+    }),
     person('r2', 'Listed', {
       existingEmployee: {
         employeeCode: 'JCET-ECE-004',
@@ -234,6 +236,17 @@ async function adminApproves(page, width) {
   await page.keyboard.press('Space');
   assert.ok(await box.isChecked());
   await shot(page, `focus-${width}`);
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await page.getByText('Choose a designation.').waitFor();
+  assert.equal(approvals.length, 0, 'the approver must choose the title');
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    'request-designationId',
+    'the empty box is brought into view',
+  );
+  await shot(page, `title-${width}`);
+  await page.getByLabel('Designation').click();
+  await page.getByRole('option', { name: 'Professor', exact: true }).click();
   await page.getByRole('button', { name: 'Approve' }).click();
   await page.getByText('Sunita Patil is head of this department now').waitFor();
   assert.equal(approvals[0].replacesHodId, heads[0]);
