@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import bcrypt from 'bcrypt';
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createPrismaAuthRepository } from '../../src/modules/auth/auth.repository.js';
 import { SIGN_IN_WINDOW_MS } from '../../src/modules/auth/auth.service.js';
 import { password, startTestApp } from './helpers.js';
@@ -54,6 +55,107 @@ describe('own password change (PostgreSQL)', () => {
       .id;
   });
   after(() => t.stop());
+
+  test('a renewal that cannot save the new session leaves the old one usable', async () => {
+    const { cookie } = await signIn(password);
+    const old = await t.prisma.refreshSession.findFirstOrThrow({
+      where: { userId, revokedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+    const { authVersion } = await t.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+    });
+    // Fails after the old session is revoked, inside the same transaction.
+    const failing = t.prisma.$extends({
+      query: {
+        refreshSession: {
+          create() {
+            throw new Error('database down');
+          },
+        },
+      },
+    }) as unknown as PrismaClient;
+    await assert.rejects(
+      createPrismaAuthRepository(failing).createSession(
+        {
+          userId,
+          authVersion,
+          tokenHash: 'f'.repeat(64),
+          expiresAt: old.expiresAt,
+          persistent: false,
+        },
+        { id: old.id, at: new Date() },
+      ),
+      /database down/,
+    );
+    const after = await t.prisma.refreshSession.findUniqueOrThrow({
+      where: { id: old.id },
+    });
+    assert.equal(after.revokedAt, null);
+    // Two renewals at once: one wins, and the other changes nothing.
+    const statuses = await Promise.all([refresh(cookie), refresh(cookie)]);
+    assert.deepEqual(statuses.map(({ status }) => status).sort(), [200, 409]);
+  });
+
+  test('a renewal whose save is not confirmed is checked, never guessed', async () => {
+    const { authVersion } = await t.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+    });
+    /** The commit answers with an error, whether or not it saved. */
+    const lostReply = (outcome: 'saved' | 'check fails' | 'rolled back') =>
+      new Proxy(t.prisma, {
+        get(target, key) {
+          if (key === '$transaction')
+            return async (
+              work: Parameters<PrismaClient['$transaction']>[0],
+            ) => {
+              await target.$transaction(async (tx) => {
+                await work(tx);
+                if (outcome === 'rolled back') throw new Error('rolled back');
+              });
+              throw new Error('connection reset');
+            };
+          if (key === 'refreshSession' && outcome === 'check fails')
+            return {
+              findUnique: async () => Promise.reject(new Error('down')),
+            };
+          return Reflect.get(target, key);
+        },
+      });
+    for (const outcome of ['saved', 'check fails', 'rolled back'] as const) {
+      await signIn(password);
+      const old = await t.prisma.refreshSession.findFirstOrThrow({
+        where: { userId, revokedAt: null },
+        orderBy: { createdAt: 'desc' },
+      });
+      const tokenHash = { saved: 'c', 'check fails': 'd', 'rolled back': 'e' }[
+        outcome
+      ].repeat(64);
+      const renewal = createPrismaAuthRepository(
+        lostReply(outcome),
+      ).createSession(
+        {
+          userId,
+          authVersion,
+          tokenHash,
+          expiresAt: old.expiresAt,
+          persistent: false,
+        },
+        { id: old.id, at: new Date() },
+      );
+      if (outcome === 'saved') await renewal;
+      else await assert.rejects(renewal, { code: 'RENEWAL_UNCONFIRMED' });
+      const isSaved = outcome !== 'rolled back';
+      assert.equal(
+        await t.prisma.refreshSession.count({ where: { tokenHash } }),
+        isSaved ? 1 : 0,
+      );
+      const { revokedAt } = await t.prisma.refreshSession.findUniqueOrThrow({
+        where: { id: old.id },
+      });
+      assert.equal(revokedAt !== null, isSaved);
+    }
+  });
 
   test('an old bcrypt login is upgraded, and stays signed in', async () => {
     const stored = async () =>

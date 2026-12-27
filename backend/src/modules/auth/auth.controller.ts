@@ -141,10 +141,12 @@ export function createAuthController(
       try {
         send(res, await auth.refresh(sessionToken(req), clientMeta(req)));
       } catch (error) {
-        // A concurrent refresh already set a newer cookie; keep it.
+        // After a server fault the cookie still works, and a concurrent refresh
+        // has already set a newer one. Any other answer ends the session.
         if (
           !native &&
-          !(error instanceof HttpError && error.code === 'REFRESH_IN_PROGRESS')
+          error instanceof HttpError &&
+          error.code !== 'REFRESH_IN_PROGRESS'
         ) {
           res.clearCookie(REFRESH_COOKIE, cookieOptions);
         }

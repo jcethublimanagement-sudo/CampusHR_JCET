@@ -60,11 +60,11 @@ const payload = (suffix = 'a', extra = {}) => ({
 const json = (body, status = 200) => globalThis.Response.json(body, { status });
 const ended = () =>
   json({ error: { code: 'SESSION_EXPIRED', message: 'Sign in again.' } }, 401);
-/** The app checks /health before it spends a refresh token; keep that answer out of the counts. */
+/** The app checks /ready before it spends a refresh token; keep that answer out of the counts. */
 const mockServer = (handler) => {
   const inner = mock.fn(handler);
   mock.method(globalThis, 'fetch', async (url, init) =>
-    url === `${api}/health` ? json({ status: 'ok' }) : inner(url, init),
+    url === `${api}/ready` ? json({ status: 'ready' }) : inner(url, init),
   );
   return inner;
 };
@@ -130,11 +130,12 @@ test('Remember me off clears an earlier saved credential and does not restore af
 });
 
 test('expired, rejected and lost-reply restoration never publishes a saved user', async () => {
-  for (const status of [401, 409, 500, 'lost reply']) {
+  for (const status of [401, 409, 500, 503, 'lost reply']) {
     values.set(key, saved());
     const s = await load();
     const fetch = mockServer(async () => {
-      if (status === 'lost reply') throw new TypeError('Network request failed');
+      if (status === 'lost reply')
+        throw new TypeError('Network request failed');
       return status === 401
         ? ended()
         : json({ error: { code: 'FAILED', message: 'Retry' } }, status);
@@ -152,6 +153,73 @@ test('expired, rejected and lost-reply restoration never publishes a saved user'
     );
     fetch.mock.restore();
   }
+});
+
+test('a server fault that spent nothing keeps the sign-in, and the next try restores it', async () => {
+  for (const [status, code, message] of [
+    [500, 'INTERNAL_ERROR', /having a problem/],
+    [429, 'TOO_MANY_REQUESTS', /Wait a minute/],
+  ]) {
+    values.set(key, saved());
+    const s = await load();
+    let healthy = false;
+    const sent = [];
+    mockServer(async (url, init) => {
+      if (!url.endsWith('/native/refresh')) return ended();
+      sent.push(JSON.parse(init.body).refreshToken);
+      return healthy
+        ? json(payload('b'))
+        : json({ error: { code, message: 'Wait a minute.' } }, status);
+    });
+    await s.restoreSession();
+    assert.equal(s.getSession().status, 'offline');
+    assert.match(s.getSession().error, message);
+    assert.equal(JSON.parse(values.get(key)).refreshToken, 'a'.repeat(43));
+    healthy = true;
+    await s.restoreSession();
+    assert.equal(s.getSession().status, 'signedIn');
+    assert.deepEqual(sent, ['a'.repeat(43), 'a'.repeat(43)]);
+    // While signed in, the request fails but the person stays signed in.
+    healthy = false;
+    await assert.rejects(s.apiFetch('/leave/types'), message);
+    assert.equal(s.getSession().status, 'signedIn');
+    assert.equal(JSON.parse(values.get(key)).refreshToken, 'b'.repeat(43));
+  }
+});
+
+test('a password form is told when the renewal before it failed, so nothing was changed', async () => {
+  const s = await load();
+  let passwords = 0;
+  mockServer(async (url) => {
+    if (url.endsWith('/native/login'))
+      return json(payload('a', { expiresIn: 0.001 }));
+    if (url.endsWith('/native/password')) passwords++;
+    return json({ error: { code: 'INTERNAL_ERROR', message: 'x' } }, 500);
+  });
+  await login(s);
+  await new Promise((resolve) => globalThis.setTimeout(resolve, 5));
+  await assert.rejects(
+    s.changeOwnPassword('Old-password-1!', 'New-password-1!'),
+    (error) => error instanceof s.SessionKeptError,
+  );
+  assert.equal(passwords, 0);
+  assert.equal(s.getSession().status, 'signedIn');
+});
+
+test('a slow or broken database stops the renewal before the sign-in is spent', async () => {
+  values.set(key, saved());
+  const s = await load();
+  let refreshes = 0;
+  mock.method(globalThis, 'fetch', async (url) => {
+    if (url === `${api}/ready`) return json({ status: 'unavailable' }, 503);
+    refreshes++;
+    return json(payload('b'));
+  });
+  await s.restoreSession();
+  assert.equal(s.getSession().status, 'offline');
+  assert.match(s.getSession().error, /having a problem/);
+  assert.equal(refreshes, 0);
+  assert.ok(values.has(key));
 });
 
 test('corrupt or different-server storage is discarded without sending its token', async () => {
@@ -474,16 +542,23 @@ test('signing directly into another account revokes the previous native session 
 });
 
 test('native password change binds the current refresh credential, confirms 204 and retains session', async () => {
-  const s = await load(); const calls = [];
+  const s = await load();
+  const calls = [];
   mockServer(async (url, init) => {
     if (url.endsWith('/native/login')) return json(payload());
-    calls.push({ url, init }); return new globalThis.Response(null, { status: 204 });
+    calls.push({ url, init });
+    return new globalThis.Response(null, { status: 204 });
   });
-  await login(s); await s.changeOwnPassword('old-test-only', 'new-test-only-password');
+  await login(s);
+  await s.changeOwnPassword('old-test-only', 'new-test-only-password');
   assert.equal(calls[0].url, `${api}/auth/native/password`);
   assert.equal(calls[0].init.headers.Authorization, 'Bearer access-a');
   assert.equal(calls[0].init.credentials, 'omit');
-  assert.deepEqual(JSON.parse(calls[0].init.body), { currentPassword: 'old-test-only', newPassword: 'new-test-only-password', refreshToken: 'a'.repeat(43) });
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    currentPassword: 'old-test-only',
+    newPassword: 'new-test-only-password',
+    refreshToken: 'a'.repeat(43),
+  });
   assert.equal(s.getSession().status, 'signedIn');
   assert.ok(!values.get(key).includes('password'));
   assert.throws(() => s.validateNewPassword('short'));
@@ -491,30 +566,47 @@ test('native password change binds the current refresh credential, confirms 204 
   s.validateNewPassword('😀'.repeat(18));
 });
 test('password change refreshes a 401 once with rotated credential; uncertain responses never claim success', async () => {
-  const s = await load(); let attempts = 0, refreshes = 0;
+  const s = await load();
+  let attempts = 0,
+    refreshes = 0;
   mockServer(async (url, init) => {
     if (url.endsWith('/native/login')) return json(payload());
-    if (url.endsWith('/native/refresh')) { refreshes++; return json(payload('b')); }
+    if (url.endsWith('/native/refresh')) {
+      refreshes++;
+      return json(payload('b'));
+    }
     attempts++;
     if (attempts === 1) return ended();
     assert.equal(JSON.parse(init.body).refreshToken, 'b'.repeat(43));
     return new globalThis.Response(null, { status: 204 });
   });
-  await login(s); await s.changeOwnPassword('old-test-only', 'new-test-only-password');
-  assert.equal(attempts, 2); assert.equal(refreshes, 1);
+  await login(s);
+  await s.changeOwnPassword('old-test-only', 'new-test-only-password');
+  assert.equal(attempts, 2);
+  assert.equal(refreshes, 1);
   mockServer(async () => json({}));
-  await assert.rejects(s.changeOwnPassword('old-test-only', 'new-test-only-password'), /not confirmed/);
+  await assert.rejects(
+    s.changeOwnPassword('old-test-only', 'new-test-only-password'),
+    /not confirmed/,
+  );
 });
 test('web password changes use HttpOnly cookie contract and no native refresh field', async () => {
-  platform.OS = 'web'; const s = await load(); let body;
+  platform.OS = 'web';
+  const s = await load();
+  let body;
   mockServer(async (url, init) => {
-    if (url.endsWith('/auth/login')) return json(payload('a', { refreshToken: undefined }));
-    assert.equal(url, `${api}/auth/password`); assert.equal(init.credentials, 'include'); body = JSON.parse(init.body); return new globalThis.Response(null, { status: 204 });
+    if (url.endsWith('/auth/login'))
+      return json(payload('a', { refreshToken: undefined }));
+    assert.equal(url, `${api}/auth/password`);
+    assert.equal(init.credentials, 'include');
+    body = JSON.parse(init.body);
+    return new globalThis.Response(null, { status: 204 });
   });
-  await login(s); await s.changeOwnPassword('old-test-only', 'new-test-only-password');
-  assert.equal(body.refreshToken, undefined); assert.equal(secureCalls, 0);
+  await login(s);
+  await s.changeOwnPassword('old-test-only', 'new-test-only-password');
+  assert.equal(body.refreshToken, undefined);
+  assert.equal(secureCalls, 0);
 });
-
 
 test('opening the app without a connection keeps the saved sign-in, sends no refresh, and Retry restores it', async () => {
   for (const health of [
@@ -528,8 +620,8 @@ test('opening the app without a connection keeps the saved sign-in, sends no ref
     let online = false;
     let refreshes = 0;
     mock.method(globalThis, 'fetch', async (url) => {
-      if (url === `${api}/health`)
-        return online ? json({ status: 'ok' }) : health();
+      if (url === `${api}/ready`)
+        return online ? json({ status: 'ready' }) : health();
       assert.ok(url.endsWith('/native/refresh'));
       refreshes++;
       return json(payload('b'));
@@ -567,7 +659,7 @@ test('losing the connection while signed in does not end the session', async () 
   mockServer(async () => json(payload()));
   await login(s);
   mock.method(globalThis, 'fetch', async (url) => {
-    if (url.endsWith('/health')) throw new TypeError('Network request failed');
+    if (url.endsWith('/ready')) throw new TypeError('Network request failed');
     assert.ok(!url.endsWith('/refresh'));
     return ended();
   });

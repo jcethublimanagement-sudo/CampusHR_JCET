@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
-import type {
-  AuthRepository,
-  AuthSession,
-  AuthUser,
+import {
+  SessionReplacedError,
+  type AuthRepository,
+  type AuthSession,
+  type AuthUser,
 } from '../src/modules/auth/auth.repository.js';
 
 type StoredUser = Omit<AuthUser, 'employeeId' | 'departmentId'> &
@@ -44,7 +45,16 @@ export function createMemoryAuthRepository(users: StoredUser[] = []) {
         : null;
     },
     async recordLogin() {},
-    async createSession({ userId, tokenHash, expiresAt, persistent }) {
+    async createSession(
+      { userId, tokenHash, expiresAt, persistent },
+      replaces,
+    ) {
+      if (replaces) {
+        const old = sessions.find((session) => session.id === replaces.id);
+        if (!old || old.revokedAt || old.expiresAt <= replaces.at)
+          throw new SessionReplacedError();
+        old.revokedAt = replaces.at;
+      }
       sessions.push({
         id: randomUUID(),
         userId,
@@ -58,12 +68,6 @@ export function createMemoryAuthRepository(users: StoredUser[] = []) {
       return (
         sessions.find((session) => session.tokenHash === tokenHash) ?? null
       );
-    },
-    async revokeSession(id, at) {
-      const session = sessions.find((candidate) => candidate.id === id);
-      if (!session || session.revokedAt) return false;
-      session.revokedAt = at;
-      return true;
     },
     async endSession(id, at) {
       const session = sessions.find((candidate) => candidate.id === id);

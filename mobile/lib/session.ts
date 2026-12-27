@@ -28,7 +28,7 @@ const savedSchema = z
   .strict();
 export type AuthUser = z.infer<typeof userSchema>;
 export interface SessionState {
-  /** 'offline': a saved sign-in is kept, but the server cannot be reached. */
+  /** 'offline': a saved sign-in is kept, but the server cannot renew it now. */
   status: 'loading' | 'signedIn' | 'signedOut' | 'offline';
   accessToken: string | null;
   user: AuthUser | null;
@@ -46,11 +46,20 @@ export class ApiError extends Error {
 /** The server did not answer in time. A write may still have been saved. */
 export class TimeoutError extends Error {}
 const NO_CONNECTION = 'No connection. Check your signal and try again.';
-/** Nothing was sent, so the session is still good. */
-class OfflineError extends Error {
-  constructor() {
-    super(NO_CONNECTION);
-  }
+const SERVER_FAULT = 'CampusHR is having a problem. Try again in a minute.';
+/** The refresh token was not spent, so the session is still good. */
+export class SessionKeptError extends Error {}
+/**
+ * The server's own codes for a renewal that changed nothing. Any other failure
+ * may have spent the token, and sending a spent one ends every session.
+ */
+function keptSession(error: unknown) {
+  if (!(error instanceof ApiError)) return undefined;
+  if (error.status === 429 && error.code === 'TOO_MANY_REQUESTS')
+    return new SessionKeptError(error.message, { cause: error });
+  if (error.status === 500 && error.code === 'INTERNAL_ERROR')
+    return new SessionKeptError(SERVER_FAULT, { cause: error });
+  return undefined;
 }
 /** Android's own text for a failed request names Java classes and the server. */
 async function send(url: string, init: RequestInit) {
@@ -67,7 +76,7 @@ async function send(url: string, init: RequestInit) {
   }
 }
 const REQUEST_TIMEOUT_MS = 20_000;
-const HEALTH_TIMEOUT_MS = 10_000;
+const READY_TIMEOUT_MS = 10_000;
 const listeners = new Set<() => void>();
 let state: SessionState = {
   status: 'loading',
@@ -163,22 +172,27 @@ async function authPost(
   }
 }
 /**
- * Asks the public health page before a refresh token is spent. A lost refresh
- * reply forces a new sign-in, so do not send one without a working connection.
+ * Asks the public readiness page, which also tries the database, before a
+ * refresh token is spent. A lost refresh reply forces a new sign-in, so do not
+ * send one without a working connection and server.
  */
-async function checkConnection() {
+async function checkServer() {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), READY_TIMEOUT_MS);
   try {
-    const response = await fetch(`${API_BASE_URL}/health`, {
+    const response = await fetch(`${API_BASE_URL}/ready`, {
       credentials: 'omit',
       signal: controller.signal,
     });
     // A Wi-Fi sign-in page can also answer 200, but not with this.
     const body = (await response.json()) as { status?: unknown } | null;
-    if (!response.ok || body?.status !== 'ok') throw new OfflineError();
-  } catch {
-    throw new OfflineError();
+    if (body?.status === 'unavailable')
+      throw new SessionKeptError(SERVER_FAULT);
+    if (!response.ok || body?.status !== 'ready')
+      throw new SessionKeptError(NO_CONNECTION);
+  } catch (error) {
+    if (error instanceof SessionKeptError) throw error;
+    throw new SessionKeptError(NO_CONNECTION, { cause: error });
   } finally {
     clearTimeout(timeout);
   }
@@ -281,16 +295,18 @@ export function refreshSession(): Promise<void> {
       if (native && !token)
         throw new Error('Your session has ended. Sign in again.');
       if (native) {
-        await checkConnection();
+        await checkServer();
         if (own !== epoch) throw new Error('Session changed. Sign in again.');
       }
-      await accept(
-        await authPost('refresh', native ? { refreshToken: token } : undefined),
-        own,
-        persist,
-      );
+      const renewed = await authPost(
+        'refresh',
+        native ? { refreshToken: token } : undefined,
+      ).catch((error: unknown) => {
+        throw keptSession(error) ?? error;
+      });
+      await accept(renewed, own, persist);
     } catch (error) {
-      if (own === epoch && !(error instanceof OfflineError))
+      if (own === epoch && !(error instanceof SessionKeptError))
         await invalidate(
           error instanceof ApiError && error.status === 401
             ? 'Your session has ended. Sign in again.'
@@ -334,7 +350,7 @@ export function restoreSession(): Promise<void> {
       await refreshSession();
     } catch (error) {
       if (own !== epoch) return;
-      if (error instanceof OfflineError)
+      if (error instanceof SessionKeptError)
         publish({
           status: 'offline',
           accessToken: null,
