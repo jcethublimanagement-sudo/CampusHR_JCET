@@ -21,12 +21,19 @@ export interface SignupInput {
   departmentId: number;
   designationId: number;
   password: string;
+  /** From the HOD link. */
+  hodToken?: string;
 }
 
-export async function signupOptions() {
-  return z
-    .object({ data: optionsSchema })
-    .parse(await apiRequest('/auth/signup/options')).data;
+export async function signupOptions(hodToken?: string) {
+  return z.object({ data: optionsSchema }).parse(
+    hodToken === undefined
+      ? await apiRequest('/auth/signup/options')
+      : await apiRequest('/auth/signup/hod-options', {
+          method: 'POST',
+          body: { token: hodToken },
+        }),
+  ).data;
 }
 
 /** Saves the details and emails a six-digit code. */

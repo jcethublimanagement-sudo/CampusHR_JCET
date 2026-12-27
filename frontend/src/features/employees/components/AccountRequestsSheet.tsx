@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ChevronRight, LoaderCircle } from 'lucide-react';
@@ -30,6 +30,7 @@ import {
   rejectAccountRequest,
   type AccountRequest,
   type ApprovalInput,
+  type HodDecision,
 } from '../api/account-requests';
 import { useAccountRequests } from '../hooks/useAccountRequests';
 import {
@@ -37,6 +38,8 @@ import {
   DesignationSelect,
   EmploymentTypeSelect,
 } from './PostSelects';
+import { HodChoice, useDepartment } from './HodChoice';
+import { HodLink } from './HodLink';
 import { SignupSwitch } from './SignupSwitch';
 
 const formSchema = z.object({
@@ -102,7 +105,12 @@ export function AccountRequestsSheet({
           </SheetDescription>
         </SheetHeader>
         <div className="flex flex-col gap-5 px-4 pb-6">
-          {!chosen && <SignupSwitch />}
+          {!chosen && (
+            <>
+              <SignupSwitch />
+              <HodLink />
+            </>
+          )}
           {chosen ? (
             <Review
               key={chosen.id}
@@ -147,6 +155,7 @@ export function AccountRequestsSheet({
                         {request.designation.name}, {request.department.code}
                       </span>
                     </span>
+                    {request.forHod && <Badge>HOD</Badge>}
                     {request.existingEmployee && (
                       <Badge variant="outline">In staff list</Badge>
                     )}
@@ -181,15 +190,20 @@ function Review({
       ),
     );
   const approve = useMutation({
-    mutationFn: (input?: ApprovalInput) =>
-      approveAccountRequest(request.id, input),
-    onSuccess: ({ employeeCode }) => {
+    mutationFn: ({ input, hod }: Approval) =>
+      approveAccountRequest(request.id, input, hod),
+    onSuccess: ({ employeeCode }, { hod }) => {
       toast.success(
-        `${nameOf(request)} can now sign in as ${employeeCode}. Tell them, because no email is sent.`,
+        `${nameOf(request)} can now sign in as ${employeeCode}${hod?.asHod ? ' with HOD access' : ''}. Tell them, because no email is sent.`,
       );
       onBack();
       void refresh();
     },
+    // Shows the new head or department, so it can be checked and approved again.
+    onError: (error) =>
+      error instanceof ApiError && error.code === 'HOD_CHANGED'
+        ? refresh()
+        : undefined,
   });
 
   return (
@@ -211,10 +225,11 @@ function Review({
         />
       ) : request.existingEmployee ? (
         <ExistingEmployee
+          request={request}
           employee={request.existingEmployee}
           isSaving={approve.isPending}
           problem={approve.isError ? errorText(approve.error) : undefined}
-          onApprove={() => approve.mutate(undefined)}
+          onApprove={approve.mutate}
           onReject={() => setIsRejecting(true)}
         />
       ) : (
@@ -222,12 +237,18 @@ function Review({
           request={request}
           isSaving={approve.isPending}
           problem={approve.isError ? errorText(approve.error) : undefined}
-          onApprove={(input) => approve.mutate(input)}
+          onApprove={approve.mutate}
           onReject={() => setIsRejecting(true)}
         />
       )}
     </div>
   );
+}
+
+interface Approval {
+  /** Left out for someone already in the staff list. */
+  input?: ApprovalInput;
+  hod?: HodDecision;
 }
 
 interface DecisionProps {
@@ -267,13 +288,18 @@ function DecisionButtons({
 
 /** Already imported: approving only gives them a login. */
 function ExistingEmployee({
+  request,
   employee,
   onApprove,
   ...decision
 }: DecisionProps & {
+  request: AccountRequest;
   employee: NonNullable<AccountRequest['existingEmployee']>;
-  onApprove: () => void;
+  onApprove: (approval: Approval) => void;
 }) {
+  const isSameDepartment = request.department.id === employee.department.id;
+  const [asHod, setAsHod] = useState(isSameDepartment);
+  const department = useDepartment(employee.department.id);
   return (
     <>
       <div className="flex flex-col gap-1 rounded-xl border p-4 text-sm">
@@ -287,14 +313,43 @@ function ExistingEmployee({
       <p className="text-sm text-muted-foreground">
         {employee.status === 'ARCHIVED'
           ? 'This staff record uses the same email but is archived, so it can’t be given a login. Reject the request and ask them to use a different email.'
-          : 'This email is already in the staff list. Approving gives this person an ordinary staff login and leaves their record as it is. For an HOD, change the login’s role afterwards.'}
+          : 'This email is already in the staff list. Approving gives this person a login and leaves their record as it is.'}
       </p>
+      {request.forHod && employee.status === 'ACTIVE' && !isSameDepartment && (
+        <p className="rounded-xl border border-destructive/40 p-4 text-sm">
+          They asked to head {request.department.name}, but their staff record
+          is in {employee.department.name}. If the record is wrong, correct its
+          department first, then come back.
+        </p>
+      )}
+      {request.forHod && employee.status === 'ACTIVE' && (
+        <HodChoice
+          name={nameOf(employee)}
+          employeeCode={employee.employeeCode}
+          department={department}
+          checked={asHod}
+          disabled={decision.isSaving}
+          onChange={setAsHod}
+        />
+      )}
       <DecisionButtons
         {...decision}
         approve={
           employee.status === 'ARCHIVED'
             ? undefined
-            : { type: 'button', onClick: onApprove }
+            : {
+                type: 'button',
+                onClick: () =>
+                  onApprove({
+                    hod: request.forHod
+                      ? {
+                          asHod,
+                          hodDepartmentId: employee.department.id,
+                          replacesHodId: department?.hod?.id ?? null,
+                        }
+                      : undefined,
+                  }),
+              }
         }
       />
     </>
@@ -307,8 +362,9 @@ function ApprovalForm({
   ...decision
 }: DecisionProps & {
   request: AccountRequest;
-  onApprove: (input: ApprovalInput) => void;
+  onApprove: (approval: Approval) => void;
 }) {
+  const [asHod, setAsHod] = useState(true);
   const {
     register,
     control,
@@ -328,6 +384,8 @@ function ApprovalForm({
       biometricPin: '',
     },
   });
+  const departmentId = Number(useWatch({ control, name: 'departmentId' }));
+  const department = useDepartment(departmentId);
   const submit = handleSubmit((values, event) => {
     // A half-typed date reads as blank, so it would be saved as today.
     const form = event?.target as HTMLFormElement;
@@ -338,12 +396,21 @@ function ApprovalForm({
         { shouldFocus: true },
       );
     onApprove({
-      ...values,
-      phone: values.phone || null,
-      joiningDate: values.joiningDate || null,
-      biometricPin: values.biometricPin || null,
-      departmentId: Number(values.departmentId),
-      designationId: Number(values.designationId),
+      input: {
+        ...values,
+        phone: values.phone || null,
+        joiningDate: values.joiningDate || null,
+        biometricPin: values.biometricPin || null,
+        departmentId: Number(values.departmentId),
+        designationId: Number(values.designationId),
+      },
+      hod: request.forHod
+        ? {
+            asHod,
+            hodDepartmentId: departmentId,
+            replacesHodId: department?.hod?.id ?? null,
+          }
+        : undefined,
     });
   });
   const fieldError = (name: keyof FormValues) =>
@@ -393,7 +460,8 @@ function ApprovalForm({
     <form onSubmit={submit} noValidate className="flex flex-col gap-5">
       <p className="text-sm text-muted-foreground">
         Check what they entered, then approve. CampusHR gives them the next
-        employee ID and an ordinary staff login.
+        employee ID and {request.forHod ? 'a login' : 'an ordinary staff login'}
+        .
       </p>
       {request.possibleDuplicates.length > 0 && (
         <div className="flex flex-col gap-1 rounded-xl border border-destructive/40 p-4 text-sm">
@@ -449,6 +517,15 @@ function ApprovalForm({
         {choice('employmentType', 'Employment type', EmploymentTypeSelect)}
         {text('phone', 'Phone')}
       </div>
+      {request.forHod && (
+        <HodChoice
+          name={nameOf(request)}
+          department={department}
+          checked={asHod}
+          disabled={decision.isSaving}
+          onChange={setAsHod}
+        />
+      )}
       <DecisionButtons {...decision} approve={{ type: 'submit' }} />
     </form>
   );
@@ -513,7 +590,9 @@ function RejectForm({
           onChange={(event) => setReason(event.target.value)}
         />
         <FieldDescription id="reject-reason-hint">
-          Emailed to them. They can send a new request.
+          {request.forHod
+            ? 'Emailed to them. They can use the HOD link again.'
+            : 'Emailed to them. They can send a new request.'}
         </FieldDescription>
         {problem && <FieldError id="reject-reason-error">{problem}</FieldError>}
       </Field>

@@ -8,6 +8,8 @@ const accountRequestSchema = z.object({
   lastName: z.string(),
   email: z.string(),
   phone: z.string(),
+  // Came through the HOD link.
+  forHod: z.boolean(),
   verifiedAt: z.string(),
   department: z.object({ id: z.number(), code: z.string(), name: z.string() }),
   designation: z.object({ id: z.number(), name: z.string() }),
@@ -18,7 +20,7 @@ const accountRequestSchema = z.object({
       firstName: z.string(),
       lastName: z.string(),
       status: z.enum(['ACTIVE', 'ARCHIVED']),
-      department: z.object({ name: z.string() }),
+      department: z.object({ id: z.number(), name: z.string() }),
       designation: z.object({ name: z.string() }),
     })
     .nullable(),
@@ -43,6 +45,15 @@ export interface ApprovalInput {
   employmentType: Employee['employmentType'];
   joiningDate: string | null;
   biometricPin: string | null;
+}
+
+/** Sent only for a request from the HOD link. */
+export interface HodDecision {
+  asHod: boolean;
+  /** The department shown to the approver. */
+  hodDepartmentId: number;
+  /** The head shown to the approver, whom this person replaces. */
+  replacesHodId: string | null;
 }
 
 export async function listAccountRequests() {
@@ -70,12 +81,36 @@ export async function setSignupSwitch(open: boolean) {
   ).data;
 }
 
+const hodLinkSchema = z.object({ token: z.string(), expiresAt: z.string() });
+
+/** The link HODs can use now, or null. */
+export async function readHodLink() {
+  return z
+    .object({ data: hodLinkSchema.nullable() })
+    .parse(await apiRequest('/account-requests/hod-link')).data;
+}
+
+export async function createHodLink() {
+  return z
+    .object({ data: hodLinkSchema })
+    .parse(await apiRequest('/account-requests/hod-link', { method: 'POST' }))
+    .data;
+}
+
+export async function turnOffHodLink() {
+  await apiRequest('/account-requests/hod-link', { method: 'DELETE' });
+}
+
 /** `input` is left out for someone already in the staff list. */
-export async function approveAccountRequest(id: string, input?: ApprovalInput) {
+export async function approveAccountRequest(
+  id: string,
+  input?: ApprovalInput,
+  hod?: HodDecision,
+) {
   return z.object({ data: z.object({ employeeCode: z.string() }) }).parse(
     await apiRequest(`/account-requests/${id}/approve`, {
       method: 'POST',
-      body: input ?? {},
+      body: { ...input, ...hod },
     }),
   ).data;
 }

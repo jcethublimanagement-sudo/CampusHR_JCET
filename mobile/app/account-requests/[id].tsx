@@ -147,7 +147,11 @@ function Review({ request }: { request: AccountRequest }) {
       <>
         <Input
           label="Reason"
-          helperText="Emailed to them. They can send a new request."
+          helperText={
+            request.forHod
+              ? 'Emailed to them. They can use the HOD link again.'
+              : 'Emailed to them. They can send a new request.'
+          }
           value={reason}
           onChangeText={(value) => {
             setReason(value);
@@ -191,6 +195,15 @@ function Review({ request }: { request: AccountRequest }) {
 
   return (
     <>
+      {request.forHod && existing?.status !== 'ARCHIVED' && (
+        <View style={styles.warning}>
+          <Text style={styles.heading}>They used the HOD link</Text>
+          <Text style={styles.body}>
+            Approve this request on the website. There you see who heads the
+            department now and choose whether to make this person HOD.
+          </Text>
+        </View>
+      )}
       {existing ? (
         <>
           <Facts
@@ -203,7 +216,7 @@ function Review({ request }: { request: AccountRequest }) {
           <Text style={styles.detail}>
             {existing.status === 'ARCHIVED'
               ? 'This staff record uses the same email but is archived, so it can’t be given a login. Reject the request and ask them to use a different email.'
-              : 'This email is already in the staff list. Approving gives this person an ordinary staff login and leaves their record as it is. For an HOD, change the login’s role afterwards on the website.'}
+              : 'This email is already in the staff list. Approving gives this person a login and leaves their record as it is.'}
           </Text>
         </>
       ) : (
@@ -215,10 +228,12 @@ function Review({ request }: { request: AccountRequest }) {
               ['Phone', request.phone],
             ]}
           />
-          <Text style={styles.detail}>
-            If the name, department or designation is wrong, approve on the
-            website instead. You can correct it there.
-          </Text>
+          {!request.forHod && (
+            <Text style={styles.detail}>
+              If the name, department or designation is wrong, approve on the
+              website instead. You can correct it there.
+            </Text>
+          )}
           {request.possibleDuplicates.length > 0 && (
             <View style={styles.warning}>
               <Text style={styles.heading}>
@@ -236,48 +251,52 @@ function Review({ request }: { request: AccountRequest }) {
               </Text>
             </View>
           )}
-          <View style={styles.field}>
-            <Text style={styles.heading}>Employment type</Text>
-            <SegmentedControl
-              label="Employment type"
-              options={EMPLOYMENT_TYPES}
-              value={employmentType}
-              onChange={setEmploymentType}
-            />
-          </View>
-          <View style={styles.field}>
-            <DateField
-              label="Joining date (optional)"
-              value={joiningDate}
-              onChangeText={setJoiningDate}
-              disabled={saving}
-            />
-            <Text style={styles.detail}>
-              If blank, today’s date is used. Leave and certificates depend on
-              it.
-            </Text>
-            {!!joiningDate && (
-              <Button
-                variant="text"
-                style={styles.clear}
-                onPress={() => setJoiningDate('')}
-              >
-                Clear date
-              </Button>
-            )}
-          </View>
-          <Input
-            label="Machine ID (optional)"
-            helperText="Their ID on the eSSL machine. Punches aren’t saved without it."
-            value={biometricPin}
-            onChangeText={(value) => {
-              setBiometricPin(value);
-              setFieldError('');
-            }}
-            error={fieldError}
-            maxLength={32}
-            disabled={saving}
-          />
+          {!request.forHod && (
+            <>
+              <View style={styles.field}>
+                <Text style={styles.heading}>Employment type</Text>
+                <SegmentedControl
+                  label="Employment type"
+                  options={EMPLOYMENT_TYPES}
+                  value={employmentType}
+                  onChange={setEmploymentType}
+                />
+              </View>
+              <View style={styles.field}>
+                <DateField
+                  label="Joining date (optional)"
+                  value={joiningDate}
+                  onChangeText={setJoiningDate}
+                  disabled={saving}
+                />
+                <Text style={styles.detail}>
+                  If blank, today’s date is used. Leave and certificates depend
+                  on it.
+                </Text>
+                {!!joiningDate && (
+                  <Button
+                    variant="text"
+                    style={styles.clear}
+                    onPress={() => setJoiningDate('')}
+                  >
+                    Clear date
+                  </Button>
+                )}
+              </View>
+              <Input
+                label="Machine ID (optional)"
+                helperText="Their ID on the eSSL machine. Punches aren’t saved without it."
+                value={biometricPin}
+                onChangeText={(value) => {
+                  setBiometricPin(value);
+                  setFieldError('');
+                }}
+                error={fieldError}
+                maxLength={32}
+                disabled={saving}
+              />
+            </>
+          )}
         </>
       )}
       {!!problem && (
@@ -298,7 +317,7 @@ function Review({ request }: { request: AccountRequest }) {
         >
           Reject
         </Button>
-        {existing?.status !== 'ARCHIVED' && (
+        {!request.forHod && existing?.status !== 'ARCHIVED' && (
           <Button style={styles.action} loading={saving} onPress={approve}>
             Approve
           </Button>

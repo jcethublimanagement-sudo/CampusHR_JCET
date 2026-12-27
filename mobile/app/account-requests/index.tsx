@@ -61,7 +61,7 @@ export default function AccountRequests() {
             <ProfileListRow
               key={request.id}
               label={`${request.firstName} ${request.lastName}`}
-              detail={`${request.designation.name}, ${request.department.code}${request.existingEmployee ? ' · In staff list' : ''}`}
+              detail={`${request.designation.name}, ${request.department.code}${request.forHod ? ' · HOD' : ''}${request.existingEmployee ? ' · In staff list' : ''}`}
               icon="profile"
               last={index === query.data.length - 1}
               onPress={() =>

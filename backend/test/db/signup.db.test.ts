@@ -124,7 +124,9 @@ describe('create account (PostgreSQL)', () => {
     codes.length = notices.length = alerts.length = 0;
     mailIsDown = false;
     await t.prisma.accountRequest.deleteMany();
-    await t.prisma.institutionConfig.deleteMany({ where: { id: 'signup' } });
+    await t.prisma.institutionConfig.deleteMany({
+      where: { id: { in: ['signup', 'hod-link'] } },
+    });
     await t.prisma.passwordResetThrottle.deleteMany();
     // Files share one database: password-reset leaves unsent emails behind.
     await t.prisma.passwordResetChallenge.deleteMany();
