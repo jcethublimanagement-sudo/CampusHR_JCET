@@ -1,10 +1,9 @@
+import { hashPassword } from '../../common/password-hash.js';
 import { randomInt, randomUUID } from 'node:crypto';
-import bcrypt from 'bcrypt';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { HttpError } from '../../common/http-error.js';
 import { writeAudit } from '../../common/audit.js';
 import type { PasswordNotice } from '../email/password-notice.js';
-import { BCRYPT_COST } from './auth.service.js';
 import {
   openResetMail,
   sealResetMail,
@@ -217,7 +216,7 @@ export function createPasswordResetService(
           ),
         { timeout: 20000, maxWait: 10000 },
       );
-      const hash = await bcrypt.hash(newPassword, BCRYPT_COST);
+      const hash = await hashPassword(newPassword);
       const changed = await prisma.$transaction(
         async (tx) => {
           // The login first, as when its email changes, so the two cannot lock

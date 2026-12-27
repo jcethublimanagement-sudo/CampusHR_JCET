@@ -1,6 +1,6 @@
 # Backend
 
-Node.js, Express 5, TypeScript, PostgreSQL, Prisma 7, Zod, JWT and bcrypt. In
+Node.js, Express 5, TypeScript, PostgreSQL, Prisma 7, Zod, JWT and Argon2id. In
 production it runs as one Vercel function, so there are no workers, live
 connections or stored files. See [ARCHITECTURE.md](../shared/ARCHITECTURE.md).
 

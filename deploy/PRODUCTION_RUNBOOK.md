@@ -108,7 +108,7 @@ Set Node.js Version to **`24.x`** in **Vercel → Settings → General**, align 
 | `MOBILE_APK_URL` | Optional | HTTPS download link surfaced in the mobile update banner when an APK is outdated |
 
 ### Vercel Firewall Auth Rate Limit (`SEC-04`)
-Because serverless instances maintain per-instance memory, add a **Vercel Firewall** rule on Request Path starting with `/api/v1/auth/` (`20 requests / 60 seconds` per IP → `Throttle 429`).
+The five-try sign-in limit is counted in the database, but the per-minute request limits are counted by each serverless instance. Add a **Vercel Firewall** rule on Request Path starting with `/api/v1/auth/` (`1000 requests / 60 seconds` per IP → `Throttle 429`). Do not set it low: the whole campus shares one public address, and every open browser renews its session on this path.
 
 ---
 

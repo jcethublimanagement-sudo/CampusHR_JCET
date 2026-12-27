@@ -172,9 +172,11 @@ Limits on the Hobby plan:
   leave attachments were removed.
 - **Password-reset mail** sends after each reset request. A failed send is
   retried by the next request, not by a timer.
-- **Sign-in failure limits are per function instance**, so they are weaker than
-  on a single server. Add a Vercel Firewall rate-limit rule on
-  `/api/v1/auth/*`.
+- **Request limits are per function instance**, so they are weaker than on a
+  single server. The five wrong passwords allowed at sign-in are counted in the
+  database and hold everywhere; a redeploy does not clear them, but 15 minutes
+  or a password reset does. Add the Vercel Firewall rule in
+  [PRODUCTION_RUNBOOK.md](deploy/PRODUCTION_RUNBOOK.md).
 
 The function runs in `fra1` (see `vercel.json`); keep it in the region nearest
 the Railway database, since every query is a round trip.
@@ -193,6 +195,6 @@ After the first deploy, create the Super Admin once from your machine, with
   support.
 - **Auth:** The production refresh cookie is `SameSite=Strict`. Vercel serves
   the web app and API from one origin. Review cookie and CORS settings before
-  splitting hosts. Auth rate limits use per-instance state; see the Hobby limits above.
+  splitting hosts. Request limits use per-instance state; see the Hobby limits above.
 - **Recovery:** If enabling self-service reset, configure and verify a supported
   email provider. Otherwise provide the approved staffed fallback.

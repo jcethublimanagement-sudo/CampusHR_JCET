@@ -45,12 +45,12 @@ the iOS simulator on this Mac.
 All initial passwords are `CampusHR@2026`. These are local demo identities with separate
 employee records and the normal role permission matrix.
 
-| Role | Login | Employee |
-| --- | --- | --- |
-| Faculty | asha.patil@jcethbl.edu.in | Asha Patil · JCET-CSE-021 |
-| HOD | hod.cse@jcethbl.edu.in | Ramesh Kulkarni · JCET-CSE-001 |
-| HR | hr-check@jcet.test | Maya Desai · JCET-HR-001 |
-| Substitute | priya.kulkarni@jcethbl.edu.in | Priya Kulkarni · JCET-CSE-022 |
+| Role       | Login                         | Employee                       |
+| ---------- | ----------------------------- | ------------------------------ |
+| Faculty    | asha.patil@jcethbl.edu.in     | Asha Patil · JCET-CSE-021      |
+| HOD        | hod.cse@jcethbl.edu.in        | Ramesh Kulkarni · JCET-CSE-001 |
+| HR         | hr-check@jcet.test            | Maya Desai · JCET-HR-001       |
+| Substitute | priya.kulkarni@jcethbl.edu.in | Priya Kulkarni · JCET-CSE-022  |
 
 The mobile Faculty/HOD workflows are retained. HR final approval uses the existing web app.
 CL/DL/RH/EL balances and Monday theory/laboratory classes are seeded for testing.

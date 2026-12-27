@@ -16,15 +16,16 @@ type StoredSession = AuthSession & { tokenHash: string };
 // In-memory AuthRepository with the same semantics as the Prisma one.
 export function createMemoryAuthRepository(users: StoredUser[] = []) {
   const sessions: StoredSession[] = [];
+  const signInAttempts = new Map<string, { count: number; startedAt: Date }>();
   const repo: AuthRepository = {
-    async findUserByIdentifier(identifier) {
+    async findLogin(identifier) {
       const id = identifier.toLowerCase();
       const user = users.find(
         (candidate) =>
           candidate.email === id ||
           candidate.employeeCode?.toLowerCase() === id,
       );
-      return user ? { employeeId: null, departmentId: null, ...user } : null;
+      return user ?? null;
     },
     async findUserById(id) {
       const user = users.find((candidate) => candidate.id === id);
@@ -38,6 +39,7 @@ export function createMemoryAuthRepository(users: StoredUser[] = []) {
             permissions: user.permissions,
             employeeId: user.employeeId ?? null,
             departmentId: user.departmentId ?? null,
+            ...(user.name && { name: user.name }),
           }
         : null;
     },
@@ -76,6 +78,23 @@ export function createMemoryAuthRepository(users: StoredUser[] = []) {
     },
     async findPasswordHash(userId) {
       return users.find((user) => user.id === userId)?.passwordHash ?? null;
+    },
+    async countSignInAttempt(key, at, windowMs) {
+      const row = signInAttempts.get(key);
+      const isOpen = row && +row.startedAt > +at - windowMs;
+      const count = isOpen ? row.count + 1 : 1;
+      signInAttempts.set(key, {
+        count,
+        startedAt: isOpen ? row.startedAt : at,
+      });
+      return count;
+    },
+    async clearSignInAttempts(key) {
+      signInAttempts.delete(key);
+    },
+    async upgradePasswordHash(userId, oldHash, newHash) {
+      const user = users.find((candidate) => candidate.id === userId);
+      if (user?.passwordHash === oldHash) user.passwordHash = newHash;
     },
     async changePassword(userId, passwordHash, keepSessionId, at, expected) {
       const user = users.find((candidate) => candidate.id === userId);

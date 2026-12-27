@@ -1,9 +1,8 @@
-import bcrypt from 'bcrypt';
+import { hashPassword } from '../../common/password-hash.js';
 import { campusDay } from '../../common/campus-time.js';
 import { HttpError } from '../../common/http-error.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { Access } from '../auth/auth.service.js';
-import { BCRYPT_COST } from '../auth/auth.service.js';
 import type { Notifier } from '../notifications/notifications.service.js';
 import { isUniqueViolation, saveWithNextNumber } from '../number-taken.js';
 import { nextEmployeeCode } from '../employees/employee.service.js';
@@ -698,10 +697,7 @@ export function createOnboardingService(
           );
         }
 
-        const passwordHash = await bcrypt.hash(
-          input.temporaryPassword,
-          BCRYPT_COST,
-        );
+        const passwordHash = await hashPassword(input.temporaryPassword);
         await assertLoginFree(candidate.email);
         userInput = {
           email: candidate.email,

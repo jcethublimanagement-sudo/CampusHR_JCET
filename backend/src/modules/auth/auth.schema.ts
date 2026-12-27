@@ -3,17 +3,18 @@ import { passwordIsValid, passwordProblem } from '@campushr/password-policy';
 
 export const loginSchema = z.object({
   // College email or employee ID (e.g. JCET-CSE-021); matching ignores case.
+  // Up then down, so look-alikes such as “ſ” cannot spell one ID several ways.
   identifier: z
     .string()
     .trim()
     .min(1)
     .max(254)
-    .transform((identifier) => identifier.toLowerCase()),
+    .transform((identifier) => identifier.toUpperCase().toLowerCase()),
   password: z.string().min(1).max(256),
   remember: z.boolean().default(false),
 });
 
-// bcrypt only uses the first 72 bytes of a password.
+// At most 72 bytes: the limit bcrypt set, which the mobile app also checks.
 export const newPasswordSchema = z.string().superRefine((password, ctx) => {
   if (!passwordIsValid(password)) {
     ctx.addIssue({ code: 'custom', message: passwordProblem(password) });

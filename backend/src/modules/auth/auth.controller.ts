@@ -10,12 +10,14 @@ import {
 } from './auth.schema.js';
 import {
   REFRESH_TOKEN_TTL_MS,
+  SIGN_IN_WINDOW_MS,
+  tooManySignIns,
   type AuthResult,
   type AuthService,
 } from './auth.service.js';
 
 export const REFRESH_COOKIE = 'campushr_refresh';
-const LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const LIMIT_WINDOW_MS = SIGN_IN_WINDOW_MS;
 
 function readCookie(req: Request, name: string) {
   const pair = req
@@ -52,7 +54,6 @@ export function createAuthController(
     sameSite: 'strict',
     path: '/api/v1/auth',
   };
-  const perAccount = createFailureLimiter(5, LIMIT_WINDOW_MS);
   // Campus networks share one public IP, so this cap is generous.
   const perIp = createFailureLimiter(100, LIMIT_WINDOW_MS);
 
@@ -107,17 +108,12 @@ export function createAuthController(
       }
       const { identifier, password, remember } = parsed.data;
       const ip = req.ip ?? 'unknown';
-      const accountKey = `${ip}|${identifier}`;
-      if (perAccount.isBlocked(accountKey) || perIp.isBlocked(ip)) {
+      // The service counts tries per account, in the database.
+      if (perIp.isBlocked(ip)) {
         res.set('Retry-After', String(LIMIT_WINDOW_MS / 1000));
-        throw new HttpError(
-          429,
-          'TOO_MANY_ATTEMPTS',
-          'Too many sign-in attempts. Try again in 15 minutes.',
-        );
+        throw tooManySignIns();
       }
       // Count before the slow password check so parallel guesses are limited too.
-      perAccount.hit(accountKey);
       perIp.hit(ip);
       try {
         const result = await auth.login(
@@ -126,16 +122,16 @@ export function createAuthController(
           clientMeta(req),
           remember,
         );
-        perAccount.reset(accountKey);
         perIp.forgive(ip);
         send(res, result);
       } catch (error) {
         if (!(
           error instanceof HttpError && error.code === 'INVALID_CREDENTIALS'
         )) {
-          perAccount.forgive(accountKey);
           perIp.forgive(ip);
         }
+        if (error instanceof HttpError && error.status === 429)
+          res.set('Retry-After', String(LIMIT_WINDOW_MS / 1000));
         throw error;
       }
     };

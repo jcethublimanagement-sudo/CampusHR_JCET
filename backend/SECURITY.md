@@ -2,7 +2,13 @@
 
 ## Authentication
 
-- Password hashing with bcrypt
+- Passwords are hashed with Argon2id (19 MiB, 2 passes, 1 lane; `src/common/password-hash.ts`),
+  using Node's own `crypto.argon2`
+- Logins from before still have a bcrypt hash. It is checked as before and saved
+  again as Argon2id the next time the person signs in. Nobody is signed out, but
+  an open reset code of theirs stops working
+- A version of the API from before this change cannot read Argon2id hashes, so
+  after rolling back, upgraded logins need a password reset
 - Short-lived access tokens
 - Refresh token rotation
 - Logout token revocation strategy
@@ -15,13 +21,26 @@ Both reuse the same hashed session store, rotation/replay protection, revocation
 
 ## Authorization
 
-- RBAC middleware
+- RBAC middleware (`requirePermission`). `test/route-guards.test.ts` calls every
+  route and fails if a new one is open without being listed there
 - Resource ownership checks
 - Department-scope checks
 
 ## API Security
 
-- Rate limiting
+- Rate limiting on every route, each minute (`src/middleware/rate-limit.ts`): 300
+  requests a person, of which 100 may be changes, and 1,000 an address for
+  people who are signed out. Counted in memory by each server instance
+- Five wrong passwords for one email or employee ID from one address close
+  sign-in with it there for 15 minutes (the two are counted separately, so ten
+  for one person). This, reset codes and sign-ups are counted in the database. Each
+  try is counted before the password is checked, so guesses sent together get no
+  extra ones. A new password starts the count afresh
+- A wrong sign-in always costs one Argon2id and one bcrypt check, so the wait
+  does not tell which accounts exist
+- Signing in, renewing a session and signing out have an address allowance of
+  their own, and so do the attendance machines. Someone on the campus network
+  could still fill one on purpose; only a firewall rule stops that
 - CORS policy
 - Helmet
 - Payload size limits

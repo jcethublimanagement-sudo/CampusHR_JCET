@@ -35,6 +35,8 @@ export async function startTestApp(
   const server: Server = createApp(env, {
     authRepository,
     prisma,
+    // Tests act far faster than people do.
+    limits: { perUser: 1e6, changesPerUser: 1e6, perAddress: 1e6 },
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();

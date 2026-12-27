@@ -9,7 +9,10 @@ export function requireAuth(auth: AuthService): RequestHandler {
     if (scheme !== 'Bearer' || !token) {
       throw new HttpError(401, 'UNAUTHENTICATED', 'Sign in to continue.');
     }
-    res.locals.auth = await auth.authenticateAccessToken(token);
+    const { user, ...claims } = await auth.authenticateAccessToken(token);
+    res.locals.auth = claims;
+    // Read once per request; requirePermission checks this same copy.
+    res.locals.authUser = user;
     next();
   };
 }
@@ -27,6 +30,7 @@ export function requirePermission(
       res.locals.access = await auth.authorize(
         res.locals.auth.userId,
         permission,
+        res.locals.authUser,
       );
       next();
     },
