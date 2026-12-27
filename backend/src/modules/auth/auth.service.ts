@@ -8,7 +8,11 @@ import {
   verifyPassword,
 } from '../../common/password-hash.js';
 import type { PasswordNotice } from '../email/password-notice.js';
-import type { AuthRepository, AuthUser } from './auth.repository.js';
+import {
+  SessionReplacedError,
+  type AuthRepository,
+  type AuthUser,
+} from './auth.repository.js';
 import { widestScope, type Scope } from './permissions.js';
 
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
@@ -118,6 +122,17 @@ export function createAuthService(
     replacesSessionId?: string,
   ): Promise<AuthResult> {
     const refreshToken = randomBytes(32).toString('base64url');
+    // Signed first: nothing may fail once the old session is replaced.
+    const accessToken = jwt.sign(
+      { role: user.role, version: user.authVersion ?? 0 },
+      accessSecret,
+      {
+        ...JWT_OPTIONS,
+        subject: user.id,
+        algorithm: 'HS256',
+        expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+      },
+    );
     await repo.createSession(
       {
         userId: user.id,
@@ -128,17 +143,7 @@ export function createAuthService(
         userAgent: meta.userAgent?.slice(0, 512),
         ip: meta.ip,
       },
-      replacesSessionId,
-    );
-    const accessToken = jwt.sign(
-      { role: user.role, version: user.authVersion ?? 0 },
-      accessSecret,
-      {
-        ...JWT_OPTIONS,
-        subject: user.id,
-        algorithm: 'HS256',
-        expiresIn: ACCESS_TOKEN_TTL_SECONDS,
-      },
+      replacesSessionId ? { id: replacesSessionId, at: now() } : undefined,
     );
     return {
       accessToken,
@@ -205,23 +210,27 @@ export function createAuthService(
       const session = await repo.findSessionByHash(hashToken(refreshToken));
       // Logged-out and theft-revoked sessions are expired, so they stop here.
       if (!session || session.expiresAt <= now()) throw invalidSession();
-      if (!(await repo.revokeSession(session.id, now()))) {
-        // Already rotated. Within a few seconds this is a duplicate request
-        // (two tabs, a retry); later it means the old token was stolen.
-        const revokedAt = session.revokedAt?.getTime() ?? now().getTime();
-        if (now().getTime() - revokedAt < REUSE_GRACE_MS) {
-          throw new HttpError(
-            409,
-            'REFRESH_IN_PROGRESS',
-            'Session is being refreshed. Retry the request.',
-          );
+      if (!session.revokedAt) {
+        const user = await repo.findUserById(session.userId);
+        if (!user || user.status !== 'ACTIVE') throw invalidSession();
+        try {
+          return await issue(user, meta, session.persistent, session.id);
+        } catch (error) {
+          if (!(error instanceof SessionReplacedError)) throw error;
         }
-        await repo.revokeAllSessions(session.userId, now());
-        throw invalidSession();
       }
-      const user = await repo.findUserById(session.userId);
-      if (!user || user.status !== 'ACTIVE') throw invalidSession();
-      return issue(user, meta, session.persistent, session.id);
+      // Already rotated. Within a few seconds this is a duplicate request
+      // (two tabs, a retry); later it means the old token was stolen.
+      const revokedAt = session.revokedAt?.getTime() ?? now().getTime();
+      if (now().getTime() - revokedAt < REUSE_GRACE_MS) {
+        throw new HttpError(
+          409,
+          'REFRESH_IN_PROGRESS',
+          'Session is being refreshed. Retry the request.',
+        );
+      }
+      await repo.revokeAllSessions(session.userId, now());
+      throw invalidSession();
     },
 
     async logout(refreshToken: string | undefined) {

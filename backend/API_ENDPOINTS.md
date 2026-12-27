@@ -20,7 +20,9 @@ Create account.
 - `POST /auth/refresh` (cookie) → same body and a rotated cookie.
   Errors: 401 `SESSION_EXPIRED`; 409 `REFRESH_IN_PROGRESS` when the same token
   was just used by another tab (retry; the cookie is kept). Reusing an old
-  rotated token after 10 seconds ends every session for that user.
+  rotated token after 10 seconds ends every session for that user. A 500
+  `INTERNAL_ERROR` keeps the cookie, because this request did not replace the token; 503
+  `RENEWAL_UNCONFIRMED` clears it, because it may have been.
 - `POST /auth/logout` (cookie) → 204; ends the session and clears the cookie.
 - Refresh and logout reject browser requests from origins other than
   `CORS_ORIGIN` with 403 `FORBIDDEN_ORIGIN`.
@@ -53,7 +55,7 @@ hide what the user cannot do.
 Native clients use `/api/v1/auth/native` and send JSON with `credentials: omit`, without `Origin` or `Cookie` headers. These routes reject either header with 403 `NATIVE_CLIENT_REQUIRED`; this prevents accidental use of browser credentials, not proof that a caller is a trusted device. Native auth routes set `Cache-Control: no-store` and emit no `Set-Cookie`.
 
 - `POST /auth/native/login` `{ identifier, password, remember? }` → `{ accessToken, expiresIn, user, refreshToken }`. Same user/permission shape, 15-minute access token and failed-login limits as browser login. The refresh token is an opaque 43-character base64url credential, stored hashed server-side, with the existing seven-day session lifetime.
-- `POST /auth/native/refresh` `{ refreshToken }` → the same body with a replacement refresh token. Save the replacement securely before treating renewal as complete. Invalid/expired/revoked credentials return 401 `SESSION_EXPIRED`; a recently rotated token returns 409 `REFRESH_IN_PROGRESS`. Reuse after the existing grace period ends all sessions for that user.
+- `POST /auth/native/refresh` `{ refreshToken }` → the same body with a replacement refresh token. Save the replacement securely before treating renewal as complete. Invalid/expired/revoked credentials return 401 `SESSION_EXPIRED`; a recently rotated token returns 409 `REFRESH_IN_PROGRESS`. The old token is revoked in the same transaction that saves its replacement, so after a 500 `INTERNAL_ERROR` or 429 `TOO_MANY_REQUESTS` this request did not replace it, and it can be sent again. Do not resend it after a 503 `RENEWAL_UNCONFIRMED` or any other unclear result. Reuse after the existing grace period ends all sessions for that user.
 - `POST /auth/native/logout` `{ refreshToken }` → 204, also when that well-formed token was already ended. Revokes the presented server session. A Bearer access token alone does not identify the session to revoke.
 - `POST /auth/native/password` (Bearer access token) `{ currentPassword, newPassword, refreshToken }` → 204. Same password validation, audit and wrong-password limits as `/auth/password`; preserves the matching session of the authenticated user and ends their other sessions. A token belonging to another user never preserves or changes that other user's session.
 

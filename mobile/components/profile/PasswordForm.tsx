@@ -3,7 +3,11 @@ import { PasswordRequirements } from './PasswordRequirements';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Switch, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { ApiError, changeOwnPassword } from '../../lib/session';
+import {
+  ApiError,
+  changeOwnPassword,
+  SessionKeptError,
+} from '../../lib/session';
 import { theme } from '../../lib/theme';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
@@ -83,16 +87,16 @@ export function PasswordForm() {
       }
     } catch (error) {
       if (own !== generation.current) return;
-      const unknown =
-        !(error instanceof ApiError) ||
-        error.status >= 500 ||
-        error.status === 0;
-      setUncertain(unknown);
+      // SessionKeptError: the renewal before it failed, so nothing was changed.
+      const known =
+        error instanceof SessionKeptError ||
+        (error instanceof ApiError && error.status > 0 && error.status < 500);
+      setUncertain(!known);
       clear();
       setNotice(
-        unknown
-          ? 'Password change was not confirmed. Check sign-in with the new password before another attempt.'
-          : error.message,
+        known
+          ? error.message
+          : 'Password change was not confirmed. Check sign-in with the new password before another attempt.',
       );
     } finally {
       guard.current = false;

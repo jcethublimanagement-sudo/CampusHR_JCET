@@ -4,6 +4,7 @@ import type { Server } from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import bcrypt from 'bcrypt';
 import { createApp } from '../src/app.js';
+import { HttpError } from '../src/common/http-error.js';
 import { envSchema } from '../src/config/env.js';
 import {
   createAuthService,
@@ -24,6 +25,7 @@ describe('auth API', () => {
   let server: Server;
   let url: string;
   let sessions: ReturnType<typeof createMemoryAuthRepository>['sessions'];
+  let repo: ReturnType<typeof createMemoryAuthRepository>['repo'];
 
   before(async () => {
     const passwordHash = await bcrypt.hash(password, 4);
@@ -55,6 +57,7 @@ describe('auth API', () => {
       },
     ]);
     sessions = memory.sessions;
+    repo = memory.repo;
     server = createApp(env, {
       authRepository: memory.repo,
       prisma: unusedPrisma,
@@ -191,6 +194,30 @@ describe('auth API', () => {
       'the newer cookie is not cleared',
     );
     assert.equal((await post('/refresh', undefined, second)).status, 200);
+  });
+
+  test('a server fault during renewal keeps the cookie, so the next try works', async (t) => {
+    const cookie = refreshCookie(await login('hod@jcet.test')).pair;
+    t.mock.method(console, 'error', () => undefined);
+    const broken = t.mock.method(repo, 'createSession', async () => {
+      throw new Error('database down');
+    });
+    const failed = await post('/refresh', undefined, cookie);
+    assert.equal(failed.status, 500);
+    assert.equal(await errorCode(failed), 'INTERNAL_ERROR');
+    assert.deepEqual(failed.headers.getSetCookie(), []);
+    broken.mock.restore();
+    assert.equal((await post('/refresh', undefined, cookie)).status, 200);
+  });
+
+  test('a renewal that may have been saved clears the cookie', async (t) => {
+    const cookie = refreshCookie(await login('hod@jcet.test')).pair;
+    t.mock.method(repo, 'createSession', async () => {
+      throw new HttpError(503, 'RENEWAL_UNCONFIRMED', 'Sign in again.');
+    });
+    const response = await post('/refresh', undefined, cookie);
+    assert.equal(response.status, 503);
+    assert.match(response.headers.getSetCookie()[0] ?? '', /Expires=.*1970/);
   });
 
   test('refresh and logout reject other browser origins', async () => {

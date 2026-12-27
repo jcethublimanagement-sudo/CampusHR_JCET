@@ -51,16 +51,25 @@ export interface NewSession {
   ip?: string;
 }
 
+/** The session being replaced was already used or ended. */
+export class SessionReplacedError extends Error {}
+
 // The service depends on this shape; tests supply an in-memory version.
 export interface AuthRepository {
   /** Finds by email (contains "@") or by employee ID. */
   findLogin(identifier: string): Promise<Login | null>;
   findUserById(id: string): Promise<AuthUser | null>;
   recordLogin(userId: string, at: Date): Promise<void>;
-  createSession(session: NewSession, replacesSessionId?: string): Promise<void>;
+  /**
+   * Saves a new session. `replaces` is revoked in the same transaction, so a
+   * failure leaves it usable; throws SessionReplacedError if it was not active.
+   * RENEWAL_UNCONFIRMED is the one failure where it may already be spent.
+   */
+  createSession(
+    session: NewSession,
+    replaces?: { id: string; at: Date },
+  ): Promise<void>;
   findSessionByHash(tokenHash: string): Promise<AuthSession | null>;
-  /** Revokes one session on rotation; false if it was already revoked. */
-  revokeSession(id: string, at: Date): Promise<boolean>;
   /** Ends a session for good (logout): revoked and expired. */
   endSession(id: string, at: Date): Promise<void>;
   /** Ends every session of a user (suspected token theft). */
@@ -180,8 +189,9 @@ export function createPrismaAuthRepository(
         data: { lastLoginAt: at },
       });
     },
-    async createSession(session, replacesSessionId) {
-      await prisma.$transaction(async (tx) => {
+    async createSession(session, replaces) {
+      let written = false;
+      const save = prisma.$transaction(async (tx) => {
         const { authVersion, ...data } = session;
         // Serialize issuance with recovery, so an old login/refresh cannot
         // recreate a session after the password-reset transaction revoked it.
@@ -190,24 +200,43 @@ export function createPrismaAuthRepository(
         >`SELECT id FROM users WHERE id = ${session.userId}::uuid AND auth_version = ${authVersion ?? 0} AND status = 'ACTIVE' FOR UPDATE`;
         if (!current.length)
           throw new HttpError(401, 'INVALID_SESSION', 'Sign in again.');
-        if (replacesSessionId) {
-          const previous = await tx.refreshSession.findUnique({
-            where: { id: replacesSessionId },
+        if (replaces) {
+          // Conditional update: two concurrent refreshes cannot both succeed.
+          const { count } = await tx.refreshSession.updateMany({
+            where: {
+              id: replaces.id,
+              userId: session.userId,
+              revokedAt: null,
+              expiresAt: { gt: replaces.at },
+            },
+            data: { revokedAt: replaces.at, lastUsedAt: replaces.at },
           });
-          if (
-            !previous ||
-            previous.userId !== session.userId ||
-            previous.expiresAt <= new Date()
-          )
-            throw new HttpError(401, 'INVALID_SESSION', 'Sign in again.');
+          if (!count) throw new SessionReplacedError();
         }
         const created = await tx.refreshSession.create({ data });
-        if (replacesSessionId)
+        if (replaces)
           await tx.pushDevice.updateMany({
-            where: { sessionId: replacesSessionId, userId: session.userId },
+            where: { sessionId: replaces.id, userId: session.userId },
             data: { sessionId: created.id },
           });
+        written = true;
       });
+      try {
+        await save;
+      } catch (error) {
+        if (!written) throw error;
+        // Only the commit's reply may be lost. A row here proves it was saved;
+        // no row proves nothing, because a slow commit can still land.
+        const saved = await prisma.refreshSession
+          .findUnique({ where: { tokenHash: session.tokenHash } })
+          .catch(() => null);
+        if (!saved)
+          throw new HttpError(
+            503,
+            'RENEWAL_UNCONFIRMED',
+            'Sign-in could not be confirmed. Sign in again.',
+          );
+      }
     },
     findSessionByHash(tokenHash) {
       return prisma.refreshSession.findUnique({
@@ -220,14 +249,6 @@ export function createPrismaAuthRepository(
           revokedAt: true,
         },
       });
-    },
-    async revokeSession(id, at) {
-      // Conditional update: two concurrent refreshes cannot both succeed.
-      const { count } = await prisma.refreshSession.updateMany({
-        where: { id, revokedAt: null },
-        data: { revokedAt: at, lastUsedAt: at },
-      });
-      return count === 1;
     },
     async endSession(id, at) {
       await prisma.$transaction([
