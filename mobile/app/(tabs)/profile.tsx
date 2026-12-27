@@ -10,7 +10,11 @@ import { ProfileListRow } from '../../components/profile/ProfileListRow';
 import { AccountSupportSheet } from '../../components/profile/AccountSupportSheet';
 import { useAuth } from '../../lib/auth-context';
 import { getOwnProfile } from '../../lib/profile-api';
-import { getHomeWorkload, homeUnavailable } from '../../lib/home-api';
+import {
+  canReadHome,
+  getHomeWorkload,
+  homeUnavailable,
+} from '../../lib/home-api';
 import { canSeePersonalAttendanceAndLeaveTabs } from '../../lib/roles';
 import { theme } from '../../lib/theme';
 
@@ -148,17 +152,21 @@ export default function ProfileTab() {
           Academic record
         </Text>
         <View style={styles.group}>
-          <ProfileListRow
-            label="Personal information"
-            icon="profile"
-            onPress={() => router.push('/profile/details')}
-          />
-          <ProfileListRow
-            label="Academic profile"
-            detail="Qualifications, specialization & experience"
-            icon="school"
-            onPress={() => router.push('/profile/details?section=academic')}
-          />
+          {!!user?.employeeId && (
+            <ProfileListRow
+              label="Personal information"
+              icon="profile"
+              onPress={() => router.push('/profile/details')}
+            />
+          )}
+          {!!user?.employeeId && (
+            <ProfileListRow
+              label="Academic profile"
+              detail="Qualifications, specialization & experience"
+              icon="school"
+              onPress={() => router.push('/profile/details?section=academic')}
+            />
+          )}
           <ProfileListRow
             label="Academic calendar & holidays"
             detail="Institutional events, exam dates & RH list"
@@ -177,31 +185,38 @@ export default function ProfileTab() {
             icon="workload"
             onPress={() => router.push('/work-assignments')}
           />
-          <ProfileListRow
-            label="Exam duty allotment"
-            detail="VTU invigilation, room allocations & duty swap requests"
-            icon="timetable"
-            onPress={() => router.push('/exam-duty')}
-          />
-          <ProfileListRow
-            label="Mutual class swaps"
-            detail="Propose, accept & track faculty timetable swaps"
-            icon="timetable"
-            onPress={() => router.push('/class-swaps')}
-          />
+          {canReadHome(user, 'exam_duty.read') && (
+            <ProfileListRow
+              label="Exam duty allotment"
+              detail="VTU invigilation, room allocations & duty swap requests"
+              icon="timetable"
+              onPress={() => router.push('/exam-duty')}
+            />
+          )}
+          {canReadHome(user, 'substitution.read') && (
+            <ProfileListRow
+              label="Mutual class swaps"
+              detail="Propose, accept & track faculty timetable swaps"
+              icon="timetable"
+              onPress={() => router.push('/class-swaps')}
+            />
+          )}
           <ProfileListRow
             label="Official On-Duty & Valuation"
             detail="OD applications, VTU duties & attendance certificates"
             icon="workload"
+            last={!user?.employeeId}
             onPress={() => router.push('/on-duty')}
           />
-          <ProfileListRow
-            label="Service history"
-            detail="Employment and joining details"
-            icon="clock"
-            last
-            onPress={() => router.push('/profile/details?section=service')}
-          />
+          {!!user?.employeeId && (
+            <ProfileListRow
+              label="Service history"
+              detail="Employment and joining details"
+              icon="clock"
+              last
+              onPress={() => router.push('/profile/details?section=service')}
+            />
+          )}
         </View>
       </View>
       <View style={styles.contact}>
@@ -252,7 +267,7 @@ export default function ProfileTab() {
           />
           <ProfileListRow
             label="HR & IT Helpdesk"
-            detail="Raise and track payroll, leave & IT tickets"
+            detail="Raise and track HR, attendance & IT tickets"
             icon="help"
             onPress={() => router.push('/helpdesk')}
           />

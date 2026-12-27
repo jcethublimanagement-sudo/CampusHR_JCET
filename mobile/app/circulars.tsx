@@ -12,9 +12,9 @@ import {
   View,
 } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
 import { CircularForm } from '../components/circulars/CircularForm';
 import { ScreenContainer } from '../components/ui/ScreenContainer';
+import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Button } from '../components/ui/Button';
 import { Icon } from '../components/ui/Icon';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -46,7 +46,6 @@ const CATEGORY_TABS: Array<{ key: string; label: string }> = [
 
 export default function CircularsScreen() {
   const sheetTop = useSheetTopInset();
-  const router = useRouter();
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
@@ -86,7 +85,7 @@ export default function CircularsScreen() {
         prev && prev.id === id ? { ...prev, hasRead: true } : prev,
       );
       Alert.alert(
-        'Notice Acknowledged',
+        'Marked as read',
         'Your read receipt has been submitted to JCET administration.',
       );
     },
@@ -179,31 +178,18 @@ export default function CircularsScreen() {
         />
       }
     >
-      {/* Top Header */}
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.back()}
-          style={styles.backButton}
-        >
-          <Icon name="back" color={theme.colors.primary} size={20} />
-          <Text style={styles.backText}>Back</Text>
-        </Pressable>
-        <View style={styles.headerTitleRow}>
-          <View style={styles.grow}>
-            <Text accessibilityRole="header" style={styles.title}>
-              Digital Circulars
-            </Text>
-            <Text style={styles.subtitle}>
-              Institutional notice board & official orders
-            </Text>
-          </View>
-          {canManage && (
-            <Button variant="accent" onPress={() => setFormFor('new')}>
-              + Publish
-            </Button>
-          )}
-        </View>
+        <ScreenHeader
+          title="Digital Circulars"
+          subtitle="Institutional notice board & official orders"
+          action={
+            canManage && (
+              <Button variant="accent" onPress={() => setFormFor('new')}>
+                + Publish
+              </Button>
+            )
+          }
+        />
       </View>
 
       {/* Metrics Row */}
@@ -408,7 +394,7 @@ export default function CircularsScreen() {
                         color={theme.colors.mintInk}
                         size={12}
                       />
-                      <Text style={styles.readText}>Acknowledged</Text>
+                      <Text style={styles.readText}>Read</Text>
                     </View>
                   ) : (
                     <View style={styles.unreadBadge}>
@@ -543,9 +529,9 @@ export default function CircularsScreen() {
                   <View style={styles.acknowledgedRow}>
                     <Icon name="check" color={theme.colors.mintInk} size={20} />
                     <View style={styles.grow}>
-                      <Text style={styles.ackHeading}>Acknowledged</Text>
+                      <Text style={styles.ackHeading}>Read</Text>
                       <Text style={styles.ackDetail}>
-                        Your compliance receipt has been officially recorded.
+                        The college can see that you opened this notice.
                       </Text>
                     </View>
                   </View>
@@ -555,7 +541,7 @@ export default function CircularsScreen() {
                     onPress={() => ackMutation.mutate(activeCircular.id)}
                     loading={ackMutation.isPending}
                   >
-                    Acknowledge Notice
+                    Mark as read
                   </Button>
                 )}
               </View>
@@ -601,36 +587,8 @@ const styles = StyleSheet.create({
   header: {
     marginBottom: 16,
   },
-  backButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  backText: {
-    marginLeft: 6,
-    color: theme.colors.primary,
-    fontFamily: theme.typography.bodyFamily,
-    fontSize: theme.typography.secondary,
-  },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
   grow: {
     flex: 1,
-  },
-  title: {
-    fontFamily: theme.typography.headingFamily,
-    fontSize: theme.typography.heading,
-    fontWeight: '700',
-    color: theme.colors.foreground,
-  },
-  subtitle: {
-    fontFamily: theme.typography.bodyFamily,
-    fontSize: theme.typography.secondary,
-    color: theme.colors.textSecondary,
-    marginTop: 2,
   },
   metricsGrid: {
     flexDirection: 'row',

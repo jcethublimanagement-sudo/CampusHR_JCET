@@ -12,8 +12,8 @@ import {
   View,
 } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
 import { ScreenContainer } from '../components/ui/ScreenContainer';
+import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Button } from '../components/ui/Button';
 import { Icon } from '../components/ui/Icon';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
@@ -43,7 +43,6 @@ const DUTY_TABS = [
 
 export default function ExamDutyScreen() {
   const sheetTop = useSheetTopInset();
-  const router = useRouter();
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
@@ -202,26 +201,11 @@ export default function ExamDutyScreen() {
         />
       }
     >
-      {/* Top Header */}
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.back()}
-          style={styles.backButton}
-        >
-          <Icon name="back" color={theme.colors.primary} size={20} />
-          <Text style={styles.backText}>Back</Text>
-        </Pressable>
-        <View style={styles.headerTitleRow}>
-          <View style={styles.grow}>
-            <Text accessibilityRole="header" style={styles.title}>
-              Exam Duty Allotment
-            </Text>
-            <Text style={styles.subtitle}>
-              VTU semester examinations & internal invigilation
-            </Text>
-          </View>
-        </View>
+        <ScreenHeader
+          title="Exam Duty Allotment"
+          subtitle="VTU semester examinations & internal invigilation"
+        />
       </View>
 
       {/* Tabs */}
@@ -443,17 +427,18 @@ export default function ExamDutyScreen() {
                 )}
 
                 <View style={styles.cardFooter}>
-                  {duty.status === 'ASSIGNED' && (
-                    <Button
-                      variant="outline"
-                      onPress={() => {
-                        setActiveDuty(duty);
-                        setShowSwapModal(true);
-                      }}
-                    >
-                      Request Swap
-                    </Button>
-                  )}
+                  {duty.status === 'ASSIGNED' &&
+                    duty.facultyId === user?.employeeId && (
+                      <Button
+                        variant="outline"
+                        onPress={() => {
+                          setActiveDuty(duty);
+                          setShowSwapModal(true);
+                        }}
+                      >
+                        Request Swap
+                      </Button>
+                    )}
 
                   {duty.status === 'SWAP_REQUESTED' &&
                     isManagement &&
@@ -573,6 +558,7 @@ export default function ExamDutyScreen() {
                 accessibilityLabel="Reason for the duty swap"
                 style={[styles.formInput, styles.formTextArea]}
                 placeholder="e.g. VTU Valuation Duty on the same day, medical emergency..."
+                placeholderTextColor={theme.colors.mutedForeground}
                 multiline
                 numberOfLines={4}
                 value={swapReason}
@@ -675,6 +661,7 @@ export default function ExamDutyScreen() {
                 accessibilityLabel="Approval remarks"
                 style={styles.formInput}
                 placeholder="Enter approval remarks..."
+                placeholderTextColor={theme.colors.mutedForeground}
                 value={decisionRemarks}
                 onChangeText={setDecisionRemarks}
               />
@@ -722,36 +709,8 @@ const styles = StyleSheet.create({
   header: {
     marginBottom: 16,
   },
-  backButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  backText: {
-    marginLeft: 6,
-    color: theme.colors.primary,
-    fontFamily: theme.typography.bodyFamily,
-    fontSize: theme.typography.secondary,
-  },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
   grow: {
     flex: 1,
-  },
-  title: {
-    fontFamily: theme.typography.headingFamily,
-    fontSize: theme.typography.heading,
-    fontWeight: '700',
-    color: theme.colors.foreground,
-  },
-  subtitle: {
-    fontFamily: theme.typography.bodyFamily,
-    fontSize: theme.typography.secondary,
-    color: theme.colors.textSecondary,
-    marginTop: 2,
   },
   segmentedArea: {
     marginBottom: 12,

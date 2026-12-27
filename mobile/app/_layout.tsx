@@ -27,6 +27,7 @@ import { NotificationProvider } from '../lib/notification-context';
 import { AuthProvider, useAuth } from '../lib/auth-context';
 import { TimeoutError } from '../lib/session';
 import { Button } from '../components/ui/Button';
+import { BackButton } from '../components/ui/ScreenHeader';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -188,6 +189,15 @@ export default function RootLayout() {
   );
 }
 
+/** These reuse tab screens, which show their own title. */
+const personalHeader = {
+  headerShown: true,
+  headerTitle: '',
+  headerBackVisible: false,
+  headerLeft: () => <BackButton />,
+  headerStyle: { backgroundColor: theme.colors.background },
+};
+
 function SessionRoutes() {
   const { status, error, retry, logout } = useAuth();
   if (status === 'loading')
@@ -254,14 +264,8 @@ function SessionRoutes() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="notifications" />
           <Stack.Screen name="profile/details" />
-          <Stack.Screen
-            name="profile/attendance"
-            options={{ headerShown: true, title: 'My Attendance' }}
-          />
-          <Stack.Screen
-            name="profile/leave"
-            options={{ headerShown: true, title: 'My Leave' }}
-          />
+          <Stack.Screen name="profile/attendance" options={personalHeader} />
+          <Stack.Screen name="profile/leave" options={personalHeader} />
           <Stack.Screen name="profile/password" />
           <Stack.Screen name="profile/settings" />
           <Stack.Screen name="leave/coverage" />
@@ -273,6 +277,8 @@ function SessionRoutes() {
           <Stack.Screen name="circulars" />
           <Stack.Screen name="helpdesk" />
           <Stack.Screen name="class-swaps" />
+          <Stack.Screen name="account-requests/index" />
+          <Stack.Screen name="account-requests/[id]" />
         </Stack.Protected>
         <Stack.Protected guard={status === 'signedOut'}>
           <Stack.Screen name="(auth)/login" />

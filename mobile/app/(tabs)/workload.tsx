@@ -41,7 +41,8 @@ function classifyWorkload(r: WorkloadItem): {
   ink: string;
   bg: string;
 } {
-  const max = r.maxHours ?? 18;
+  // With no limit set, there is nothing to compare the hours with.
+  const max = r.maxHours ?? Infinity;
   if (r.status === 'OVERLOADED' || (r.maxHours != null && r.totalHours > max)) {
     return {
       band: 'Overloaded',
@@ -66,7 +67,10 @@ function classifyWorkload(r: WorkloadItem): {
       bg: '#FEF3C7',
     };
   }
-  if (r.status === 'UNDERLOADED' || r.totalHours <= max - 4) {
+  if (
+    r.status === 'UNDERLOADED' ||
+    (r.maxHours != null && r.totalHours <= max - 4)
+  ) {
     return {
       band: 'Available',
       label: 'Available',
@@ -109,7 +113,7 @@ export default function Workload() {
       return (
         band === 'Available' ||
         band === 'Normal' ||
-        r.totalHours < (r.maxHours ?? 18)
+        (r.maxHours != null && r.totalHours < r.maxHours)
       );
     }
     return band === filter;
@@ -121,10 +125,6 @@ export default function Workload() {
 
   const renderDetailCard = (item: WorkloadItem) => {
     const info = classifyWorkload(item);
-    const max = item.maxHours ?? 18;
-    const freePeriods = Math.max(0, 30 - item.totalHours);
-    const theoryHours = Math.max(0, item.totalHours - 4);
-    const labHours = Math.min(4, item.totalHours);
     return (
       <View style={styles.detailCard}>
         <View style={styles.rowHeader}>
@@ -146,15 +146,12 @@ export default function Workload() {
         <View style={styles.metricsGrid}>
           <View style={styles.metricBox}>
             <Text style={styles.metricNumber}>
-              {item.totalHours} / {max} hrs
+              {item.totalHours}
+              {item.maxHours != null ? ` / ${item.maxHours}` : ''} hrs
             </Text>
-            <Text style={styles.captionText}>Current / Limit</Text>
-          </View>
-          <View style={styles.metricBox}>
-            <Text style={[styles.metricNumber, { color: '#059669' }]}>
-              {freePeriods}
+            <Text style={styles.captionText}>
+              {item.maxHours != null ? 'Current / Limit' : 'No limit set'}
             </Text>
-            <Text style={styles.captionText}>Free periods / wk</Text>
           </View>
         </View>
 
@@ -162,18 +159,20 @@ export default function Workload() {
           <Text style={styles.groupHeading}>Weekly allocation breakdown</Text>
           <View style={styles.breakdownRow}>
             <Text style={styles.bodyText}>Theory lectures</Text>
-            <Text style={styles.bodyStrong}>{theoryHours} hrs / wk</Text>
+            <Text style={styles.bodyStrong}>{item.theoryHours} hrs / wk</Text>
           </View>
           <View style={styles.breakdownRow}>
             <Text style={styles.bodyText}>Laboratory sessions</Text>
-            <Text style={styles.bodyStrong}>{labHours} hrs / wk</Text>
+            <Text style={styles.bodyStrong}>{item.labHours} hrs / wk</Text>
           </View>
-          <View style={styles.breakdownRow}>
-            <Text style={styles.bodyText}>Substitution headroom</Text>
-            <Text style={styles.bodyStrong}>
-              {Math.max(0, max - item.totalHours)} hrs available
-            </Text>
-          </View>
+          {item.maxHours != null && (
+            <View style={styles.breakdownRow}>
+              <Text style={styles.bodyText}>Substitution headroom</Text>
+              <Text style={styles.bodyStrong}>
+                {Math.max(0, item.maxHours - item.totalHours)} hrs available
+              </Text>
+            </View>
+          )}
         </View>
       </View>
     );

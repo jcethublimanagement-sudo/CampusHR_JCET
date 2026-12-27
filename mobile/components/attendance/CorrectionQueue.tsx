@@ -298,9 +298,7 @@ export function CorrectionQueue({
         </Text>
       )}
       {queue.isSuccess && !records.length && (
-        <Text style={styles.body}>
-          No matching attendance requests on the loaded pages.
-        </Text>
+        <Text style={styles.body}>No attendance requests to show.</Text>
       )}
       {records.map((record) => {
         const name = `${record.employee.firstName} ${record.employee.lastName}`;

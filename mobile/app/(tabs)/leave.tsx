@@ -7,6 +7,7 @@ import React, {
 } from 'react';
 import {
   AppState,
+  BackHandler,
   Modal,
   RefreshControl,
   Pressable,
@@ -54,6 +55,7 @@ import { WebPageHeader } from '../../components/shared/WebPageHeader';
 import { getAppearance, subscribeAppearance, theme } from '../../lib/theme';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { fetchOnDutyRequests } from '../../lib/on-duty-api';
+import { useAccountRequests } from '../../lib/use-account-requests';
 import { actsAsHod, isExecutiveRole } from '../../lib/roles';
 import { CorrectionQueue } from '../../components/attendance/CorrectionQueue';
 import {
@@ -150,6 +152,23 @@ function LeaveRecords({
     );
     return () => clearTimeout(timer);
   }, [search]);
+  // Android's back key returns to the approvals overview before leaving the tab.
+  const isPastOverview =
+    inApprovals && approvals && (tab !== 'approvals' || !overview);
+  useFocusEffect(
+    useCallback(() => {
+      if (!isPastOverview) return;
+      const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+        setApprovalFilter('PENDING');
+        setLeaveTypeFilter('ALL');
+        setSearch('');
+        setTab('approvals');
+        setOverview(true);
+        return true;
+      });
+      return () => listener.remove();
+    }, [isPastOverview]),
+  );
   const canReviewAttendance = canReviewDepartmentCorrections(user, token);
   const [year, setYear] = useState(String(campusClock().year));
   const validYear = /^20\d{2}$/.test(year) || year === '2100';
@@ -233,9 +252,13 @@ function LeaveRecords({
     retry: false,
   });
 
+  const { allowed: canDecideAccounts, query: accountRequests } =
+    useAccountRequests();
+
   const refresh = useCallback(
     () =>
       Promise.all([
+        client.invalidateQueries({ queryKey: ['account-requests', user?.id] }),
         client.invalidateQueries({ queryKey: ['leave', user?.id] }),
         client.invalidateQueries({ queryKey: ['coverage', user?.id] }),
         client.invalidateQueries({ queryKey: ['attendance-review', user?.id] }),
@@ -374,11 +397,21 @@ function LeaveRecords({
     const hasTotal =
       queue.isSuccess &&
       (!canReviewAttendance || pendingCorrections.isSuccess) &&
-      (!canReviewOnDuty || pendingOnDuty.isSuccess);
+      (!canReviewOnDuty || pendingOnDuty.isSuccess) &&
+      (!canDecideAccounts || accountRequests.isSuccess);
     const count = (value: number | undefined, possiblyCapped = false) =>
       value === undefined ? '—' : `${value}${possiblyCapped ? '+' : ''}`;
     const capped = queue.data?.length === 500;
     const categories = [
+      ...(canDecideAccounts
+        ? [
+            {
+              id: 'ACCOUNTS' as const,
+              name: 'Account requests',
+              pending: count(accountRequests.data?.length),
+            },
+          ]
+        : []),
       {
         id: 'LEAVE',
         name: 'Leave requests',
@@ -417,7 +450,8 @@ function LeaveRecords({
             refreshing={
               queue.isRefetching ||
               pendingCorrections.isRefetching ||
-              pendingOnDuty.isRefetching
+              pendingOnDuty.isRefetching ||
+              accountRequests.isRefetching
             }
             onRefresh={() => void refresh()}
             // Keep colours set: switching to a RefreshControl without them
@@ -437,7 +471,8 @@ function LeaveRecords({
               ? count(
                   queue.data.length +
                     (attendancePending ?? 0) +
-                    (pendingOnDuty.data ?? 0),
+                    (pendingOnDuty.data ?? 0) +
+                    (accountRequests.data?.length ?? 0),
                   capped,
                 )
               : '—'}
@@ -445,7 +480,8 @@ function LeaveRecords({
         </View>
         {(queue.isError ||
           pendingCorrections.isError ||
-          pendingOnDuty.isError) && (
+          pendingOnDuty.isError ||
+          accountRequests.isError) && (
           <View style={styles.stack}>
             <Text accessibilityRole="alert" style={styles.error}>
               Some approval counts are unavailable.
@@ -468,6 +504,10 @@ function LeaveRecords({
                 focusedCategory === category.id && styles.categoryFocus,
               ]}
               onPress={() => {
+                if (category.id === 'ACCOUNTS') {
+                  router.push('/account-requests');
+                  return;
+                }
                 if (category.id === 'ON_DUTY') {
                   router.push('/on-duty');
                   return;
@@ -483,11 +523,13 @@ function LeaveRecords({
             </Pressable>
           ))}
         </View>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>
-          Quick actions
-        </Text>
+        {(canCover || !!user?.employeeId) && (
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            Quick actions
+          </Text>
+        )}
         <View style={styles.pillNavigation}>
-          {canReadHome(user, 'leave.apply') && (
+          {!!user?.employeeId && canReadHome(user, 'leave.apply') && (
             <Button
               variant="secondary"
               onPress={() => {
@@ -499,23 +541,27 @@ function LeaveRecords({
               Apply for leave
             </Button>
           )}
-          <Button variant="secondary" onPress={() => router.push('/on-duty')}>
-            Report official duty
-          </Button>
+          {!!user?.employeeId && canReadHome(user, 'on_duty.apply') && (
+            <Button variant="secondary" onPress={() => router.push('/on-duty')}>
+              Report official duty
+            </Button>
+          )}
           {canCover && (
             <Button variant="secondary" onPress={() => setTab('coverage')}>
               Class coverage
             </Button>
           )}
-          <Button
-            variant="secondary"
-            onPress={() => {
-              setPersonalSection('balances');
-              setTab('mine');
-            }}
-          >
-            My leave
-          </Button>
+          {!!user?.employeeId && (
+            <Button
+              variant="secondary"
+              onPress={() => {
+                setPersonalSection('balances');
+                setTab('mine');
+              }}
+            >
+              My leave
+            </Button>
+          )}
         </View>
       </ScreenContainer>
     );
@@ -624,7 +670,6 @@ function LeaveRecords({
           {canCover && (
             <Button
               variant={tab === 'coverage' ? 'primary' : 'secondary'}
-              accessibilityLabel="Class coverage"
               onPress={() =>
                 setTab(
                   tab === 'coverage'
@@ -998,7 +1043,7 @@ function LeaveRecords({
                               {search.trim() && !personal
                                 ? 'Try a different faculty name or leave type.'
                                 : !personal && approvalFilter === 'PENDING'
-                                  ? 'No requests awaiting your recommendation.'
+                                  ? 'New requests appear here when staff send them.'
                                   : personal
                                     ? 'Your leave requests will appear here for this selection.'
                                     : 'No department requests match this status.'}

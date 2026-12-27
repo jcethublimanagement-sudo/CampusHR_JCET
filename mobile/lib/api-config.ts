@@ -41,3 +41,6 @@ export function resolveApiBaseUrl(): string {
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();
+
+/** The website is served from the same address as the API. */
+export const WEBSITE_URL = API_BASE_URL.replace(/\/api\/v1\/?$/, '');

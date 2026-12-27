@@ -58,6 +58,13 @@ export function isExecutiveRole(
   return isPrincipal(user) || isSuperAdmin(user) || isHrAdmin(user);
 }
 
+/** Roles that decide who gets a login. The server applies the same rule. */
+export function canDecideAccountRequests(
+  user: Pick<AuthUser, 'role'> | null | undefined,
+): boolean {
+  return isPrincipal(user) || isSuperAdmin(user);
+}
+
 /** Management roles allowed to access approval queues. */
 export function canAccessApprovals(
   user: Pick<AuthUser, 'role' | 'permissions'> | null | undefined,

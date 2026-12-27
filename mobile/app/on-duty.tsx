@@ -82,7 +82,7 @@ export default function OnDutyScreen() {
   // user asks for the full list.
   const focusId =
     linkedRequestId && UUID_RE.test(linkedRequestId) ? linkedRequestId : null;
-  const canApply = canReadHome(user, 'on_duty.apply');
+  const canApply = !!user?.employeeId && canReadHome(user, 'on_duty.apply');
   const isApprover = canDecideRequests(user);
 
   const [activeTab, setActiveTab] = useState<ViewFilter>(
@@ -432,7 +432,7 @@ export default function OnDutyScreen() {
             <Text style={styles.emptySub}>
               {activeTab === 'pending'
                 ? 'No pending On-Duty applications awaiting review.'
-                : 'You have not submitted any On-Duty applications yet.'}
+                : 'Nothing to show in this list.'}
             </Text>
           </View>
         ) : (

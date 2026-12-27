@@ -14,6 +14,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScreenContainer } from '../components/ui/ScreenContainer';
+import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { Button } from '../components/ui/Button';
 import { Icon } from '../components/ui/Icon';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
@@ -97,6 +98,9 @@ export default function WorkAssignmentsScreen() {
     retry: false,
   });
   const activeTask = pickedTask ?? (linkedId ? (linked.data ?? null) : null);
+  // The server takes work only from the person it was given to.
+  const isMine =
+    !!user?.employeeId && activeTask?.assignedToId === user.employeeId;
   const setActiveTask = (task: MobileWorkAssignment | null) => {
     setPickedTask(task);
     if (!task && linkedId) router.setParams({ assignment: undefined });
@@ -253,31 +257,18 @@ export default function WorkAssignmentsScreen() {
         />
       }
     >
-      {/* Top Header */}
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.back()}
-          style={styles.backButton}
-        >
-          <Icon name="back" color={theme.colors.primary} size={20} />
-          <Text style={styles.backText}>Back</Text>
-        </Pressable>
-        <View style={styles.headerTitleRow}>
-          <View style={styles.grow}>
-            <Text accessibilityRole="header" style={styles.title}>
-              Work Delegation
-            </Text>
-            <Text style={styles.subtitle}>
-              Institutional task assignments & committee duties
-            </Text>
-          </View>
-          {isAssigner && (
-            <Button variant="accent" onPress={() => setShowCreateModal(true)}>
-              + Delegate
-            </Button>
-          )}
-        </View>
+        <ScreenHeader
+          title="Work Delegation"
+          subtitle="Institutional task assignments & committee duties"
+          action={
+            isAssigner && (
+              <Button variant="accent" onPress={() => setShowCreateModal(true)}>
+                + Delegate
+              </Button>
+            )
+          }
+        />
       </View>
 
       {/* Scope Segmented Control */}
@@ -632,7 +623,7 @@ export default function WorkAssignmentsScreen() {
               )}
 
               {/* Action Controls for Assignee */}
-              {activeTask.status === 'ASSIGNED' && (
+              {activeTask.status === 'ASSIGNED' && isMine && (
                 <View style={styles.actionSection}>
                   <Button
                     variant="accent"
@@ -649,7 +640,7 @@ export default function WorkAssignmentsScreen() {
                 </View>
               )}
 
-              {activeTask.status === 'IN_PROGRESS' && (
+              {activeTask.status === 'IN_PROGRESS' && isMine && (
                 <View style={styles.actionSection}>
                   <Text style={styles.formLabel}>
                     Completion / Submission Notes
@@ -658,6 +649,7 @@ export default function WorkAssignmentsScreen() {
                     accessibilityLabel="Submission notes"
                     style={[styles.formInput, styles.formTextArea]}
                     placeholder="Describe completed work, document references, links..."
+                    placeholderTextColor={theme.colors.mutedForeground}
                     multiline
                     value={submissionNotes}
                     onChangeText={setSubmissionNotes}
@@ -696,6 +688,7 @@ export default function WorkAssignmentsScreen() {
                       accessibilityLabel="Review remarks"
                       style={styles.formInput}
                       placeholder="Enter review remarks..."
+                      placeholderTextColor={theme.colors.mutedForeground}
                       value={reviewNotes}
                       onChangeText={setReviewNotes}
                     />
@@ -781,6 +774,7 @@ export default function WorkAssignmentsScreen() {
               accessibilityLabel="Task title"
               style={styles.formInput}
               placeholder="e.g. Prepare NBA Criteria 3 Course File"
+              placeholderTextColor={theme.colors.mutedForeground}
               value={newTitle}
               onChangeText={setNewTitle}
             />
@@ -922,6 +916,7 @@ export default function WorkAssignmentsScreen() {
               accessibilityLabel="Task description"
               style={[styles.formInput, styles.formTextArea]}
               placeholder="Outline deliverables, deadlines, guidelines..."
+              placeholderTextColor={theme.colors.mutedForeground}
               multiline
               numberOfLines={4}
               value={newDescription}
@@ -968,36 +963,8 @@ const styles = StyleSheet.create({
   header: {
     marginBottom: 16,
   },
-  backButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  backText: {
-    marginLeft: 6,
-    color: theme.colors.primary,
-    fontFamily: theme.typography.bodyFamily,
-    fontSize: theme.typography.secondary,
-  },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
   grow: {
     flex: 1,
-  },
-  title: {
-    fontFamily: theme.typography.headingFamily,
-    fontSize: theme.typography.heading,
-    fontWeight: '700',
-    color: theme.colors.foreground,
-  },
-  subtitle: {
-    fontFamily: theme.typography.bodyFamily,
-    fontSize: theme.typography.secondary,
-    color: theme.colors.textSecondary,
-    marginTop: 2,
   },
   segmentedArea: {
     marginBottom: 12,

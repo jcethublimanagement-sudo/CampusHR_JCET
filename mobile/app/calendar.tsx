@@ -531,7 +531,6 @@ export default function AcademicCalendarScreen() {
 
 const styles = StyleSheet.create({
   container: {
-    padding: theme.spacing.lg,
     paddingBottom: theme.spacing.xl * 2,
   },
   termCard: {

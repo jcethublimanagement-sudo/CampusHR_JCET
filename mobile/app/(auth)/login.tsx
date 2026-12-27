@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   Image,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -13,8 +14,12 @@ import { useRouter } from 'expo-router';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Icon } from '../../components/ui/Icon';
-import { ScreenContainer } from '../../components/ui/ScreenContainer';
+import {
+  ScreenContainer,
+  useAndroidKeyboardHeight,
+} from '../../components/ui/ScreenContainer';
 import { PasswordResetSheet } from '../../components/profile/PasswordResetSheet';
+import { WEBSITE_URL } from '../../lib/api-config';
 import { useAuth } from '../../lib/auth-context';
 import { theme } from '../../lib/theme';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -29,6 +34,8 @@ export default function LoginScreen() {
     0,
     Math.min(width, theme.sizes.contentMax) - theme.spacing.page * 2,
   );
+  // The picture makes way for the keyboard, so Sign In stays in view.
+  const isTyping = useAndroidKeyboardHeight() > 0;
   const router = useRouter();
   const { login, logout, error: sessionError } = useAuth();
   const [identifier, setIdentifier] = useState(''),
@@ -50,7 +57,7 @@ export default function LoginScreen() {
     const fields = {
       identifier: identifier.trim()
         ? undefined
-        : 'Enter your employee ID or college email.',
+        : 'Enter your employee ID or email.',
       password: password ? undefined : 'Enter your password.',
     };
     setInvalid(fields);
@@ -95,25 +102,31 @@ export default function LoginScreen() {
           <Text style={styles.institution}>Hubballi</Text>
         </View>
       </View>
-      <View
-        style={[
-          styles.campusFrame,
-          Platform.OS === 'android' && styles.compactCampus,
-          { width: mediaWidth },
-        ]}
-      >
-        <Image
-          source={campus}
-          style={styles.campus}
-          accessibilityLabel="Architectural visual of the JCET campus"
-        />
-      </View>
-      <View style={styles.intro}>
-        <Text accessibilityRole="header" style={styles.title}>
-          Welcome back
-        </Text>
-        <Text style={styles.secondary}>Sign in to your campus workspace.</Text>
-      </View>
+      {!isTyping && (
+        <>
+          <View
+            style={[
+              styles.campusFrame,
+              Platform.OS === 'android' && styles.compactCampus,
+              { width: mediaWidth },
+            ]}
+          >
+            <Image
+              source={campus}
+              style={styles.campus}
+              accessibilityLabel="Architectural visual of the JCET campus"
+            />
+          </View>
+          <View style={styles.intro}>
+            <Text accessibilityRole="header" style={styles.title}>
+              Welcome back
+            </Text>
+            <Text style={styles.secondary}>
+              Sign in to your campus workspace.
+            </Text>
+          </View>
+        </>
+      )}
       {!!(error || sessionError) && (
         <Text accessibilityRole="alert" style={styles.error}>
           {error || sessionError}
@@ -131,8 +144,8 @@ export default function LoginScreen() {
       <View style={styles.form}>
         <Input
           autoComplete="username"
-          label="Employee ID or College Email"
-          placeholder="JCET-CSE-021 or name@jcethbl.edu.in"
+          label="Employee ID or email"
+          placeholder="JCET-CSE-021 or name@example.com"
           value={identifier}
           onChangeText={(value) => {
             setIdentifier(value);
@@ -206,6 +219,22 @@ export default function LoginScreen() {
           fullWidth
         >
           {loading ? 'Signing in…' : 'Sign In'}
+        </Button>
+      </View>
+      <View style={styles.signup}>
+        <Text style={styles.secondary}>New to CampusHR?</Text>
+        <Button
+          variant="text"
+          disabled={loading}
+          onPress={() =>
+            void Linking.openURL(`${WEBSITE_URL}/create-account`).catch(() =>
+              setError(
+                `Could not open your browser. Go to ${WEBSITE_URL}/create-account`,
+              ),
+            )
+          }
+        >
+          Create an account
         </Button>
       </View>
       <Text style={styles.footer}>
@@ -288,6 +317,12 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.colors.border,
     ...theme.shadows.card,
+  },
+  signup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   error: {
     fontSize: theme.typography.secondary,

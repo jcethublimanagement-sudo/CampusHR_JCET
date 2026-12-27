@@ -70,14 +70,16 @@ export function DateField({
 const styles = StyleSheet.create({
   field: { gap: theme.spacing.sm },
   label: {
-    fontSize: theme.typography.secondary,
+    fontFamily: theme.typography.headingFamily,
+    fontSize: theme.typography.label,
     fontWeight: '600',
     color: theme.colors.foreground,
   },
   picker: {
     minHeight: 52,
     justifyContent: 'center',
-    padding: theme.spacing.xs,
+    paddingVertical: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.section,
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radius.field,
     borderWidth: 1,
