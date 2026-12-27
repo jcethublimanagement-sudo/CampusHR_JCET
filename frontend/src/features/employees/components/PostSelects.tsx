@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Select,
@@ -18,6 +19,7 @@ interface PostSelectProps {
   id: string;
   value: string;
   onChange: (value: string) => void;
+  ref?: Ref<HTMLButtonElement>;
   'aria-invalid'?: boolean;
   'aria-describedby'?: string;
 }

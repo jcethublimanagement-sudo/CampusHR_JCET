@@ -12,6 +12,7 @@ const accountRequestSchema = z.object({
   forHod: z.boolean(),
   verifiedAt: z.string(),
   department: z.object({ id: z.number(), code: z.string(), name: z.string() }),
+  // Id 0 when they were not asked, as on the HOD form.
   designation: z.object({ id: z.number(), name: z.string() }),
   // The staff record with the same email, if there is one.
   existingEmployee: z

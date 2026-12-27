@@ -598,7 +598,8 @@ note? }`. 403 for the requester and the colleague; the Principal decides then.
   page is closed.
 - `POST /auth/signup/hod-options` `{ token }` → same as `options`, or 410
   `HOD_LINK_EXPIRED`. `POST /auth/signup/request` then takes `hodToken`, which marks
-  the request `forHod`.
+  the request `forHod` and makes `designationId` optional. Without one, the list shows
+  the designation with id 0 and the approver sends the real one.
 - Approving a `forHod` request must also send `asHod`. `true` gives the HOD role and
   makes them head of the department, which is sent as `hodDepartmentId`. If it
   already has a head, send that person's id as `replacesHodId`. When either no

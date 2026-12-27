@@ -72,7 +72,7 @@ describe('create account (PostgreSQL)', () => {
     lastName: 'Rao',
     phone: base.phone,
     departmentId: base.departmentId,
-    designationId: base.designationId,
+    designationId: base.designationId!,
     employmentType: 'PERMANENT' as const,
     joiningDate: '2019-07-01',
     biometricPin: null,

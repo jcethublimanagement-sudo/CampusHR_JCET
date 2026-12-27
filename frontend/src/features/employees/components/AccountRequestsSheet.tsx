@@ -378,7 +378,9 @@ function ApprovalForm({
       lastName: request.lastName,
       phone: request.phone,
       departmentId: String(request.department.id),
-      designationId: String(request.designation.id),
+      designationId: request.designation.id
+        ? String(request.designation.id)
+        : '',
       employmentType: 'PERMANENT',
       joiningDate: '',
       biometricPin: '',
@@ -446,6 +448,7 @@ function ApprovalForm({
         name={name}
         render={({ field }) => (
           <Choice
+            ref={field.ref}
             value={field.value}
             onChange={field.onChange}
             {...described(name)}
