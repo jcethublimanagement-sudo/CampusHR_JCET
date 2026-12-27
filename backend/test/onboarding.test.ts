@@ -329,7 +329,7 @@ test('formatAppointmentLetter generates non-financial terms without salary detai
   assert.match(letter.institution.name, /Hubballi/);
   assert.equal(
     letter.institution.address,
-    '404/4/5, Hebballi Road, Sai Nagar, Unkal, Hubballi – 580031, Karnataka',
+    '404/4/5, Hebballi Road, Sai Nagar, Unkal, Hubballi – 580030, Karnataka',
   );
   assert.equal(letter.probationMonths, 12);
   assert.equal(letter.noticePeriodMonths, 3);

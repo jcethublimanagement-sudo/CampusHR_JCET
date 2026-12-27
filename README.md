@@ -61,7 +61,7 @@ See [FILE_STRUCTURE.md](FILE_STRUCTURE.md). Specifications live in `product/`,
 - Established: 2017
 - CET Code: E265
 - PGCET Code: B036
-- Address: 404/4/5, Hebballi Road, Sai Nagar, Unkal, Hubballi - 580031
+- Address: 404/4/5, Hebballi Road, Sai Nagar, Unkal, Hubballi - 580030
 - Phone: 0836-2002117
 - Email: contactus@jcethbl.edu.in
 

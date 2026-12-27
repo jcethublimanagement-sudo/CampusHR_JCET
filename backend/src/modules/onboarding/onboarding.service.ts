@@ -30,7 +30,7 @@ import type {
 export const INSTITUTION = {
   name: 'Jain College of Engineering & Technology (JCET), Hubballi',
   address:
-    '404/4/5, Hebballi Road, Sai Nagar, Unkal, Hubballi – 580031, Karnataka',
+    '404/4/5, Hebballi Road, Sai Nagar, Unkal, Hubballi – 580030, Karnataka',
   affiliation: 'Approved by AICTE, New Delhi & Affiliated to VTU, Belagavi',
   authorizedSignatory: 'Principal & Member Secretary',
 };

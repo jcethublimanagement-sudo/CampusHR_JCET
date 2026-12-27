@@ -585,7 +585,7 @@ Expected: Roles, permission matrix, and single Super Admin created; zero demo us
   - JCET HR Data Governance & Helpdesk Queue Owner
 - [ ] **Step 2: Obtain written Principal / HR Admin approval on 3 launch policies**
   - **Offline Document Evidence Policy:** Confirm how HR collects medical certificates / joining credentials (physical HR desk or official email) given in-app file uploads are disabled in v1.
-  - **Official Appointment Letter Template (`BIZ-02`):** Confirm address (`404/4/5, Hebballi Road, Sai Nagar, Unkal, Hubballi – 580031`), VTU/AICTE affiliation line, and `Principal & Member Secretary` signatory in `backend/src/modules/onboarding/onboarding.service.ts`.
+  - **Official Appointment Letter Template (`BIZ-02`):** Confirm address (`404/4/5, Hebballi Road, Sai Nagar, Unkal, Hubballi – 580030`), VTU/AICTE affiliation line, and `Principal & Member Secretary` signatory in `backend/src/modules/onboarding/onboarding.service.ts`.
   - **Password Recovery & Support Fallback (`BIZ-01/03`):** Confirm verified Resend sender email (or published HR Admin desk reset fallback) and SLA for `/helpdesk` tickets.
 - [ ] **Step 3: Final Go-Live Gate**
   - All checkboxes in Tasks 1–15 complete → announce CampusHR URL + signed Android APK to pilot department (e.g., CSE), monitor `/api/v1/ready` and Vercel logs for 48 hours, then roll out campus-wide.
