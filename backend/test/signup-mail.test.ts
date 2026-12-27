@@ -48,16 +48,12 @@ test('sign-up stays off without both script settings', async () => {
   }
 });
 
-test('the script allows both decision subjects that sign-up sends', () => {
+test('the script allows the decision subject that sign-up sends', () => {
   const read = (path: string) =>
     readFileSync(new URL(path, import.meta.url), 'utf8');
-  const script = read('../../integrations/google-apps-script/Code.gs');
-  const service = read('../src/modules/signup/signup.service.ts');
-  for (const title of [
-    'Your account is approved',
-    'Your account request was not approved',
-  ]) {
-    assert.ok(script.includes(`'${title}'`));
-    assert.ok(service.includes(`'${title}'`));
-  }
+  const title = "'Your account request was not approved'";
+  assert.ok(
+    read('../../integrations/google-apps-script/Code.gs').includes(title),
+  );
+  assert.ok(read('../src/modules/signup/signup.service.ts').includes(title));
 });

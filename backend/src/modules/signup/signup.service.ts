@@ -540,12 +540,8 @@ export function createSignupService(
             );
           throw error;
         });
-      tell(
-        employee.email,
-        'Your account is approved',
-        `Welcome to CampusHR, ${employee.firstName}. Your employee ID is ${employee.employeeCode}. Sign in with this email or your employee ID, and the password you chose.`,
-        '/login',
-      );
+      // No email here: each one would take a code from someone else's sign-up
+      // today. The approver passes on the ID, and the email also signs in.
       return { employeeId: employee.id, employeeCode: employee.employeeCode };
     },
 

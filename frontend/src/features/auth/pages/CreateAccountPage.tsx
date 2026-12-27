@@ -558,9 +558,10 @@ function Done({ email }: { email: string }) {
         </h1>
         <p className="text-sm text-muted-foreground">
           The Super Admin will check your details. You can’t sign in until then.
-          We’ll email your employee ID to{' '}
-          <strong className="wrap-anywhere text-foreground">{email}</strong>{' '}
-          once you’re approved.
+          We won’t send an email when you’re approved, so try signing in later
+          with{' '}
+          <strong className="wrap-anywhere text-foreground">{email}</strong> and
+          the password you chose.
         </p>
       </div>
       <Button asChild variant="outline">

@@ -157,7 +157,8 @@ describe('create account (PostgreSQL)', () => {
     assert.equal(saved.serviceEvents[0]?.kind, 'JOINED');
     assert.equal(await signIn('signup-asha@jcet.test'), 200);
     assert.equal(await signIn(result.employeeCode), 200);
-    assert.ok(notices[0]?.body.includes(result.employeeCode));
+    // The approval itself sends no email, which leaves the day's emails for codes.
+    assert.equal(notices.length, 0);
     await assert.rejects(
       service().approve(adminUserId, requestId, approval()),
       isError('NOT_FOUND'),

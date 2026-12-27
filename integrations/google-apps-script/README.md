@@ -16,7 +16,7 @@ No passwords or user directory belong in this script or a Google Sheet.
    | Property | Value |
    | --- | --- |
    | `CAMPUSHR_MAIL_SECRET` | The **value** from the private local `.env.local` file in this folder; omit `PASSWORD_RESET_SCRIPT_SECRET=` |
-   | `CAMPUSHR_DAILY_LIMIT` | `80` initially |
+   | `CAMPUSHR_DAILY_LIMIT` | `100`, the most a normal Gmail account can send |
    | `CAMPUSHR_ALLOWED_DOMAIN` | Optional exact recipient domain; leave unset for Gmail-based staging accounts |
 
    The private setup key was generated on this Mac, saved with mode 0600 and is
@@ -86,7 +86,7 @@ Backend-only environment settings:
 - `PASSWORD_RESET_ENABLED=true` after the relay is configured and authorized.
 - `PASSWORD_RESET_SCRIPT_URL`: the deployed `/exec` URL.
 - `PASSWORD_RESET_SCRIPT_SECRET`: the same value as `CAMPUSHR_MAIL_SECRET`.
-- `PASSWORD_RESET_DAILY_LIMIT=80`: rolling backend request budget.
+- `PASSWORD_RESET_DAILY_LIMIT=100`: rolling backend request budget.
 
 Never use `VITE_*` or `EXPO_PUBLIC_*` for secrets. The mobile API URL must point to
 this same staging backend to share account changes with the website.
@@ -123,7 +123,8 @@ change invalidates existing codes. Keep the mail secret stable while delivery is
 
 Google currently lists MailApp recipient limits of 100/day for consumer accounts and
 1,500/day for Workspace accounts, subject to change and account-specific restrictions.
-Start with the script's limit80 and confirm the intended sender's available quota.
+Use 100 for a Gmail account; a Workspace account can go up to the script's maximum of 1,000.
+Approving a sign-up sends no email, so each person uses one.
 See [Google quotas](https://developers.google.com/apps-script/guides/services/quotas),
 [MailApp](https://developers.google.com/apps-script/reference/mail/mail-app),
 [web-app deployment](https://developers.google.com/apps-script/guides/web), and
