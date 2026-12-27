@@ -66,10 +66,6 @@ export async function getDatedDuties(
     .parse(await response.json());
   if (data.some((duty) => duty.substitute.id !== user!.employeeId))
     throw new Error('Duties do not belong to your employee record.');
-  if (data.some((duty) => dayForDate(duty.date) !== duty.entry.day))
-    throw new Error(
-      'A duty date does not match its timetable day. Refresh or contact your HOD.',
-    );
   return data;
 }
 export async function getGivenClasses(
@@ -119,9 +115,16 @@ export function mergeDatedDuties(
       dutyDate: duty.date,
       isSubstitute: true,
       isSwap: duty.swap,
-      substituteNote: duty.swap
-        ? `Swapped with ${duty.coveringFor.name}`
-        : `Covering ${duty.coveringFor.name}${duty.note ? ` · ${duty.note}` : ''}`,
+      substituteNote: `${
+        // The class was moved to another day after this duty was given.
+        duty.entry.day === day
+          ? ''
+          : 'The timetable for this class has changed. Check the day and time with your HOD. '
+      }${
+        duty.swap
+          ? `Swapped with ${duty.coveringFor.name}`
+          : `Covering ${duty.coveringFor.name}${duty.note ? ` · ${duty.note}` : ''}`
+      }`,
     })),
   ].sort((a, b) => a.startPeriod - b.startPeriod || a.id.localeCompare(b.id));
 }

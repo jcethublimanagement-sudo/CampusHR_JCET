@@ -3,6 +3,7 @@ import { HttpError } from '../../common/http-error.js';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { entrySelect } from '../timetable/timetable.repository.js';
 import { swappedClasses } from './class-swaps.js';
+import { lostCover } from './lost-cover.js';
 import { overlaps } from './substitution.rules.js';
 
 export const leaveSelect = {
@@ -38,6 +39,14 @@ export type CoverageRecord = Prisma.SubstitutionGetPayload<{
   select: typeof coverageSelect;
 }>;
 
+/** What tells whether cover still stands; see lostCover. */
+const standingSelect = {
+  id: true,
+  date: true,
+  substituteId: true,
+  timetableEntry: { select: { startPeriod: true, endPeriod: true } },
+} satisfies Prisma.SubstitutionSelect;
+
 /** Teaching staff with what ranking needs: classes, band, experience. */
 const staffSelect = {
   id: true,
@@ -69,6 +78,13 @@ export type StaffRecord = Prisma.EmployeeGetPayload<{
 }>;
 
 type Audit = Omit<AuditEntry, 'resource' | 'resourceId' | 'before' | 'after'>;
+
+export const alreadyCovered = () =>
+  new HttpError(
+    409,
+    'ALREADY_COVERED',
+    'This class is already covered. Refresh to see how.',
+  );
 
 export function createSubstitutionRepository(prisma: PrismaClient) {
   return {
@@ -113,11 +129,14 @@ export function createSubstitutionRepository(prisma: PrismaClient) {
     },
     /** Classes that change hands through an approved swap. */
     swapped: (from: Date, to: Date) => swappedClasses(prisma, from, to),
-    coverage(leaveRequestIds: string[]) {
-      return prisma.substitution.findMany({
+    /** Cover that still stands: its substitute is not away themselves. */
+    async coverage(leaveRequestIds: string[]) {
+      const rows = await prisma.substitution.findMany({
         where: { leaveRequestId: { in: leaveRequestIds } },
-        select: coverageSelect,
+        select: { ...coverageSelect, ...standingSelect },
       });
+      const lost = await lostCover(prisma, rows);
+      return rows.filter(({ id }) => !lost.has(id));
     },
     teachingStaff() {
       return prisma.employee.findMany({
@@ -143,7 +162,9 @@ export function createSubstitutionRepository(prisma: PrismaClient) {
       const rows = await prisma.examDuty.findMany({
         where: {
           date,
-          status: { in: ['ASSIGNED', 'CONFIRMED', 'SWAP_REQUESTED'] },
+          status: {
+            in: ['ASSIGNED', 'CONFIRMED', 'SWAP_REQUESTED', 'SWAPPED'],
+          },
         },
         select: { facultyId: true },
       });
@@ -161,16 +182,14 @@ export function createSubstitutionRepository(prisma: PrismaClient) {
       });
       return new Set(rows.map((row) => row.employeeId));
     },
-    /** Substitute assignments between two dates, with the class periods. */
-    assignmentsBetween(from: Date, to: Date) {
-      return prisma.substitution.findMany({
+    /** Standing substitute assignments between two dates, with the periods. */
+    async assignmentsBetween(from: Date, to: Date) {
+      const rows = await prisma.substitution.findMany({
         where: { kind: 'SUBSTITUTE', date: { gte: from, lte: to } },
-        select: {
-          substituteId: true,
-          date: true,
-          timetableEntry: { select: { startPeriod: true, endPeriod: true } },
-        },
+        select: standingSelect,
       });
+      const lost = await lostCover(prisma, rows);
+      return rows.filter(({ id }) => !lost.has(id));
     },
     find(id: string) {
       return prisma.substitution.findUnique({
@@ -192,21 +211,25 @@ export function createSubstitutionRepository(prisma: PrismaClient) {
         },
       });
     },
-    mine(substituteId: string, from: Date) {
-      return prisma.substitution.findMany({
+    async mine(substituteId: string, from: Date) {
+      const rows = await prisma.substitution.findMany({
         where: { substituteId, date: { gte: from } },
         select: {
           ...coverageSelect,
+          substituteId: true,
           timetableEntry: { select: entrySelect },
           leaveRequest: { select: { employee: person } },
         },
         orderBy: { date: 'asc' },
       });
+      const lost = await lostCover(prisma, rows);
+      return rows.filter(({ id }) => !lost.has(id));
     },
 
     /**
      * Refuses a class that a swap has since handed on from the person away, and
-     * a substitute who took another class in the same periods.
+     * a substitute who took another class in the same periods. Replaces cover
+     * whose substitute is now away, and returns that person as `replaced`.
      */
     create(
       data: Prisma.SubstitutionUncheckedCreateInput,
@@ -225,11 +248,7 @@ export function createSubstitutionRepository(prisma: PrismaClient) {
               entry.id === data.timetableEntryId && to.id !== awayEmployeeId,
           )
         ) {
-          throw new HttpError(
-            409,
-            'ALREADY_COVERED',
-            'This class is already covered. Refresh to see how.',
-          );
+          throw alreadyCovered();
         }
         if (data.substituteId) {
           // One assignment at a time per person, so two HODs cannot both pass.
@@ -262,6 +281,28 @@ export function createSubstitutionRepository(prisma: PrismaClient) {
             );
           }
         }
+        const existing = await tx.substitution.findUnique({
+          where: {
+            timetableEntryId_date: {
+              timetableEntryId: data.timetableEntryId,
+              date: day,
+            },
+          },
+          select: { ...coverageSelect, ...standingSelect },
+        });
+        if (existing) {
+          if (!(await lostCover(tx, [existing])).has(existing.id)) {
+            throw alreadyCovered();
+          }
+          await tx.substitution.delete({ where: { id: existing.id } });
+          await writeAudit(tx, {
+            ...audit,
+            action: 'substitution.remove',
+            resource: 'substitution',
+            resourceId: existing.id,
+            before: existing,
+          });
+        }
         const created = await tx.substitution.create({
           data,
           select: coverageSelect,
@@ -272,7 +313,7 @@ export function createSubstitutionRepository(prisma: PrismaClient) {
           resourceId: created.id,
           after: created,
         });
-        return created;
+        return { created, replaced: existing?.substitute ?? null };
       });
     },
     remove(before: CoverageRecord, audit: Audit) {

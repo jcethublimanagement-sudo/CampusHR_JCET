@@ -5,7 +5,12 @@ import { campusDay } from '../../src/common/campus-time.js';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type { EmailService } from '../../src/modules/email/email.service.js';
 import { createSignupService } from '../../src/modules/signup/signup.service.js';
-import { reserve } from '../../src/modules/auth/password-reset.service.js';
+import {
+  createPasswordResetService,
+  dailyShares,
+  deliverResetMail,
+  reserve,
+} from '../../src/modules/auth/password-reset.service.js';
 import type { SignupInput } from '../../src/modules/signup/signup.schema.js';
 import { startTestApp } from './helpers.js';
 
@@ -121,6 +126,8 @@ describe('create account (PostgreSQL)', () => {
     await t.prisma.accountRequest.deleteMany();
     await t.prisma.institutionConfig.deleteMany({ where: { id: 'signup' } });
     await t.prisma.passwordResetThrottle.deleteMany();
+    // Files share one database: password-reset leaves unsent emails behind.
+    await t.prisma.passwordResetChallenge.deleteMany();
   });
   after(() => t.stop());
 
@@ -332,6 +339,127 @@ describe('create account (PostgreSQL)', () => {
       where: { key: bucket.key },
     });
     assert.equal(row.count, 2);
+  });
+
+  test('splits the day between one address, all sign-ups and password reset', () => {
+    for (const [limit, addressSignup, addressReset, signup] of [
+      [1, 1, 1, 1],
+      [2, 1, 1, 2],
+      [3, 1, 2, 3],
+      [9, 7, 8, 9],
+      [10, 8, 9, 9],
+      [15, 11, 13, 14],
+      [80, 64, 72, 72],
+      [100, 80, 90, 90],
+      [1000, 800, 900, 900],
+    ] as const)
+      assert.deepEqual(dailyShares(limit), {
+        addressSignup,
+        addressReset,
+        signup,
+      });
+  });
+
+  test('one address cannot use up the day for everyone, or for password reset', async () => {
+    const signup = service({ limit: 10 });
+    // At once, as an attacker would: 8 of the 10 is one address's share.
+    const flood = await Promise.allSettled(
+      Array.from({ length: 11 }, (_, i) =>
+        signup.request(details(`made-up-${i}@jcet.test`), 'outsider'),
+      ),
+    );
+    const refused = flood.filter((result) => result.status === 'rejected');
+    assert.equal(codes.length, 8);
+    assert.equal(refused.length, 3);
+    for (const { reason } of refused)
+      assert.match(reason.message, /mobile data/);
+    // A refusal costs nothing, so someone on another address still gets in.
+    await signup.request(details('real@jcet.test'), 'college');
+    assert.equal(codes.at(-1)!.to, 'real@jcet.test');
+    // All sign-ups are now used up, so mobile data would not help.
+    for (const ip of ['college', 'outsider', 'phone'])
+      await assert.rejects(
+        signup.request(details('late@jcet.test'), ip),
+        /Today’s limit/,
+      );
+
+    const config = {
+      PASSWORD_RESET_ENABLED: true,
+      PASSWORD_RESET_SCRIPT_URL: 'https://script.google.com/macros/s/test/exec',
+      PASSWORD_RESET_SCRIPT_SECRET: 'b'.repeat(32),
+      JWT_ACCESS_SECRET: 'a'.repeat(32),
+      PASSWORD_RESET_DAILY_LIMIT: 10,
+    };
+    await createPasswordResetService(t.prisma, config).request(
+      'suhr@jcet.test',
+      'outsider',
+    );
+    const sent: string[] = [];
+    await deliverResetMail(t.prisma, config, async ({ to }) => {
+      sent.push(to);
+    });
+    assert.deepEqual(sent, ['suhr@jcet.test']);
+  });
+
+  test('gives the day back only when the script certainly sent nothing', async () => {
+    const signup = service({ limit: 10 });
+    const counts = async () =>
+      Object.fromEntries(
+        (
+          await t.prisma.passwordResetThrottle.findMany({
+            where: { key: { not: { startsWith: 'signup-ip:' } } },
+          })
+        ).map(({ key, count }) => [key.split(':')[0], count]),
+      );
+    await signup.request(details('sent@jcet.test'), 'ip');
+    for (const [reason, day] of [
+      ['BUSY', 1],
+      ['MAIL_LIMIT_REACHED', 1],
+      ['UNAUTHORIZED', 1],
+      // These may have been sent.
+      ['DELIVERY_UNCONFIRMED', 2],
+      [undefined, 3],
+    ] as const) {
+      await t.prisma.passwordResetThrottle.deleteMany({
+        where: { key: { startsWith: 'signup-email:' } },
+      });
+      mailIsDown = new RelayMailError(reason);
+      await assert.rejects(
+        signup.request(details('unsent@jcet.test'), 'ip'),
+        isError('EMAIL_FAILED'),
+      );
+      assert.deepEqual(
+        await counts(),
+        { 'signup-email': 1, 'signup-global': day, 'today-ip': day },
+        reason,
+      );
+    }
+  });
+
+  test('a network at its hourly limit is told to use mobile data', async () => {
+    const { requestId } = await service().request(
+      details('hourly@jcet.test'),
+      'college',
+    );
+    await assert.rejects(service().verify(requestId, 'wrong', 'college'));
+    await t.prisma.passwordResetThrottle.updateMany({ data: { count: 500 } });
+    const busy = /this network.*mobile data/;
+    await assert.rejects(
+      service().request(details('hourly2@jcet.test'), 'college'),
+      busy,
+    );
+    await assert.rejects(service().verify(requestId, 'wrong', 'college'), busy);
+  });
+
+  test('many addresses at once cannot pass the total for sign-ups', async () => {
+    const signup = service({ limit: 10 });
+    const results = await Promise.allSettled(
+      Array.from({ length: 12 }, (_, i) =>
+        signup.request(details(`many-${i}@jcet.test`), `address-${i % 4}`),
+      ),
+    );
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 9);
+    assert.equal(codes.length, 9);
   });
 
   test('the same phone or name in the staff list is pointed out', async () => {

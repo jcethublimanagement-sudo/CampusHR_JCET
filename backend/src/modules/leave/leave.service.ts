@@ -9,6 +9,8 @@ import type {
   AcademicCalendarService,
   CalendarContext,
 } from '../academic-calendar/academic-calendar.service.js';
+import { coverDuring, type LostClass } from '../substitution/lost-cover.js';
+import { lostCoverAlert } from '../substitution/substitution.service.js';
 import { toEntryDto } from '../timetable/timetable.service.js';
 import { toPolicySnapshot } from './leave-policy.repository.js';
 import {
@@ -811,6 +813,7 @@ export function createLeaveService(
         approved && !turn.final
           ? (request.approverRoles[step + 1] ?? null)
           : null;
+      let lostClasses: LostClass[] = [];
       const after = await repo.advance(
         request,
         {
@@ -830,14 +833,16 @@ export function createLeaveService(
           ip,
         },
         approved
-          ? (tx) =>
-              assertNoOtherRecord(
+          ? async (tx) => {
+              await assertNoOtherRecord(
                 tx,
                 request.employeeId,
                 'onDuty',
                 { start: request.startDate, end: request.endDate },
                 'This person also has',
-              )
+              );
+              if (!next) lostClasses = await coverDuring(tx, request);
+            }
           : undefined,
       );
       if (!after) throw changed();
@@ -862,6 +867,21 @@ export function createLeaveService(
                 : summary(dto),
           link,
         });
+      }
+      // Classes this person was covering need someone else.
+      for (const departmentId of new Set(
+        lostClasses.map(({ entry }) => entry.departmentId),
+      )) {
+        await notifier?.notifyRole(
+          'HOD',
+          departmentId,
+          lostCoverAlert(
+            dto.employee.name,
+            lostClasses.filter(
+              ({ entry }) => entry.departmentId === departmentId,
+            ),
+          ),
+        );
       }
       await notifyApprovers(dto);
       return dto;

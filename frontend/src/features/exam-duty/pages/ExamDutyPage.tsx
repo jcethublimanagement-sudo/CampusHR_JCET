@@ -37,8 +37,8 @@ export default function ExamDutyPage() {
   const user = session.status === 'signedIn' ? session.user : null;
   const can = useCan();
   const canManage = can('exam_duty.manage');
-  // An HOD allots duties, but only the college office creates an exam.
-  const canCreateExam = useScope()('exam_duty.manage') === 'all';
+  // An HOD manages one department; the college office manages every one.
+  const managesAll = useScope()('exam_duty.manage') === 'all';
 
   const [chosenSessionId, setChosenSessionId] = useState('');
   const [activeTab, setActiveTab] = useState<'roster' | 'my-duties'>('roster');
@@ -133,6 +133,14 @@ export default function ExamDutyPage() {
     enabled: showSwapModal,
   });
 
+  // Someone may be busy with another exam at that time, so look at every exam.
+  const swapDay = selectedDutyForSwap?.date.slice(0, 10);
+  const dutiesThatDay = useQuery({
+    queryKey: ['exam-duty', 'duties', 'day', swapDay],
+    queryFn: () => fetchExamDuties({ date: swapDay! }),
+    enabled: showSwapModal && Boolean(swapDay),
+  });
+
   const [swapForm, setSwapForm] = useState({
     swapWithFacultyId: '',
     reason: '',
@@ -203,6 +211,13 @@ export default function ExamDutyPage() {
     }
   };
 
+  const openSwap = (duty: ExamDuty) => {
+    setActionError(null);
+    setSwapForm({ swapWithFacultyId: '', reason: '' });
+    setSelectedDutyForSwap(duty);
+    setShowSwapModal(true);
+  };
+
   const handleRequestSwap = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDutyForSwap) return;
@@ -215,9 +230,7 @@ export default function ExamDutyPage() {
       setShowSwapModal(false);
       setSelectedDutyForSwap(null);
       setSwapForm({ swapWithFacultyId: '', reason: '' });
-      setActionSuccess(
-        'Swap request submitted. Awaiting HOD / Chief Superintendent review.',
-      );
+      setActionSuccess(`Swap request submitted. ${swapApprovalStep}`);
       await refresh();
     } catch (error) {
       setActionError(
@@ -269,6 +282,31 @@ export default function ExamDutyPage() {
   const myDuties = duties.filter((d) => d.facultyId === myEmployeeId);
   const displayDuties = activeTab === 'my-duties' ? myDuties : duties;
 
+  // The server refuses the duty's owner and anyone on duty at the same time.
+  const busyThen = new Set(
+    dutiesThatDay.data
+      ?.filter((d) => d.sessionTime === selectedDutyForSwap?.sessionTime)
+      .map((d) => d.facultyId),
+  );
+  const swapColleagues = colleagues.data?.filter(
+    ({ id }) => id !== selectedDutyForSwap?.facultyId && !busyThen.has(id),
+  );
+  // An HOD approves only a swap inside the department that they are not in.
+  const isOwnSwap = selectedDutyForSwap?.facultyId === myEmployeeId;
+  const swapColleague = swapColleagues?.find(
+    ({ id }) => id === swapForm.swapWithFacultyId,
+  );
+  const staysInDepartment =
+    !swapColleague ||
+    swapColleague.department.code ===
+      selectedDutyForSwap?.faculty?.department?.code;
+  const swapApprovalStep =
+    canManage && !isOwnSwap && (managesAll || staysInDepartment)
+      ? 'The duty moves only when the swap is approved. To approve it, use the tick button beside the duty in the roster.'
+      : !canManage && staysInDepartment
+        ? 'The duty moves only when the HOD, the Principal or HR Admin approves the swap.'
+        : 'The duty moves only when the Principal or HR Admin approves the swap.';
+
   return (
     <PageTransition>
       <div className="space-y-6">
@@ -294,7 +332,7 @@ export default function ExamDutyPage() {
 
               {canManage && (
                 <>
-                  {canCreateExam && (
+                  {managesAll && (
                     <Button
                       variant="outline"
                       onClick={() => setShowNewSessionModal(true)}
@@ -519,17 +557,17 @@ export default function ExamDutyPage() {
                       </td>
 
                       <td className="px-4 py-3.5 text-right">
-                        {/* Action for faculty: Request Swap */}
-                        {d.facultyId === myEmployeeId &&
-                          d.status === 'ASSIGNED' && (
+                        {/* For the person on duty, and whoever manages duties */}
+                        {(canManage || d.facultyId === myEmployeeId) &&
+                          d.status === 'ASSIGNED' &&
+                          d.date.slice(0, 10) >= campusDayFromNow() && (
                             <Button
                               type="button"
                               variant="ghost"
                               size="sm"
-                              onClick={() => {
-                                setSelectedDutyForSwap(d);
-                                setShowSwapModal(true);
-                              }}
+                              className="min-h-11"
+                              aria-label={`Request Swap for ${d.faculty?.firstName ?? ''} ${d.faculty?.lastName ?? ''}`.trim()}
+                              onClick={() => openSwap(d)}
                             >
                               Request Swap
                             </Button>
@@ -545,6 +583,7 @@ export default function ExamDutyPage() {
                                 type="button"
                                 size="sm"
                                 variant="outline"
+                                className="min-h-11 min-w-11"
                                 onClick={() =>
                                   handleDecideSwap(d.id, 'APPROVED')
                                 }
@@ -558,7 +597,7 @@ export default function ExamDutyPage() {
                                 size="sm"
                                 variant="outline"
                                 aria-label="Reject Swap"
-                                className="text-destructive hover:text-destructive"
+                                className="min-h-11 min-w-11 text-destructive hover:text-destructive"
                                 onClick={() =>
                                   handleDecideSwap(d.id, 'REJECTED')
                                 }
@@ -919,8 +958,10 @@ export default function ExamDutyPage() {
               Request Invigilation Duty Swap
             </DialogTitle>
             <p className="text-xs text-muted-foreground mt-1">
-              Duty on {new Date(selectedDutyForSwap.date).toLocaleDateString()}{' '}
-              ({selectedDutyForSwap.sessionTime}) in{' '}
+              {selectedDutyForSwap.faculty?.firstName}{' '}
+              {selectedDutyForSwap.faculty?.lastName}’s duty on{' '}
+              {new Date(selectedDutyForSwap.date).toLocaleDateString('en-IN')} (
+              {selectedDutyForSwap.sessionTime}) in{' '}
               {selectedDutyForSwap.room?.name ?? 'a room not yet set'}.
             </p>
 
@@ -949,15 +990,16 @@ export default function ExamDutyPage() {
                     })
                   }
                   required
-                  disabled={!colleagues.data}
-                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                  disabled={!swapColleagues || dutiesThatDay.isPending}
+                  aria-describedby="exam-duty-swap-approval"
+                  className="mt-1 min-h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
                 >
                   <option value="">
-                    {colleagues.isPending
+                    {colleagues.isPending || dutiesThatDay.isPending
                       ? 'Loading colleagues…'
                       : 'Choose a colleague'}
                   </option>
-                  {colleagues.data?.map((colleague) => (
+                  {swapColleagues?.map((colleague) => (
                     <option key={colleague.id} value={colleague.id}>
                       {colleague.name} ({colleague.employeeCode} ·{' '}
                       {colleague.department.code})
@@ -978,11 +1020,19 @@ export default function ExamDutyPage() {
                     </button>
                   </div>
                 )}
-                {colleagues.data?.length === 0 && (
+                {swapColleagues?.length === 0 && (
                   <p className="mt-1 text-xs text-muted-foreground">
-                    No colleague is available for a swap. Ask your HOD.
+                    No colleague is available for a swap.
+                    {!canManage && ' Ask your HOD.'}
                   </p>
                 )}
+                <p
+                  id="exam-duty-swap-approval"
+                  aria-live="polite"
+                  className="mt-2 text-xs text-muted-foreground"
+                >
+                  {swapApprovalStep}
+                </p>
               </div>
 
               <div>
@@ -1011,14 +1061,14 @@ export default function ExamDutyPage() {
                 <button
                   type="button"
                   onClick={() => setShowSwapModal(false)}
-                  className="rounded-md border border-border px-3.5 py-2 text-sm hover:bg-muted"
+                  className="min-h-11 rounded-md border border-border px-3.5 py-2 text-sm hover:bg-muted"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={actionPending || !swapForm.swapWithFacultyId}
-                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                  className="min-h-11 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   Submit Swap Request
                 </button>

@@ -20,10 +20,11 @@ import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Alert } from '../lib/dialogs';
 import { useAuth } from '../lib/auth-context';
-import { canAccessApprovals } from '../lib/roles';
+import { canAccessApprovals, isExecutiveRole } from '../lib/roles';
 import { useSheetTopInset } from '../components/ui/useSheetTopInset';
 import { theme } from '../lib/theme';
 import {
+  canRequestDutySwap,
   decideDutySwap,
   fetchExamDuties,
   fetchExamSessions,
@@ -108,6 +109,34 @@ export default function ExamDutyScreen() {
     (d) => d.sessionTime === 'AFTERNOON',
   ).length;
 
+  const openSwapRequest = (duty: MobileExamDuty) => {
+    // Never carry a choice made for one person's duty over to another's.
+    if (duty.id !== activeDuty?.id) {
+      setSelectedSwapFacultyId('');
+      setSwapReason('');
+    }
+    setActiveDuty(duty);
+    setShowSwapModal(true);
+  };
+
+  const swapColleagues = facultyQuery.data?.filter(
+    ({ id }) => id !== activeDuty?.facultyId,
+  );
+  // An HOD approves only a swap inside the department that they are not in.
+  const isOwnSwap = activeDuty?.facultyId === user?.employeeId;
+  const swapColleague = swapColleagues?.find(
+    ({ id }) => id === selectedSwapFacultyId,
+  );
+  const staysInDepartment =
+    !swapColleague ||
+    swapColleague.department.code === activeDuty?.faculty?.department?.code;
+  const swapApprovalStep =
+    isManagement && !isOwnSwap && (isExecutiveRole(user) || staysInDepartment)
+      ? 'The duty moves only when the swap is approved. To approve it, open Swap Requests.'
+      : !isManagement && staysInDepartment
+        ? 'The duty moves only when the HOD, the Principal or HR Admin approves the swap.'
+        : 'The duty moves only when the Principal or HR Admin approves the swap.';
+
   const swapRequestMutation = useMutation({
     mutationFn: ({
       id,
@@ -125,7 +154,7 @@ export default function ExamDutyScreen() {
       setSwapReason('');
       Alert.alert(
         'Swap Requested',
-        'Your exam duty swap request has been submitted for approval.',
+        `The swap request has been sent. ${swapApprovalStep}`,
       );
     },
     onError: (err) => {
@@ -427,18 +456,15 @@ export default function ExamDutyScreen() {
                 )}
 
                 <View style={styles.cardFooter}>
-                  {duty.status === 'ASSIGNED' &&
-                    duty.facultyId === user?.employeeId && (
-                      <Button
-                        variant="outline"
-                        onPress={() => {
-                          setActiveDuty(duty);
-                          setShowSwapModal(true);
-                        }}
-                      >
-                        Request Swap
-                      </Button>
-                    )}
+                  {canRequestDutySwap(duty, user?.employeeId, isManagement) && (
+                    <Button
+                      variant="outline"
+                      accessibilityLabel={`Request Swap for ${facultyName}, ${dutyDate}`}
+                      onPress={() => openSwapRequest(duty)}
+                    >
+                      Request Swap
+                    </Button>
+                  )}
 
                   {duty.status === 'SWAP_REQUESTED' &&
                     isManagement &&
@@ -480,6 +506,8 @@ export default function ExamDutyScreen() {
                   Request Duty Swap
                 </Text>
                 <Text style={styles.modalRefText}>
+                  {activeDuty.faculty &&
+                    `${activeDuty.faculty.firstName} ${activeDuty.faculty.lastName} · `}
                   {new Date(activeDuty.date).toLocaleDateString('en-IN', {
                     day: 'numeric',
                     month: 'short',
@@ -518,14 +546,14 @@ export default function ExamDutyScreen() {
                     Try again
                   </Button>
                 </View>
-              ) : facultyQuery.data?.length === 0 ? (
+              ) : swapColleagues?.length === 0 ? (
                 <Text style={styles.modalRefText}>
                   There are no colleagues to swap with.
                 </Text>
               ) : (
                 <ScrollView style={{ maxHeight: 180 }} nestedScrollEnabled>
                   <View style={styles.chipRow}>
-                    {(facultyQuery.data || []).map((f) => {
+                    {(swapColleagues || []).map((f) => {
                       const selected = selectedSwapFacultyId === f.id;
                       return (
                         <Pressable
@@ -552,6 +580,13 @@ export default function ExamDutyScreen() {
                   </View>
                 </ScrollView>
               )}
+
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[styles.modalRefText, { marginTop: 8 }]}
+              >
+                {swapApprovalStep}
+              </Text>
 
               <Text style={styles.formLabel}>Reason for Swap *</Text>
               <TextInput
@@ -937,6 +972,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   formChip: {
+    minHeight: theme.sizes.tapTarget,
+    justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,

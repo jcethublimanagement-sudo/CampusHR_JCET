@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { createSessionSchema } from '../src/modules/exam-duty/exam-duty.schema.js';
+import { campusDay } from '../src/common/campus-time.js';
 import { createExamDutyService } from '../src/modules/exam-duty/exam-duty.service.js';
 import { createExamDutyRepository } from '../src/modules/exam-duty/exam-duty.repository.js';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
@@ -446,6 +447,12 @@ test('swap colleagues hold only names, codes and departments', async () => {
   assert.deepEqual(Object.keys(first!.department), ['code']);
 });
 
+/** Swaps are only for duties still to come. */
+const dayFromNow = (days: number) =>
+  new Date(campusDay().getTime() + days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
 test('swap workflow allows faculty to request swap and admin to approve', async () => {
   const { repo } = createMemoryExamDutyRepository();
   const service = createExamDutyService(repo);
@@ -453,13 +460,13 @@ test('swap workflow allows faculty to request swap and admin to approve', async 
   const session = await service.createSession(adminAccess, {
     name: 'VTU Exam',
     academicYear: '2026-27',
-    startDate: '2026-12-01',
-    endDate: '2026-12-10',
+    startDate: dayFromNow(1),
+    endDate: dayFromNow(10),
   });
 
   const duty = await service.createDuty(adminAccess, {
     sessionId: session.id,
-    date: '2026-12-01',
+    date: dayFromNow(1),
     sessionTime: 'MORNING',
     roomId: 301,
     facultyId: FAC_1,
@@ -495,8 +502,8 @@ test('an HOD cannot create, swap or decide exam duty of another department', asy
   const session = await service.createSession(adminAccess, {
     name: 'VTU Exam',
     academicYear: '2026-27',
-    startDate: '2026-12-01',
-    endDate: '2026-12-10',
+    startDate: dayFromNow(1),
+    endDate: dayFromNow(10),
   });
   const hod = (departmentId: number | null): Access => ({
     scope: 'department',
@@ -508,7 +515,7 @@ test('an HOD cannot create, swap or decide exam duty of another department', asy
   const eceHod = hod(2);
   const input = {
     sessionId: session.id,
-    date: '2026-12-01',
+    date: dayFromNow(1),
     sessionTime: 'MORNING' as const,
     facultyId: FAC_1,
   };
@@ -551,12 +558,12 @@ test('neither person in an exam duty swap may decide it', async () => {
   const session = await service.createSession(adminAccess, {
     name: 'VTU Exam',
     academicYear: '2026-27',
-    startDate: '2026-12-01',
-    endDate: '2026-12-10',
+    startDate: dayFromNow(1),
+    endDate: dayFromNow(10),
   });
   const duty = await service.createDuty(adminAccess, {
     sessionId: session.id,
-    date: '2026-12-01',
+    date: dayFromNow(1),
     sessionTime: 'MORNING',
     facultyId: FAC_1,
   });
@@ -598,8 +605,8 @@ test('a swap request reaches someone who can decide it', async () => {
   const session = await service.createSession(adminAccess, {
     name: 'VTU Exam',
     academicYear: '2026-27',
-    startDate: '2026-12-01',
-    endDate: '2026-12-10',
+    startDate: dayFromNow(1),
+    endDate: dayFromNow(10),
   });
   const swap = async (from: string, to: string, date: string) => {
     const duty = await service.createDuty(adminAccess, {
@@ -614,16 +621,16 @@ test('a swap request reaches someone who can decide it', async () => {
     });
   };
   // FAC_2 is the only HOD, so they cannot decide a swap they are part of.
-  await swap(FAC_2, FAC_1, '2026-12-01');
+  await swap(FAC_2, FAC_1, dayFromNow(1));
   // A colleague in another department is beyond the HOD.
-  await swap(FAC_1, FAC_3, '2026-12-02');
+  await swap(FAC_1, FAC_3, dayFromNow(2));
   assert.deepEqual(approvers, [
     ['Principal', null],
     ['Principal', null],
   ]);
 
   repo.hasOtherHod = async () => true;
-  await swap(FAC_1, FAC_2, '2026-12-03');
+  await swap(FAC_1, FAC_2, dayFromNow(3));
   assert.deepEqual(approvers.at(-1), ['HOD', 1]);
 });
 
@@ -633,12 +640,12 @@ test('a swap decided from an out-of-date view is refused', async () => {
   const session = await service.createSession(adminAccess, {
     name: 'VTU Exam',
     academicYear: '2026-27',
-    startDate: '2026-12-01',
-    endDate: '2026-12-10',
+    startDate: dayFromNow(1),
+    endDate: dayFromNow(10),
   });
   const duty = await service.createDuty(adminAccess, {
     sessionId: session.id,
-    date: '2026-12-01',
+    date: dayFromNow(1),
     sessionTime: 'MORNING',
     facultyId: FAC_1,
   });

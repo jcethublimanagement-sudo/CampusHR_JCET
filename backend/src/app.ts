@@ -26,6 +26,7 @@ import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createAuthService } from './modules/auth/auth.service.js';
 import { createCronCleanupRouter } from './modules/auth/cleanup.routes.js';
 import { createAttendanceRepository } from './modules/attendance/attendance.repository.js';
+import { createFirstHalfLeaveLookup } from './modules/attendance/first-half-leave.js';
 import { createAttendanceRouter } from './modules/attendance/attendance.routes.js';
 import { createAttendanceService } from './modules/attendance/attendance.service.js';
 import { createEsslAdmsRouter } from './modules/attendance/essl-adms.routes.js';
@@ -298,6 +299,7 @@ export function createApp(
   const attendanceService = createAttendanceService(
     createAttendanceRepository(prisma),
     notifications.notifier,
+    createFirstHalfLeaveLookup(prisma),
   );
   app.use(
     '/api/v1/attendance',

@@ -112,13 +112,9 @@ test('missing employee, no permission, signed-out and demo sessions never reques
   }
   assert.deepEqual(paths, []);
 });
-test('foreign substitute, malformed payload and mismatched weekday fail closed', async () => {
+test('foreign substitute and malformed payload fail closed', async () => {
   responses['/substitution/mine'].data[0].substitute.id = scheduleUser.id;
   await assert.rejects(getDatedDuties(scheduleUser, 'real'), /do not belong/);
-  responses['/substitution/mine'] = {
-    data: [scheduleFixture('2026-10-22', 'WED')],
-  };
-  await assert.rejects(getDatedDuties(scheduleUser, 'real'), /does not match/);
   for (const data of [
     [{}],
     [{ ...scheduleFixture(), date: '2026-02-30' }],
@@ -127,6 +123,20 @@ test('foreign substitute, malformed payload and mismatched weekday fail closed',
     responses['/substitution/mine'] = { data };
     await assert.rejects(getDatedDuties(scheduleUser, 'real'));
   }
+});
+test('a duty whose class moved to another day stays visible for checking and hides no other duty', async () => {
+  const moved = {
+    ...scheduleFixture('2026-10-22', 'WED'),
+    id: 'abababab-abab-4bab-8bab-abababababab',
+  };
+  responses['/substitution/mine'] = { data: [scheduleFixture(), moved] };
+  const duties = await getDatedDuties(scheduleUser, 'real');
+  assert.equal(duties.length, 2);
+  const on = (date) => mergeDatedDuties([], duties, date, schedulePeriods);
+  assert.equal(on('2026-10-21').length, 1);
+  assert.doesNotMatch(on('2026-10-21')[0].substituteNote, /HOD/);
+  assert.equal(on('2026-10-22').length, 1);
+  assert.match(on('2026-10-22')[0].substituteNote, /Check .* with your HOD/);
 });
 test('duties API failure is independent of the regular schedule and never supplies demo data', async () => {
   for (const message of [

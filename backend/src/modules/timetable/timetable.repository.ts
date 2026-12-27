@@ -1,6 +1,8 @@
 import { writeAudit, type AuditEntry } from '../../common/audit.js';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
 import { HttpError } from '../../common/http-error.js';
+import { lostCover } from '../substitution/lost-cover.js';
+import { weekdayOf } from '../substitution/substitution.rules.js';
 import type { Slot } from './timetable.clash.js';
 import type {
   EntryInput,
@@ -191,6 +193,97 @@ export function createTimetableRepository(prisma: PrismaClient) {
         }),
       ]);
       return covers + swaps > 0;
+    },
+
+    /**
+     * What still needs the class where it is, from `from` on: standing cover
+     * or an approved swap. Deleting the class deletes the whole swap, so then
+     * the day of the other class counts too. Cover that the Substitution page
+     * does not list is left out, as nobody could undo it there first.
+     */
+    async upcomingChange(
+      id: string,
+      from: Date,
+      isRemoval: boolean,
+      isWorkingDay: (date: Date, departmentId: number) => Promise<boolean>,
+    ) {
+      const covers = await prisma.substitution.findMany({
+        where: { timetableEntryId: id, date: { gte: from } },
+        select: {
+          id: true,
+          date: true,
+          substituteId: true,
+          leaveRequest: { select: { employeeId: true, departmentId: true } },
+          timetableEntry: {
+            select: {
+              startPeriod: true,
+              endPeriod: true,
+              day: true,
+              facultyId: true,
+            },
+          },
+        },
+        orderBy: { date: 'asc' },
+      });
+      const lost = await lostCover(prisma, covers);
+      const swaps = await prisma.classSwapRequest.findMany({
+        where: {
+          status: 'APPROVED',
+          OR: [{ requesterEntryId: id }, { peerEntryId: id }],
+        },
+        select: {
+          requesterEntryId: true,
+          peerEntryId: true,
+          requesterDate: true,
+          peerDate: true,
+          requesterEmployeeId: true,
+          peerEmployeeId: true,
+        },
+      });
+      const moves = swaps.flatMap((swap) => [
+        {
+          entryId: swap.requesterEntryId,
+          date: swap.requesterDate,
+          to: swap.peerEmployeeId,
+        },
+        {
+          entryId: swap.peerEntryId,
+          date: swap.peerDate,
+          to: swap.requesterEmployeeId,
+        },
+      ]);
+      for (const {
+        id: coverId,
+        date,
+        leaveRequest,
+        timetableEntry,
+      } of covers) {
+        const { employeeId, departmentId } = leaveRequest;
+        const isTheirClass =
+          (timetableEntry.facultyId === employeeId &&
+            timetableEntry.day === weekdayOf(date)) ||
+          moves.some(
+            (move) =>
+              move.entryId === id &&
+              move.to === employeeId &&
+              move.date.getTime() === date.getTime(),
+          );
+        if (
+          !lost.has(coverId) &&
+          isTheirClass &&
+          (await isWorkingDay(date, departmentId))
+        )
+          return { kind: 'cover' as const, date };
+      }
+      const last = moves
+        .filter(
+          ({ entryId, date }) => date >= from && (isRemoval || entryId === id),
+        )
+        .map(({ date }) => date.getTime())
+        .sort((a, b) => b - a)[0];
+      return last === undefined
+        ? null
+        : { kind: 'swap' as const, date: new Date(last) };
     },
 
     /**

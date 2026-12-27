@@ -115,6 +115,8 @@ export interface WorkAssignmentRepository {
   }>;
 }
 
+const CLOSED: WorkStatus[] = ['COMPLETED', 'CANCELLED'];
+
 const workSelect = {
   id: true,
   title: true,
@@ -197,16 +199,36 @@ export function createWorkAssignmentRepository(
         ];
       }
 
-      const [items, total] = await Promise.all([
+      // Open work first: Prisma cannot sort by a group of statuses, so the page
+      // is filled from open work and then from completed or cancelled work.
+      const open = { AND: [where, { status: { notIn: CLOSED } }] };
+      const closed = { AND: [where, { status: { in: CLOSED } }] };
+      const find = (
+        group: Prisma.WorkAssignmentWhereInput,
+        from: number,
+        take: number,
+      ) =>
         prisma.workAssignment.findMany({
-          where,
+          where: group,
           select: workSelect,
-          orderBy: [{ priority: 'desc' }, { dueDate: 'asc' }],
-          skip,
-          take: pageSize,
-        }),
+          // The id keeps equal work in one order, so no page repeats it.
+          orderBy: [{ priority: 'desc' }, { dueDate: 'asc' }, { id: 'asc' }],
+          skip: from,
+          take,
+        });
+      const [openItems, openTotal, total] = await Promise.all([
+        find(open, skip, pageSize),
+        prisma.workAssignment.count({ where: open }),
         prisma.workAssignment.count({ where }),
       ]);
+      const space = pageSize - openItems.length;
+      const items =
+        space > 0
+          ? [
+              ...openItems,
+              ...(await find(closed, Math.max(0, skip - openTotal), space)),
+            ]
+          : openItems;
 
       return { items, total };
     },

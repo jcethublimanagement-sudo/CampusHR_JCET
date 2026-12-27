@@ -33,6 +33,7 @@ import {
   getLeaveRequests,
   leaveInputSchema,
   uncertainLeaveWrite,
+  yearEndProblem,
   type LeaveTypeDto,
   type LeaveRequestDto,
 } from '../../lib/leave-api';
@@ -312,6 +313,11 @@ export function LeaveApplyModal({
             .map((issue) => [String(issue.path[0]), issue.message]),
         ),
       );
+      return;
+    }
+    const yearProblem = yearEndProblem(code, startDate, endDate);
+    if (yearProblem) {
+      setError(yearProblem);
       return;
     }
     if (!selectedType?.active) {

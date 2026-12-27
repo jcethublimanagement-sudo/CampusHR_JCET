@@ -139,7 +139,12 @@ export const requestSchema = z.object({
   startDate: z.iso.date(),
   endDate: z.iso.date(),
   halfDay: z.enum(['FIRST', 'SECOND']).nullable(),
-  days: z.number().positive(),
+  // Leave that a later holiday left with no working days. The server sends the
+  // app 0.01 for it, as versions up to 1.1.3 refuse 0.
+  days: z
+    .number()
+    .nonnegative()
+    .transform((days) => (days < 0.5 ? 0 : days)),
   reason: z.string(),
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']),
   approverRoles: z.array(z.string()),
@@ -210,11 +215,22 @@ export const leaveInputSchema = z
     const fail = (message: string) => ctx.addIssue({ code: 'custom', message });
     if (value.endDate < value.startDate)
       fail('End date cannot be before start date.');
-    if (value.startDate.slice(0, 4) !== value.endDate.slice(0, 4))
-      fail('Apply separately for each calendar year.');
     if (value.halfDay && value.startDate !== value.endDate)
       fail('Half-day leave must cover one date.');
   });
+/** Why these dates cannot cross 31 December, as the server decides it. */
+export function yearEndProblem(
+  code: string,
+  startDate: string,
+  endDate: string,
+): string | null {
+  const years = Number(endDate.slice(0, 4)) - Number(startDate.slice(0, 4));
+  if (code === 'MATERNITY' || code === 'PATERNITY')
+    return years > 1
+      ? 'This leave can continue into the next year only.'
+      : null;
+  return years > 0 ? 'Apply separately for each calendar year.' : null;
+}
 export const uncertainLeaveWrite = (error: unknown) =>
   !(
     error instanceof ApiError &&

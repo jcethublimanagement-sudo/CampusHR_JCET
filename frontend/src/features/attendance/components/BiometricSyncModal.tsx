@@ -19,6 +19,7 @@ import { showCampusTime } from '@/lib/campusDate';
 import {
   getBiometricDevices,
   getBiometricStats,
+  getStaffWithoutMachineId,
   importBiometricRows,
   type BiometricImportResult,
 } from '../api/attendance';
@@ -32,6 +33,19 @@ import { IMPORT_COLUMNS, readAttendanceRows } from '../api/import-rows';
 interface BiometricSyncModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+}
+
+function ConnectionSettings({ settings }: { settings: [string, string][] }) {
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded border bg-background p-2">
+      {settings.map(([name, value]) => (
+        <div key={name} className="contents">
+          <dt className="text-muted-foreground">{name}</dt>
+          <dd className="font-mono break-all text-foreground">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 export function BiometricSyncModal({
@@ -67,7 +81,19 @@ export function BiometricSyncModal({
     enabled: open,
   });
 
-  // 3. Batch file import mutation
+  // 3. Staff whose scans the machines may not match
+  const {
+    data: staffWithoutId,
+    isLoading: staffLoading,
+    isError: staffFailed,
+    refetch: refetchStaff,
+  } = useQuery({
+    queryKey: ['employees', 'without-machine-id'],
+    queryFn: getStaffWithoutMachineId,
+    enabled: open,
+  });
+
+  // 4. Batch file import mutation
   const importMutation = useMutation({
     // The last file's result says nothing about this one.
     onMutate: () => setSyncResult(null),
@@ -98,7 +124,7 @@ export function BiometricSyncModal({
     navigator.clipboard.writeText(window.location.host);
     setCopiedKey(true);
     setTimeout(() => setCopiedKey(false), 2000);
-    toast.success('eSSL ADMS server host copied to clipboard.');
+    toast.success('Server address copied.');
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -229,6 +255,7 @@ export function BiometricSyncModal({
                   onClick={() => {
                     refetchDevices();
                     refetchStats();
+                    refetchStaff();
                   }}
                   disabled={devicesLoading}
                 >
@@ -269,38 +296,126 @@ export function BiometricSyncModal({
               </ul>
             )}
 
-            {/* eSSL ADMS Cloud Push Instructions */}
-            <div className="space-y-2 rounded-lg border bg-muted/30 p-3.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-foreground">
-                  eSSL ADMS Direct Push (Cloud Server Settings)
-                </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={handleCopyAdmsHost}
-                  className="h-7 text-xs"
+            {/* Staff whose scans may match nobody */}
+            <section
+              aria-labelledby="staff-without-machine-id"
+              className="space-y-2 rounded-lg border p-3 text-sm"
+            >
+              <h3
+                id="staff-without-machine-id"
+                className="font-medium text-foreground"
+              >
+                Staff without a machine ID
+                {staffWithoutId ? ` (${staffWithoutId.length})` : ''}
+              </h3>
+              {staffFailed ? (
+                <p role="alert" className="text-destructive">
+                  The staff list could not be loaded. Use Refresh to try again.
+                </p>
+              ) : staffLoading ? (
+                <LoadingRows label="Loading staff…" rows={2} />
+              ) : staffWithoutId?.length === 0 ? (
+                <p className="text-muted-foreground">
+                  Every active staff member has a machine ID.
+                </p>
+              ) : (
+                <>
+                  <p className="rounded-md bg-warning-surface p-2 text-warning-ink">
+                    Scans from these people may be dropped, and they may show as
+                    absent. Add the ID as Biometric machine PIN in each employee
+                    record, unless the machine uses their employee code.
+                  </p>
+                  <ul
+                    tabIndex={0}
+                    aria-labelledby="staff-without-machine-id"
+                    className="max-h-48 divide-y overflow-y-auto rounded-md border outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                  >
+                    {staffWithoutId?.map((person) => (
+                      <li
+                        key={person.id}
+                        className="flex flex-wrap justify-between gap-x-3 px-3 py-2"
+                      >
+                        <span className="text-foreground">
+                          {person.firstName} {person.lastName}
+                        </span>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {person.employeeCode}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </section>
+
+            {/* eSSL ADMS connection steps (deploy/ESSL_ADMS_SETUP.md) */}
+            <section
+              aria-labelledby="connect-a-machine"
+              className="space-y-3 rounded-lg border bg-muted/30 p-3.5 text-xs"
+            >
+              <div className="space-y-1">
+                <h3
+                  id="connect-a-machine"
+                  className="text-sm font-medium text-foreground"
                 >
-                  {copiedKey ? (
-                    <Check className="size-3.5" />
-                  ) : (
-                    <Copy className="size-3.5" />
-                  )}
-                  Copy Host
-                </Button>
+                  Connect a machine
+                </h3>
+                <p className="leading-relaxed text-muted-foreground">
+                  On the eSSL machine, open Comm., then Cloud Server Setting (or
+                  ADMS), and set Server Mode to ADMS. Then follow the steps for
+                  your machine.
+                </p>
               </div>
-              <p className="leading-relaxed text-muted-foreground">
-                On the eSSL machine (Comm → Cloud Server Settings), enable
-                Domain Name and point it directly to this CampusHR server. Map
-                each staff member’s machine User ID in their employee profile
-                under Biometric PIN.
-              </p>
-              <div className="overflow-x-auto rounded border bg-background p-2 font-mono text-[11px] text-foreground">
-                Server Address: {window.location.host}
-                <br />
-                Server Port: 443 (HTTPS) · Endpoint: /iclock/cdata
+              <div className="space-y-1">
+                <h4 className="font-medium text-foreground">
+                  No HTTPS setting, such as the college X2008
+                </h4>
+                <p className="leading-relaxed text-muted-foreground">
+                  This machine cannot reach CampusHR by itself. Run the relay
+                  program on a college computer on the same network, and enter
+                  that computer&apos;s address.
+                </p>
+                <ConnectionSettings
+                  settings={[
+                    ['Enable Domain Name', 'OFF'],
+                    ['Server Address', 'IP address of the relay computer'],
+                    ['Server Port', '8081'],
+                  ]}
+                />
               </div>
-            </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-medium text-foreground">
+                    With an HTTPS setting
+                  </h4>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={handleCopyAdmsHost}
+                    className="text-xs"
+                  >
+                    {copiedKey ? (
+                      <Check className="size-3.5" />
+                    ) : (
+                      <Copy className="size-3.5" />
+                    )}
+                    Copy address
+                  </Button>
+                </div>
+                <p className="leading-relaxed text-muted-foreground">
+                  This machine connects straight to CampusHR. If a relay secret
+                  is set on the server, use the relay steps above instead.
+                </p>
+                <ConnectionSettings
+                  settings={[
+                    ['Enable Domain Name', 'ON'],
+                    ['Server Address', window.location.host],
+                    ['Server Port', '443'],
+                    ['HTTPS', 'ON'],
+                  ]}
+                />
+              </div>
+            </section>
           </TabsContent>
 
           {/* TAB 2: CSV/DAT LOG FILE IMPORT */}

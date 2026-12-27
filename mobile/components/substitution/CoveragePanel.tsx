@@ -641,7 +641,12 @@ export function CoveragePanel({
               {!!slot.coverage.note && (
                 <Text style={styles.detail}>{slot.coverage.note}</Text>
               )}
-              {undo === slot.coverage.id ? (
+              {slot.coverage.swap ? (
+                <Text style={styles.detail}>
+                  A colleague took this class in an approved class swap, so it
+                  cannot be undone here.
+                </Text>
+              ) : undo === slot.coverage.id ? (
                 <>
                   <Text style={styles.detail}>
                     Remove this coverage? An assigned substitute will lose this

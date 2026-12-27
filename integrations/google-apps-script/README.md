@@ -16,7 +16,7 @@ No passwords or user directory belong in this script or a Google Sheet.
    | Property | Value |
    | --- | --- |
    | `CAMPUSHR_MAIL_SECRET` | The **value** from the private local `.env.local` file in this folder; omit `PASSWORD_RESET_SCRIPT_SECRET=` |
-   | `CAMPUSHR_DAILY_LIMIT` | `100`, the most a normal Gmail account can send |
+   | `CAMPUSHR_DAILY_LIMIT` | `100`, the most a normal Gmail account can send. It must be at least the backend's `PASSWORD_RESET_DAILY_LIMIT`, or the emails kept for password reset are lost |
    | `CAMPUSHR_ALLOWED_DOMAIN` | Optional exact recipient domain; leave unset for Gmail-based staging accounts |
 
    The private setup key was generated on this Mac, saved with mode 0600 and is
@@ -86,7 +86,9 @@ Backend-only environment settings:
 - `PASSWORD_RESET_ENABLED=true` after the relay is configured and authorized.
 - `PASSWORD_RESET_SCRIPT_URL`: the deployed `/exec` URL.
 - `PASSWORD_RESET_SCRIPT_SECRET`: the same value as `CAMPUSHR_MAIL_SECRET`.
-- `PASSWORD_RESET_DAILY_LIMIT=100`: rolling backend request budget.
+- `PASSWORD_RESET_DAILY_LIMIT=100`: the backend's daily email limit. It must not be more
+  than `CAMPUSHR_DAILY_LIMIT`. Sign-ups may use 90% of it in total. One internet address
+  may use 80% before its sign-ups stop and 90% before its password resets stop.
 
 Never use `VITE_*` or `EXPO_PUBLIC_*` for secrets. The mobile API URL must point to
 this same staging backend to share account changes with the website.

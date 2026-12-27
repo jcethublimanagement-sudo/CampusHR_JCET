@@ -168,6 +168,36 @@ export function createTimetableService(
     }
   }
 
+  /** For an HOD or admin: refuses what would leave cover on the wrong day. */
+  async function assertNoUpcomingChange(
+    access: Access,
+    before: EntryRecord,
+    isRemoval = false,
+  ) {
+    if (access.scope === 'own') return;
+    const change = await repo.upcomingChange(
+      before.id,
+      campusDay(),
+      isRemoval,
+      // Only teachers have classes to cover.
+      async (day, departmentId) =>
+        !calendarService ||
+        calendarService.isWorkingDay(day, {
+          departmentId,
+          employeeType: 'TEACHING',
+        }),
+    );
+    if (!change) return;
+    const date = change.date.toISOString().slice(0, 10);
+    throw new HttpError(
+      409,
+      'CLASS_HAS_COVER',
+      change.kind === 'cover'
+        ? `This class has cover arranged on ${date}. Undo that cover on the Substitution page first.`
+        : `This class is in an approved swap until ${date}. An approved swap cannot be undone, so change the class after that date.`,
+    );
+  }
+
   async function assertValid(input: EntryInput) {
     if (calendarService) {
       const patterns = await calendarService.getWeeklyWorkingPatterns();
@@ -302,11 +332,13 @@ export function createTimetableService(
     async update(access: Access, id: string, input: EntryInput, ip?: string) {
       const before = await findVisible(access, id);
       assertManages(access, before);
-      // Anything but the room makes it a different class for whoever covers it.
-      const isAnotherClass =
+      const isMoved =
         input.day !== before.day ||
         input.startPeriod !== before.startPeriod ||
-        input.endPeriod !== before.endPeriod ||
+        input.endPeriod !== before.endPeriod;
+      // Anything but the room makes it a different class for whoever covers it.
+      const isAnotherClass =
+        isMoved ||
         input.departmentId !== before.departmentId ||
         input.semester !== before.semester ||
         input.section !== before.section ||
@@ -314,6 +346,8 @@ export function createTimetableService(
         input.subjectId !== before.subject.id;
       if (isAnotherClass)
         await assertNoCoverRecords(access, before, campusDay());
+      if (isMoved || input.facultyId !== before.facultyId)
+        await assertNoUpcomingChange(access, before);
       return save(access, before, input, ip);
     },
 
@@ -321,6 +355,7 @@ export function createTimetableService(
       const before = await findVisible(access, id);
       assertManages(access, before);
       await assertNoCoverRecords(access, before);
+      await assertNoUpcomingChange(access, before, true);
       await repo.remove(before, {
         actorUserId: access.userId,
         action: 'timetable.delete',

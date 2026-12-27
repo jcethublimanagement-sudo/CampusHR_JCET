@@ -39,9 +39,9 @@ newPassword }` (at least 12 characters, at most 72 UTF-8 bytes) → 204. Every o
 - `GET /auth/password-reset/options` → `{ enabled }`.
 - `POST /auth/password-reset/request` `{ email }` → 202 `{ challengeId, expiresIn,
 resendAfter, message }`, the same whether or not the account exists. 429
-  `RESET_RATE_LIMIT`: once a minute and five times an hour per email, 30 an hour
+  `RESET_RATE_LIMIT`: once a minute and five times an hour per email, 200 an hour
   per IP. At most `PASSWORD_RESET_DAILY_LIMIT` emails a day are sent for the whole
-  college; after that the reply is the same and no email goes out. Earlier codes
+  college, and one IP can use 90% of them, sign-ups included; after that the reply is the same and no email goes out. Earlier codes
   stay valid until they expire (10 minutes, five tries).
 - `POST /auth/password-reset/confirm` `{ challengeId, code, newPassword }` → 200.
   Ends every session. 400 `INVALID_RESET_CODE`. The person is told by email.

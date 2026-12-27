@@ -419,7 +419,8 @@ model LeaveRequest {
   endDate                 DateTime        @map("end_date") @db.Date
   // Set for a half-day request (one date only).
   halfDay                 HalfDaySession? @map("half_day")
-  // Working days taken (Sundays excluded).
+  // Working days taken (Sundays excluded). 0 when a later calendar change left
+  // none; a new request always has more.
   days                    Float
   reason                  String
   status                  LeaveStatus     @default(PENDING)
