@@ -133,3 +133,16 @@ export async function listMyClasses() {
     await apiRequest('/substitution/mine'),
   ).data;
 }
+
+/** The user's own classes that a colleague takes in an approved swap. */
+export async function listGivenClasses() {
+  return data(
+    z.array(
+      z.object({
+        entryId: z.string(),
+        date: z.string(),
+        takenBy: personSchema,
+      }),
+    ),
+  ).parse(await apiRequest('/substitution/mine/given')).data;
+}

@@ -27,7 +27,11 @@ import {
   homeUnavailable,
 } from '../../lib/home-api';
 import { parseTimeToMinutes } from '../../lib/timetable-api';
-import { getDatedDuties, mergeDatedDuties } from '../../lib/schedule-api';
+import {
+  getDatedDuties,
+  getGivenClasses,
+  mergeDatedDuties,
+} from '../../lib/schedule-api';
 import { HodHome } from '../../components/home/HodHome';
 import { PrincipalHome } from '../../components/home/PrincipalHome';
 import { StaffHome } from '../../components/home/StaffHome';
@@ -136,6 +140,14 @@ function FacultyHome() {
     retry: false,
     staleTime: 30_000,
   });
+  const given = useQuery({
+    queryKey: ['dated-duties', user?.id, 'given', clock.date],
+    queryFn: () => getGivenClasses(user, accessToken),
+    enabled:
+      !unavailable('timetable.read') && !unavailable('substitution.read'),
+    retry: false,
+    staleTime: 30_000,
+  });
   const attendance = useQuery({
     queryKey: [...key, 'attendance', attendanceDate],
     queryFn: () => getHomeAttendance(user, accessToken, attendanceDate),
@@ -174,6 +186,7 @@ function FacultyHome() {
   const refreshing = [
     schedule,
     duties,
+    given,
     attendance,
     balances,
     workload,
@@ -182,14 +195,15 @@ function FacultyHome() {
   ].some((query) => query.isFetching);
   const attendanceRecord = attendance.data;
   let scheduleRows = schedule.data?.entries ?? [];
-  let dutyError = duties.error;
-  if (schedule.data && !duties.isError) {
+  let dutyError = duties.error ?? given.error;
+  if (schedule.data && !dutyError) {
     try {
       scheduleRows = mergeDatedDuties(
         schedule.data.entries,
         duties.data ?? [],
         clock.date,
         schedule.data.periods,
+        given.data,
       );
     } catch (cause) {
       dutyError =
@@ -393,11 +407,18 @@ function FacultyHome() {
                 Substitution duties could not be loaded. Regular classes are
                 shown; coverage may be missing.
               </Text>
-              <Button variant="text" onPress={() => void duties.refetch()}>
+              <Button
+                variant="text"
+                onPress={() => {
+                  void duties.refetch();
+                  void given.refetch();
+                }}
+              >
                 Retry duties
               </Button>
             </View>
-          ) : duties.isPending && !unavailable('substitution.read') ? (
+          ) : (duties.isPending || given.isPending) &&
+            !unavailable('substitution.read') ? (
             <Text style={styles.detail}>
               Checking dated substitution duties…
             </Text>
@@ -443,7 +464,11 @@ function FacultyHome() {
                 <View style={styles.classCopy}>
                   <Text style={styles.subjectCode}>
                     {entry.subject.code}
-                    {entry.isSubstitute ? ' · Cover duty' : ''}
+                    {entry.isSwap
+                      ? ' · Class swap'
+                      : entry.isSubstitute
+                        ? ' · Cover duty'
+                        : ''}
                   </Text>
                   <Text style={styles.label}>{entry.subject.name}</Text>
                   <Text style={styles.detail}>

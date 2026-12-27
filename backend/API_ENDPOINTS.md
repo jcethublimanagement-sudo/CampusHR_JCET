@@ -539,7 +539,10 @@ substituteId (or null), note? }` → 201 coverage. With `substituteId: null`
   over their maximum; 409 `ALREADY_COVERED`. Audit-logged.
 - `DELETE /substitution/assignments/:id` → 204 (undo). Audit-logged.
 - `GET /substitution/mine` → classes the caller covers from today, each with
-  `date`, `entry` and `coveringFor`.
+  `date`, `entry` and `coveringFor`. Classes taken in an approved swap are
+  included, with `swap: true`.
+- `GET /substitution/mine/given` → the caller's own classes that a colleague
+  takes in an approved swap from today: `[{ entryId, date, takenBy }]`.
 
 Score out of 100: subject 35 (teaches this subject; 15 for another subject
 of the same kind in the department), availability 25 (12 if the class is

@@ -119,9 +119,17 @@ const designations = [
 // Leave: 7 JCET categories with configurable policies
 const casualLeave = { id: 1, code: 'CL', name: 'Casual Leave' };
 const earnedLeave = { id: 2, code: 'EL', name: 'Earned Leave' };
-const specialMedicalLeave = { id: 3, code: 'SPL_ML', name: 'Special Leave / Medical Leave' };
+const specialMedicalLeave = {
+  id: 3,
+  code: 'SPL_ML',
+  name: 'Special Leave / Medical Leave',
+};
 const officialDuty = { id: 4, code: 'OOD', name: 'On Official Duty' };
-const examDuty = { id: 5, code: 'ODE', name: 'Official Duty / Examination Duty' };
+const examDuty = {
+  id: 5,
+  code: 'ODE',
+  name: 'Official Duty / Examination Duty',
+};
 const restrictedHoliday = { id: 6, code: 'RH', name: 'Restricted Holiday' };
 const vacationLeave = { id: 7, code: 'VL', name: 'Vacation Leave' };
 
@@ -173,7 +181,8 @@ const leaveTypes = [
     attendanceStatus: 'Official Duty',
     affectsTimetable: true,
     requiresCoverage: true,
-    description: 'Deputation for VTU meetings, academic conferences, university events',
+    description:
+      'Deputation for VTU meetings, academic conferences, university events',
   },
   {
     ...examDuty,
@@ -217,7 +226,16 @@ const principal = {
   employeeCode: 'JCET-ADM-001',
   name: 'Dr. Suresh Patil',
 };
-const leaveRequest = (id, employee, department, leaveType, dates, roles, reason, extra = {}) => ({
+const leaveRequest = (
+  id,
+  employee,
+  department,
+  leaveType,
+  dates,
+  roles,
+  reason,
+  extra = {},
+) => ({
   id,
   employee,
   department,
@@ -599,8 +617,18 @@ const appraisalScoring = {
   society: 10,
 };
 export const academicYears = [
-  { id: 'y1000000-0000-4000-8000-000000000001', name: '2025-26', startDate: '2025-07-01', endDate: '2026-06-30' },
-  { id: 'y1000000-0000-4000-8000-000000000002', name: '2026-27', startDate: '2026-07-01', endDate: '2099-06-30' },
+  {
+    id: 'y1000000-0000-4000-8000-000000000001',
+    name: '2025-26',
+    startDate: '2025-07-01',
+    endDate: '2026-06-30',
+  },
+  {
+    id: 'y1000000-0000-4000-8000-000000000002',
+    name: '2026-27',
+    startDate: '2026-07-01',
+    endDate: '2099-06-30',
+  },
 ].map((year) => ({
   ...year,
   startDate: `${year.startDate}T00:00:00.000Z`,
@@ -612,7 +640,11 @@ export const academicYears = [
 export const mockAppraisal = (employee, year, extra = {}) => ({
   id: `aa000000-0000-4000-8000-${employee.id.slice(-6)}${year.id.slice(-6)}`,
   status: 'DRAFT',
-  year: { ...year, startDate: year.startDate.slice(0, 10), endDate: year.endDate.slice(0, 10) },
+  year: {
+    ...year,
+    startDate: year.startDate.slice(0, 10),
+    endDate: year.endDate.slice(0, 10),
+  },
   employee: {
     id: employee.id,
     employeeCode: employee.employeeCode,
@@ -630,11 +662,23 @@ export const mockAppraisal = (employee, year, extra = {}) => ({
     weeklyHours: { theoryHours: 8, labHours: 6, totalHours: 14 },
     attendance: { PRESENT: 196, LATE: 4, ON_LEAVE: 9 },
     publications: [
-      { title: 'Query planning for campus records', type: 'JOURNAL', venue: 'IJCA', year: 2026 },
+      {
+        title: 'Query planning for campus records',
+        type: 'JOURNAL',
+        venue: 'IJCA',
+        year: 2026,
+      },
     ],
     completedWork: ['Prepare the NBA course file'],
     examDuties: 7,
-    trainings: [{ title: 'Outcome based education', organiser: 'VTU', duration: 5, durationUnit: 'DAYS' }],
+    trainings: [
+      {
+        title: 'Outcome based education',
+        organiser: 'VTU',
+        duration: 5,
+        durationUnit: 'DAYS',
+      },
+    ],
   },
   scoring: appraisalScoring,
   returnNote: null,
@@ -684,7 +728,8 @@ export async function mockAuthApi(page, webOrigin) {
         leave.pendingRole === state.user.role),
   });
   const visible = () =>
-    state.user?.employeeId && !state.user.permissions.includes('employee.read.all')
+    state.user?.employeeId &&
+    !state.user.permissions.includes('employee.read.all')
       ? employees.filter((employee) => employee.id === state.user.employeeId)
       : employees;
 
@@ -749,10 +794,18 @@ export async function mockAuthApi(page, webOrigin) {
       return json(route, 200, { data: { employeeCode: 'JCET-CSE-022' } });
     }
     if (path === 'employees') {
-      const search = new URL(request.url()).searchParams.get('search')?.toLowerCase();
-      const data = visible().filter((employee) =>
-        !search || [employee.firstName, employee.lastName, employee.employeeCode, employee.email]
-          .some((field) => field.toLowerCase().includes(search)),
+      const search = new URL(request.url()).searchParams
+        .get('search')
+        ?.toLowerCase();
+      const data = visible().filter(
+        (employee) =>
+          !search ||
+          [
+            employee.firstName,
+            employee.lastName,
+            employee.employeeCode,
+            employee.email,
+          ].some((field) => field.toLowerCase().includes(search)),
       );
       const teaching = data.filter(
         (employee) => employee.designation.category === 'TEACHING',
@@ -769,7 +822,9 @@ export async function mockAuthApi(page, webOrigin) {
       });
     }
     if (path.startsWith('employees/')) {
-      const employee = visible().find((item) => path === `employees/${item.id}`);
+      const employee = visible().find(
+        (item) => path === `employees/${item.id}`,
+      );
       if (employee) return json(route, 200, { data: employee });
     }
     const recordsMatch = path.match(
@@ -798,7 +853,9 @@ export async function mockAuthApi(page, webOrigin) {
       });
     }
     if (path === 'academic-years') return json(route, 200, academicYears);
-    const appraisalMatch = path.match(/^appraisals(?:\/([^/]+)(?:\/(submit|review))?)?$/);
+    const appraisalMatch = path.match(
+      /^appraisals(?:\/([^/]+)(?:\/(submit|review))?)?$/,
+    );
     if (appraisalMatch) {
       const [, id, action] = appraisalMatch;
       const mine = (row) => row.employee.id === state.user.employeeId;
@@ -811,8 +868,12 @@ export async function mockAuthApi(page, webOrigin) {
       });
       const body = request.postData() ? request.postDataJSON() : {};
       if (!id && request.method() === 'POST') {
-        const year = academicYears.find((item) => item.id === body.academicYearId);
-        const employee = employees.find((item) => item.id === state.user.employeeId);
+        const year = academicYears.find(
+          (item) => item.id === body.academicYearId,
+        );
+        const employee = employees.find(
+          (item) => item.id === state.user.employeeId,
+        );
         const created = mockAppraisal(employee, year);
         state.appraisals.push(created);
         return json(route, 201, { data: open(created) });
@@ -823,7 +884,8 @@ export async function mockAuthApi(page, webOrigin) {
           (row) =>
             mine(row) === (query.get('view') === 'mine') &&
             (!query.get('status') || row.status === query.get('status')) &&
-            (!query.get('academicYearId') || row.year.id === query.get('academicYearId')),
+            (!query.get('academicYearId') ||
+              row.year.id === query.get('academicYearId')),
         );
         return json(route, 200, {
           data: rows.map(open),
@@ -838,11 +900,16 @@ export async function mockAuthApi(page, webOrigin) {
       const row = state.appraisals.find((item) => item.id === id);
       if (!row) {
         return json(route, 404, {
-          error: { code: 'NOT_FOUND', message: 'No such appraisal, or it is not submitted.' },
+          error: {
+            code: 'NOT_FOUND',
+            message: 'No such appraisal, or it is not submitted.',
+          },
         });
       }
       if (request.method() === 'GET') {
-        return json(route, 200, { data: action === 'review' ? row : open(row) });
+        return json(route, 200, {
+          data: action === 'review' ? row : open(row),
+        });
       }
       if (request.method() === 'DELETE') {
         state.appraisals = state.appraisals.filter((item) => item !== row);
@@ -852,7 +919,8 @@ export async function mockAuthApi(page, webOrigin) {
         return json(route, 409, {
           error: {
             code: 'APPRAISAL_CHANGED',
-            message: 'This appraisal was changed since you opened it. Load the latest version.',
+            message:
+              'This appraisal was changed since you opened it. Load the latest version.',
           },
         });
       }
@@ -965,7 +1033,8 @@ export async function mockAuthApi(page, webOrigin) {
       delete state.coverage[entryId];
       return route.fulfill({ status: 204, headers: cors });
     }
-    if (path === 'substitution/mine') return json(route, 200, { data: [] });
+    if (path === 'substitution/mine' || path === 'substitution/mine/given')
+      return json(route, 200, { data: [] });
     if (path === 'leave/types') return json(route, 200, { data: leaveTypes });
     if (path === 'leave/calendar') {
       return json(route, 200, {
@@ -987,7 +1056,8 @@ export async function mockAuthApi(page, webOrigin) {
     if (path === 'leave/preview') {
       const query = new URL(request.url()).searchParams;
       const days =
-        (Date.parse(query.get('endDate')) - Date.parse(query.get('startDate'))) /
+        (Date.parse(query.get('endDate')) -
+          Date.parse(query.get('startDate'))) /
           86_400_000 +
         1;
       return json(route, 200, {
@@ -1019,7 +1089,16 @@ export async function mockAuthApi(page, webOrigin) {
             remaining: null,
           };
         }
-        const used = lt.code === 'CL' ? 3 : lt.code === 'EL' ? 2 : lt.code === 'OOD' ? 2 : lt.code === 'ODE' ? 1 : 0;
+        const used =
+          lt.code === 'CL'
+            ? 3
+            : lt.code === 'EL'
+              ? 2
+              : lt.code === 'OOD'
+                ? 2
+                : lt.code === 'ODE'
+                  ? 1
+                  : 0;
         const remaining = Math.max(0, lt.yearlyQuota - used - pending);
         return {
           leaveType: lt,
@@ -1037,7 +1116,8 @@ export async function mockAuthApi(page, webOrigin) {
     }
     if (path === 'leave/requests' && request.method() === 'POST') {
       const body = request.postDataJSON();
-      const selectedType = leaveTypes.find((lt) => lt.id === body.leaveTypeId) || casualLeave;
+      const selectedType =
+        leaveTypes.find((lt) => lt.id === body.leaveTypeId) || casualLeave;
       const newLeave = leaveRequest(
         `a0000000-0000-4000-8000-${String(state.leave.length + 1).padStart(12, '0')}`,
         {
@@ -1071,14 +1151,18 @@ export async function mockAuthApi(page, webOrigin) {
       const canSeeAll =
         user.role === 'Super Admin' ||
         user.permissions?.some(
-          (p) => p.startsWith('leave.read.all') || p.startsWith('leave.approve.all'),
+          (p) =>
+            p.startsWith('leave.read.all') || p.startsWith('leave.approve.all'),
         );
       const data = state.leave.filter(
         (leave) =>
-          (canSeeAll || !user.employeeId || leave.employee.id === user.employeeId) &&
+          (canSeeAll ||
+            !user.employeeId ||
+            leave.employee.id === user.employeeId) &&
           (query.get('awaitingMe') !== 'true' ||
             (leave.status === 'PENDING' &&
-              (leave.pendingRole === user.role || user.role === 'Super Admin') &&
+              (leave.pendingRole === user.role ||
+                user.role === 'Super Admin') &&
               leave.employee.id !== user.employeeId)) &&
           (!query.get('status') || leave.status === query.get('status')) &&
           (!query.get('employeeId') ||
@@ -1476,7 +1560,12 @@ export async function mockAuthApi(page, webOrigin) {
     if (path.startsWith('reports/continuity')) {
       return json(route, 200, {
         data: {
-          summary: { totalImpacted: 14, covered: 13, uncovered: 1, coverageRate: 92.8 },
+          summary: {
+            totalImpacted: 14,
+            covered: 13,
+            uncovered: 1,
+            coverageRate: 92.8,
+          },
           records: [
             {
               id: 'cont-1',

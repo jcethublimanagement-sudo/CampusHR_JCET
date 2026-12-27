@@ -21,6 +21,7 @@ mock.module('../lib/session.ts', {
 const {
   getOwnSchedule,
   getDatedDuties,
+  getGivenClasses,
   mergeDatedDuties,
   weekDates,
   dayForDate,
@@ -180,5 +181,42 @@ test('live class status updates at boundaries and never labels another date as c
   assert.equal(
     classStatus('2026-10-28', 540, 600, { date: '2026-10-21', minutes: 550 }),
     null,
+  );
+});
+
+test('an approved swap adds the class taken and removes the class given, on its date only', async () => {
+  const regular = await getOwnSchedule(
+    scheduleUser,
+    'real-token',
+    '2026-10-21',
+  );
+  const own = regular.entries[0];
+  responses['/substitution/mine/given'] = {
+    data: [{ entryId: own.id, date: '2026-10-21' }],
+  };
+  const given = await getGivenClasses(scheduleUser, 'real-token');
+  const taken = { ...scheduleFixture(), swap: true };
+  const swapped = mergeDatedDuties(
+    regular.entries,
+    [taken],
+    '2026-10-21',
+    schedulePeriods,
+    given,
+  );
+  assert.deepEqual(
+    swapped.map(({ id, isSwap }) => [id, isSwap]),
+    [[`duty-${taken.id}`, true]],
+  );
+  assert.equal(swapped[0].substituteNote, 'Swapped with Prof. Asha Patil');
+  const nextWeek = mergeDatedDuties(
+    regular.entries,
+    [taken],
+    '2026-10-28',
+    schedulePeriods,
+    given,
+  );
+  assert.deepEqual(
+    nextWeek.map(({ id }) => id),
+    [own.id],
   );
 });

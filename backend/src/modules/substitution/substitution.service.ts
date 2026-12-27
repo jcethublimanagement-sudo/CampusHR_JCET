@@ -53,6 +53,8 @@ const slotText = (
   `${entry.department.code} ${entry.semester}${entry.section}${entry.batch ? ` (${entry.batch})` : ''} · ${date} · ${entry.startPeriod === entry.endPeriod ? `period ${entry.startPeriod}` : `periods ${entry.startPeriod}–${entry.endPeriod}`}`;
 // ponytail: top 25 candidates; enough to choose from in one department.
 const CANDIDATE_LIMIT = 25;
+// Later than any swap, so "from today on" has no end.
+const LAST_SWAP_DATE = '9999-12-31';
 
 // Shown for every leave: any HOD whose class is affected sees this list, and
 // finding a substitute needs only the dates. Hiding just some types would give
@@ -123,6 +125,9 @@ export function createSubstitutionService(
   notifier: Notifier,
   calendarService?: AcademicCalendarService,
 ) {
+  /** Classes that change hands from today on through an approved swap. */
+  const upcomingSwaps = () => repo.swapped(campusDay(), toDate(LAST_SWAP_DATE));
+
   /** Each class the leave takes the faculty member away from, by date. */
   async function affected(
     leave: LeaveRecord,
@@ -498,16 +503,43 @@ export function createSubstitutionService(
       }
     },
 
-    /** Classes the caller covers for others, from today. */
+    /** Classes the caller takes for others, from today: as cover or in a swap. */
     async mine(access: Access) {
-      if (!access.employeeId) return [];
-      const rows = await repo.mine(access.employeeId, campusDay());
-      return rows.map((row) => ({
-        ...toCoverageDto(row),
-        date: isoDate(row.date),
-        entry: toEntryDto(row.timetableEntry),
-        coveringFor: personDto(row.leaveRequest.employee),
-      }));
+      const { employeeId } = access;
+      if (!employeeId) return [];
+      const [rows, swapped] = await Promise.all([
+        repo.mine(employeeId, campusDay()),
+        upcomingSwaps(),
+      ]);
+      return [
+        ...rows.map((row) => ({
+          ...toCoverageDto(row),
+          date: isoDate(row.date),
+          entry: toEntryDto(row.timetableEntry),
+          coveringFor: personDto(row.leaveRequest.employee),
+        })),
+        ...swapped
+          .filter((move) => move.to.id === employeeId)
+          .map((move) => ({
+            ...toSwapCoverageDto(move),
+            date: isoDate(move.date),
+            entry: toEntryDto(move.entry),
+            coveringFor: personDto(move.from),
+          })),
+      ].sort((a, b) => a.date.localeCompare(b.date));
+    },
+
+    /** The caller's own classes that a colleague takes in a swap, from today. */
+    async givenAway(access: Access) {
+      const { employeeId } = access;
+      if (!employeeId) return [];
+      return (await upcomingSwaps())
+        .filter((move) => move.from.id === employeeId)
+        .map((move) => ({
+          entryId: move.entry.id,
+          date: isoDate(move.date),
+          takenBy: personDto(move.to),
+        }));
     },
   };
 }

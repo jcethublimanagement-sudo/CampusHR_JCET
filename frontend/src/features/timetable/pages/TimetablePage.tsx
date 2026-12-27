@@ -29,6 +29,7 @@ import { fetchCalendarOverview } from '@/features/academic-calendar/api/academic
 import {
   getLeaveClasses,
   listApprovedLeave,
+  listGivenClasses,
   listMyClasses,
 } from '@/features/substitution/api/substitution';
 import {
@@ -117,6 +118,18 @@ export default function TimetablePage() {
     queryFn: listMyClasses,
     enabled: ownView && subScope !== undefined,
   });
+  const givenClasses = useQuery({
+    queryKey: ['substitution', 'mine', 'given'],
+    queryFn: listGivenClasses,
+    enabled: ownView && subScope !== undefined,
+  });
+  const givenByEntry: Record<string, EntrySubstitution[]> = {};
+  for (const { entryId, date, takenBy } of givenClasses.data ?? [])
+    (givenByEntry[entryId] ??= []).push({
+      date,
+      kind: 'SUBSTITUTE',
+      label: `Swapped: ${takenBy.name}`,
+    });
   const deptSubstitutions = useQuery({
     queryKey: ['substitution', 'timetable-coverage', departmentId],
     enabled:
@@ -382,7 +395,7 @@ export default function TimetablePage() {
             entries={entries.data ?? []}
             showClass={!!teacher}
             canManage={canManage}
-            substitutions={deptSubstitutions.data}
+            substitutions={ownView ? givenByEntry : deptSubstitutions.data}
             coveredDuties={myDuties.data}
             onAdd={(day, period) => open(day, period)}
             onOpen={(entry) => open(entry.day, entry.startPeriod, entry)}

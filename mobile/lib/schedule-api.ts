@@ -23,8 +23,13 @@ const dutySchema = z.object({
   note: z.string().nullable(),
   assignedAt: z.iso.datetime({ offset: true }),
   entry: entrySchema,
+  /** Taken in an approved class swap, not assigned as cover. */
+  swap: z.boolean().optional(),
 });
 export type DatedDuty = z.infer<typeof dutySchema>;
+const givenSchema = z.object({ entryId: z.string(), date: dateSchema });
+/** An own class that a colleague takes on one date in an approved swap. */
+export type GivenClass = z.infer<typeof givenSchema>;
 export function dayForDate(date: string): DayOfWeek | null {
   dateSchema.parse(date);
   const index = new Date(`${date}T12:00:00Z`).getUTCDay();
@@ -67,11 +72,22 @@ export async function getDatedDuties(
     );
   return data;
 }
+export async function getGivenClasses(
+  user: AuthUser | null,
+  token: string | null,
+) {
+  const reason = homeUnavailable(user, token, 'substitution.read');
+  if (reason) throw new Error(reason);
+  const response = await apiFetch('/substitution/mine/given');
+  return z.object({ data: z.array(givenSchema) }).parse(await response.json())
+    .data;
+}
 export function mergeDatedDuties(
   entries: TimetableEntryDto[],
   duties: DatedDuty[],
   date: string,
   periods: PeriodDto[],
+  given: GivenClass[] = [],
 ): TimetableEntryDto[] {
   const day = dayForDate(date);
   const dated = [
@@ -92,13 +108,20 @@ export function mergeDatedDuties(
       'Duty period timings are missing. Refresh or contact your HOD.',
     );
   return [
-    ...entries.filter((entry) => entry.day === day),
+    ...entries.filter(
+      (entry) =>
+        entry.day === day &&
+        !given.some((row) => row.entryId === entry.id && row.date === date),
+    ),
     ...dated.map((duty) => ({
       ...duty.entry,
       id: `duty-${duty.id}`,
       dutyDate: duty.date,
       isSubstitute: true,
-      substituteNote: `Covering ${duty.coveringFor.name}${duty.note ? ` · ${duty.note}` : ''}`,
+      isSwap: duty.swap,
+      substituteNote: duty.swap
+        ? `Swapped with ${duty.coveringFor.name}`
+        : `Covering ${duty.coveringFor.name}${duty.note ? ` · ${duty.note}` : ''}`,
     })),
   ].sort((a, b) => a.startPeriod - b.startPeriod || a.id.localeCompare(b.id));
 }

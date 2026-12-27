@@ -138,10 +138,7 @@ const coverageRouter = () =>
 let coverage = coverageRouter();
 let notificationRepo = createNotificationPreviewRepository();
 const notificationRouter = () =>
-  createNotificationRouter(
-    auth,
-    createNotificationService(notificationRepo),
-  );
+  createNotificationRouter(auth, createNotificationService(notificationRepo));
 let notifications = notificationRouter();
 let mode = globalThis.process.env.PREVIEW_MODE || 'normal';
 const paths = [];
@@ -193,6 +190,7 @@ fixtures['/attendance/today'] = homeFixtures(
   new Date().toISOString().slice(0, 10),
 )['/attendance/today'];
 fixtures['/timetable/periods'] = { data: schedulePeriods };
+fixtures['/substitution/mine/given'] = { data: [] };
 fixtures['/substitution/mine'] = {
   data:
     part('weekday') === 'Sun'
@@ -324,6 +322,7 @@ for (const [path, permission] of [
   ['/timetable/periods', 'timetable.read'],
   ['/timetable/entries', 'timetable.read'],
   ['/substitution/mine', 'substitution.read'],
+  ['/substitution/mine/given', 'substitution.read'],
 ]) {
   app.get(
     `/api/v1${path}`,
@@ -339,7 +338,7 @@ for (const [path, permission] of [
         return next();
       if (
         (interactive || mode.startsWith('coverage-')) &&
-        path === '/substitution/mine'
+        path.startsWith('/substitution/mine')
       )
         return next();
       if (

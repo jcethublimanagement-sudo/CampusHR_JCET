@@ -29,6 +29,7 @@ import {
   classStatus,
   dayForDate,
   getDatedDuties,
+  getGivenClasses,
   getOwnSchedule,
   mergeDatedDuties,
   weekDates,
@@ -124,6 +125,14 @@ export default function TimetableScreen() {
     staleTime: 30_000,
   });
 
+  const given = useQuery({
+    queryKey: ['dated-duties', user?.id, 'given', clock.date],
+    queryFn: () => getGivenClasses(user, accessToken),
+    enabled: timetableAllowed && !unavailable && !dutiesUnavailable,
+    retry: false,
+    staleTime: 30_000,
+  });
+
   const calendarOverview = useQuery({
     queryKey: ['academic-calendar', 'overview', user?.id],
     queryFn: getCalendarOverview,
@@ -141,15 +150,16 @@ export default function TimetableScreen() {
     return <Redirect href="/(tabs)" />;
   }
 
-  let dutyError = duties.error;
+  let dutyError = duties.error ?? given.error;
   let entries = regular.data?.entries ?? [];
-  if (regular.data && !duties.isError) {
+  if (regular.data && !dutyError) {
     try {
       entries = mergeDatedDuties(
         regular.data.entries,
         duties.data ?? [],
         date,
         regular.data.periods,
+        given.data,
       );
     } catch (cause) {
       dutyError =
@@ -162,7 +172,8 @@ export default function TimetableScreen() {
   const error = regular.error;
   const dutyCount = entries.filter((entry) => entry.isSubstitute).length;
   const past = date < clock.date;
-  const refreshing = regular.isFetching || duties.isFetching;
+  const refreshing =
+    regular.isFetching || duties.isFetching || given.isFetching;
 
   const currentClass = entries.find((e) => {
     const pStart = regular.data?.periods.find(
@@ -408,7 +419,7 @@ export default function TimetableScreen() {
                   Regular classes only. Substitution duties are not available
                   for your account.
                 </Text>
-              ) : duties.isPending ? (
+              ) : duties.isPending || given.isPending ? (
                 <Text style={styles.detail}>
                   Checking dated substitution duties…
                 </Text>
@@ -422,6 +433,7 @@ export default function TimetableScreen() {
                     variant="outline"
                     onPress={() => {
                       void duties.refetch();
+                      void given.refetch();
                     }}
                   >
                     Retry duties
@@ -429,8 +441,8 @@ export default function TimetableScreen() {
                 </View>
               ) : dutyCount > 0 ? (
                 <Text style={styles.coverageSummary}>
-                  Includes {dutyCount} substitution{' '}
-                  {dutyCount === 1 ? 'duty' : 'duties'} for {date}
+                  Includes {dutyCount} covered or swapped{' '}
+                  {dutyCount === 1 ? 'class' : 'classes'} for {date}
                 </Text>
               ) : null}
 
@@ -537,7 +549,8 @@ export default function TimetableScreen() {
                         {entry.isSubstitute && (
                           <View style={styles.coverage}>
                             <Text style={styles.coverageLabel}>
-                              Substitution · {entry.dutyDate}
+                              {entry.isSwap ? 'Class swap' : 'Substitution'} ·{' '}
+                              {entry.dutyDate}
                             </Text>
                             <Text style={styles.supporting}>
                               {entry.substituteNote}
