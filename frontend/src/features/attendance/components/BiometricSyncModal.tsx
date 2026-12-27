@@ -19,7 +19,6 @@ import {
   getBiometricDevices,
   getBiometricStats,
   importBiometricRows,
-  type AttendanceStatusKey,
   type BiometricImportResult,
 } from '../api/attendance';
 import {
@@ -27,6 +26,7 @@ import {
   campusDateTime,
   campusToday,
 } from '../api/attendance-summary';
+import { IMPORT_COLUMNS, readAttendanceRows } from '../api/import-rows';
 
 interface BiometricSyncModalProps {
   open: boolean;
@@ -71,27 +71,10 @@ export function BiometricSyncModal({
     // The last file's result says nothing about this one.
     onMutate: () => setSyncResult(null),
     mutationFn: async (text: string) => {
-      const lines = text
-        .split('\n')
-        .map((l) => l.trim())
-        .filter((l) => l && !l.startsWith('employeeCode'));
-
-      if (!lines.length) {
+      const rows = readAttendanceRows(text);
+      if (!rows.length) {
         throw new Error('Please enter at least one attendance row.');
       }
-
-      const rows = lines.map((line) => {
-        const parts = line.split(',').map((p) => p.trim());
-        const [employeeCode, date, checkIn, checkOut, status, notes] = parts;
-        return {
-          employeeCode,
-          date,
-          checkIn: checkIn || undefined,
-          checkOut: checkOut || undefined,
-          status: (status || undefined) as AttendanceStatusKey | undefined,
-          notes: notes || 'Log file import',
-        };
-      });
 
       return importBiometricRows({
         deviceId: 'CSV_BATCH_INGEST',
@@ -133,7 +116,7 @@ export function BiometricSyncModal({
     const today = campusToday();
     const time = (clock: string) => campusDateTime(today, clock);
     const sample = [
-      'employeeCode,date,checkIn,checkOut,status,notes',
+      IMPORT_COLUMNS,
       `EXAMPLE-001,${today},${time('08:58')},${time('17:15')},PRESENT,Full day`,
       `EXAMPLE-002,${today},${time('09:22')},${time('17:05')},LATE,Traffic delay`,
       `EXAMPLE-003,${today},${time('09:02')},${time('13:00')},HALF_DAY,Left at lunch`,
