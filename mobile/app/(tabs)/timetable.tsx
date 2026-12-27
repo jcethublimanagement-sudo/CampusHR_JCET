@@ -27,6 +27,7 @@ import {
 import { canSeeTimetableTab } from '../../lib/roles';
 import {
   classStatus,
+  dayForDate,
   getDatedDuties,
   getOwnSchedule,
   mergeDatedDuties,
@@ -36,7 +37,9 @@ import {
   formatHours,
   parseTimeToMinutes,
   scheduledMinutes,
+  type TimetableEntryDto,
 } from '../../lib/timetable-api';
+import { ClassFormModal } from '../../components/timetable/ClassFormModal';
 import { WebPageHeader } from '../../components/shared/WebPageHeader';
 import { WebMetricCard } from '../../components/shared/WebMetricCard';
 import { theme } from '../../lib/theme';
@@ -59,6 +62,7 @@ export default function TimetableScreen() {
   const [selected, setSelected] = useState(() =>
     weekDates(clock.date).indexOf(clock.date),
   );
+  const [form, setForm] = useState<{ entry?: TimetableEntryDto } | null>(null);
   const [focusedDate, setFocusedDate] = useState<string | null>(null);
   const dates = weekDates(clock.date, offset);
   const date = view === 'TODAY' ? clock.date : dates[selected];
@@ -70,6 +74,11 @@ export default function TimetableScreen() {
     accessToken,
     'substitution.read',
   );
+
+  const canEdit =
+    live &&
+    !!user.employeeId &&
+    user.permissions.some((key) => key.startsWith('timetable.manage.'));
 
   const refresh = useCallback(() => {
     if (!timetableAllowed) return;
@@ -198,6 +207,12 @@ export default function TimetableScreen() {
           <Icon name="refresh" color={theme.colors.primary} size={16} />
         </Button>
       </WebPageHeader>
+
+      {canEdit && (
+        <Button fullWidth onPress={() => setForm({})}>
+          Add class
+        </Button>
+      )}
 
       {/* Web-Style 2x2 Metric Cards Grid */}
       <View style={styles.metricsGrid}>
@@ -363,7 +378,7 @@ export default function TimetableScreen() {
           </Button>
         </View>
       ) : (
-        <View style={isTablet ? styles.tabletSplit : undefined}>
+        <View style={isTablet ? styles.tabletSplit : styles.phoneStack}>
           <View style={isTablet ? styles.tabletScheduleColumn : undefined}>
             <View style={styles.card}>
               <View style={styles.scheduleHeading}>
@@ -529,6 +544,16 @@ export default function TimetableScreen() {
                             </Text>
                           </View>
                         )}
+                        {canEdit && !entry.isSubstitute && (
+                          <Button
+                            variant="text"
+                            style={styles.editButton}
+                            accessibilityLabel={`Edit ${entry.subject.code}, period ${entry.startPeriod}`}
+                            onPress={() => setForm({ entry })}
+                          >
+                            Edit
+                          </Button>
+                        )}
                         {status && (
                           <View
                             style={[
@@ -560,8 +585,8 @@ export default function TimetableScreen() {
 
           <View style={isTablet ? styles.tabletInspectorColumn : undefined}>
             <View style={styles.card}>
-              <View style={styles.bentoRow}>
-                <View style={[styles.heading, { flex: 1 }]}>
+              <View style={[styles.bentoRow, styles.calendarHeading]}>
+                <View style={[styles.heading, styles.calendarTitle]}>
                   <Text style={styles.sectionTitle}>Academic Calendar</Text>
                   <Text style={styles.supporting}>
                     {calendarOverview.data?.currentSemester
@@ -631,6 +656,19 @@ export default function TimetableScreen() {
           </View>
         </View>
       )}
+      {form && user && (
+        <ClassFormModal
+          user={user}
+          token={accessToken}
+          day={dayForDate(date) ?? 'MON'}
+          entry={form.entry}
+          onClose={() => setForm(null)}
+          onSaved={() => {
+            setForm(null);
+            refresh();
+          }}
+        />
+      )}
     </ScreenContainer>
   );
 }
@@ -645,6 +683,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 8,
   },
+  editButton: { alignSelf: 'flex-start' },
   navButton: {
     width: 44,
     height: 44,
@@ -889,6 +928,9 @@ const styles = StyleSheet.create({
   tabletScheduleColumn: {
     flex: 3,
   },
+  phoneStack: { gap: 16 },
+  calendarHeading: { flexWrap: 'wrap', gap: 10 },
+  calendarTitle: { minWidth: 240 },
   tabletInspectorColumn: {
     flex: 2,
     gap: 16,

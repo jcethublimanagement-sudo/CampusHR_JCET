@@ -1,51 +1,25 @@
-# Backend Technical Specification
+# Backend
 
-## Stack
-
-- Node.js
-- Express.js
-- TypeScript
-- PostgreSQL
-- Prisma ORM
-- Zod
-- JWT
-- bcrypt/argon2
-- Socket.IO
-- Redis optional
-- Object storage for files
-
-## Architecture
+Node.js, Express 5, TypeScript, PostgreSQL, Prisma 7, Zod, JWT and bcrypt. In
+production it runs as one Vercel function, so there are no workers, live
+connections or stored files. See [ARCHITECTURE.md](../shared/ARCHITECTURE.md).
 
 ```text
 src/
-├── config/
-├── middleware/
-├── modules/
-├── common/
-├── jobs/
-├── events/
-├── sockets/
-├── database/
-└── server.ts
-```
-
-## Module Structure
-
-```text
-modules/employees/
-├── employee.controller.ts
-├── employee.service.ts
-├── employee.repository.ts
-├── employee.routes.ts
-├── employee.schema.ts
-└── employee.types.ts
+├── handler.ts        What Vercel runs: the app with its environment
+├── server.ts         The same app on a local port
+├── app.ts            Middleware and routes
+├── config/env.ts     Environment checks
+├── middleware/       Sign-in, permissions, errors, sign-in limits
+├── common/           Audit log, India time, CSV, validation, errors
+├── database/         schema.prisma, migrations, seed
+└── modules/          One folder per module: routes, service, repository, schema
 ```
 
 ## Rules
 
-- Controllers stay thin.
-- Business logic in services.
-- DB access in repositories/Prisma layer.
-- Validate all input.
-- Permission checks server-side.
-- Audit sensitive mutations.
+- Routes and controllers stay thin; business logic is in services.
+- Database access is in repositories or the Prisma layer.
+- Validate all input with Zod.
+- Check permissions and scope on the server.
+- Audit sensitive changes in the same transaction.

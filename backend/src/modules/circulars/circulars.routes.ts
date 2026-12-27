@@ -1,5 +1,6 @@
-import { Router, type Response } from 'express';
+import { Router, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
+import { HttpError } from '../../common/http-error.js';
 import { parse } from '../../common/validate.js';
 import { requirePermission } from '../../middleware/auth.js';
 import type { Access, AuthService } from '../auth/auth.service.js';
@@ -16,7 +17,21 @@ export function createCircularRouter(
   auth: AuthService,
   service: CircularService,
 ) {
-  const canRead = requirePermission(auth, 'circular.read');
+  // Everyone holds a college-wide `circular.read`, so it cannot say who a
+  // circular is for. Readers carry their `circular.manage` scope instead, or
+  // 'own' when they manage none.
+  const asReader: RequestHandler = async (_req, res, next) => {
+    const reader = access(res);
+    res.locals.access = await auth
+      .authorize(reader.userId, 'circular.manage')
+      .catch((error: unknown) => {
+        if (error instanceof HttpError && error.status === 403)
+          return { ...reader, scope: 'own' as const };
+        throw error;
+      });
+    next();
+  };
+  const canRead = [...requirePermission(auth, 'circular.read'), asReader];
   const canManage = requirePermission(auth, 'circular.manage');
 
   return Router()
@@ -27,7 +42,7 @@ export function createCircularRouter(
     })
     .post('/', ...canManage, async (req, res) => {
       const input = parse(createCircularSchema, req.body);
-      const circular = await service.createCircular(access(res), input);
+      const circular = await service.createCircular(access(res), input, req.ip);
       res.status(201).json({ data: circular });
     })
     .get('/:id', ...canRead, async (req, res) => {
@@ -41,7 +56,12 @@ export function createCircularRouter(
     .patch('/:id', ...canManage, async (req, res) => {
       const id = parse(z.string().uuid(), req.params.id);
       const input = parse(updateCircularSchema, req.body);
-      const updated = await service.updateCircular(access(res), id, input);
+      const updated = await service.updateCircular(
+        access(res),
+        id,
+        input,
+        req.ip,
+      );
       res.json({ data: updated });
     })
     .post('/:id/acknowledge', ...canRead, async (req, res) => {

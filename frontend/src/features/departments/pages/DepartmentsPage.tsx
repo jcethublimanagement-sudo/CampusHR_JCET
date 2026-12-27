@@ -34,6 +34,7 @@ import { useCan } from '@/features/auth/hooks/useCan';
 import { listEmployees } from '@/features/employees/api/employees';
 import { ApiError } from '@/services/api';
 import { ActingHodPanel } from '../components/ActingHodPanel';
+import { JobTitlesPanel } from '../components/JobTitlesPanel';
 import {
   createDepartment,
   listDepartments,
@@ -41,6 +42,8 @@ import {
   type Department,
 } from '../api/departments';
 
+const NO_HOD_ACCESS =
+  'Their login does not have the HOD role yet. Ask the Principal or a Super Admin to change it.';
 const NO_HOD = 'NONE';
 
 const message = (error: unknown) =>
@@ -73,7 +76,10 @@ function AddDepartmentDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="sm:max-w-md"
+        onInteractOutside={(event) => event.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>Add department</DialogTitle>
           <DialogDescription>
@@ -172,13 +178,17 @@ function EditDepartmentDialog({
       void queryClient.invalidateQueries({ queryKey: ['departments'] });
       void queryClient.invalidateQueries({ queryKey: ['employees'] });
       toast.success(`Saved ${saved.name}.`);
+      if (saved.hod?.hasHodAccess === false) toast.warning(NO_HOD_ACCESS);
       onClose();
     },
   });
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="sm:max-w-md"
+        onInteractOutside={(event) => event.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>Edit {department.code}</DialogTitle>
           <DialogDescription>
@@ -366,6 +376,11 @@ export default function DepartmentsPage() {
                           <span className="font-mono text-xs text-muted-foreground">
                             {department.hod.employeeCode}
                           </span>
+                          {department.hod.hasHodAccess === false && (
+                            <span className="max-w-64 text-xs text-warning-ink">
+                              {NO_HOD_ACCESS}
+                            </span>
+                          )}
                         </div>
                       ) : (
                         <span className="text-muted-foreground">
@@ -402,6 +417,7 @@ export default function DepartmentsPage() {
         )}
       </div>
       <ActingHodPanel departments={departments.data ?? []} />
+      {canManage && <JobTitlesPanel />}
       <AddDepartmentDialog open={adding} onOpenChange={setAdding} />
       {editing && (
         <EditDepartmentDialog

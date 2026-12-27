@@ -94,6 +94,20 @@ The protected notification inbox now provides own pagination, confirmed read/rea
   - Latest EAS `staging-apk` build: `a68f84df-9a1b-4bb6-a431-36cec8a75c54` (`FINISHED`, `0.1.0`, `versionCode` `7`, `https://expo.dev/artifacts/eas/vDOM2tFRxBD7z7kzMJk34lifjBxiBcMwuuOig_j7yzM.apk`).
 - **SDK & Test Notes:** `npx expo install --fix` aligned 15 SDK 58 packages and `npx expo-doctor` passes `20/20` checks. Legacy `checks/*.test.mjs` scripts remain under `npm run test:legacy --workspace @campushr/mobile` due to Node v24 ESM `mock.module` vs `tsx` CJS compilation when `mobile/package.json` omits `"type": "module"`.
 
+## Release builds
+
+- Version `1.1.0`, `versionCode` `8`. The last recorded EAS build used `versionCode` `7`, and Android refuses a lower number. EAS keeps its own counter (`appVersionSource: remote`).
+- A local Gradle build does not read `eas.json`. Export both values for `expo prebuild` and Gradle:
+
+```sh
+export APP_VARIANT=production
+export EXPO_PUBLIC_API_URL=https://campushr-jcet-rust.vercel.app/api/v1
+```
+
+- Any production bundle, including `npx expo export`, stops with an error if `EXPO_PUBLIC_API_URL` is not a public HTTPS `/api/v1` address. Set `APP_VARIANT=local` only for a local preview that is never handed out.
+- An APK signed with a different key cannot replace the installed app; the old one must be uninstalled first.
+- Development builds have made-up demo accounts in `lib/demo-accounts.ts`. Release bundles leave that file out.
+
 ## Platform delivery
 
 The Expo app targets Android. Start it with `npm run android -w @campushr/mobile`. Build an internal Android APK by running `npx eas-cli build --platform android --profile staging-apk` from `mobile/`.

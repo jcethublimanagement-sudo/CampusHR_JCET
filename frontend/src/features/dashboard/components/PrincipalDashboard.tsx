@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { MetricCard } from '@/components/shared/MetricCard';
 import { NotificationsPreview } from './NotificationsPreview';
 import { PunchCard } from '@/features/attendance/components/PunchCard';
@@ -54,10 +55,12 @@ export function PrincipalDashboard() {
   const pendingLeaves = leaveWaitingQuery.data ?? [];
   const onDutyWaitingQuery = useQuery({
     queryKey: ['on-duty', 'waiting-approval'],
-    queryFn: () =>
-      fetchOnDutyRequests({ status: 'RECOMMENDED', view: 'approvals-queue' }),
+    queryFn: () => fetchOnDutyRequests({ view: 'approvals-queue' }),
   });
   const pendingOnDuty = onDutyWaitingQuery.data?.data ?? [];
+  const approvalQueries = [leaveWaitingQuery, onDutyWaitingQuery];
+  const approvalsLoaded = approvalQueries.every((query) => query.isSuccess);
+  const approvalsFailed = approvalQueries.some((query) => query.isError);
   const highlightCoverage =
     !pendingLeaves.length &&
     !pendingOnDuty.length &&
@@ -180,7 +183,7 @@ export function PrincipalDashboard() {
       />
       {(departmentsQuery.isError ||
         workloadQuery.isError ||
-        leaveWaitingQuery.isError ||
+        approvalsFailed ||
         executiveSummaryQuery.isError ||
         calendar.isError) && (
         <p role="alert">
@@ -207,7 +210,7 @@ export function PrincipalDashboard() {
               detail={
                 attendanceRate === null
                   ? 'No attendance recorded today'
-                  : `${presentCount} present, ${onLeaveCount} on leave`
+                  : `${presentCount} present, ${summary.attendance.onDuty} on duty, ${onLeaveCount} on leave`
               }
               href="/attendance"
             />
@@ -368,7 +371,10 @@ export function PrincipalDashboard() {
                     </div>
                   </div>
                   <Badge variant="secondary" className="text-xs">
-                    {pendingLeaves.length + pendingOnDuty.length} Awaiting
+                    {approvalsLoaded
+                      ? pendingLeaves.length + pendingOnDuty.length
+                      : '—'}{' '}
+                    Awaiting
                   </Badge>
                 </div>
               </CardHeader>
@@ -444,6 +450,25 @@ export function PrincipalDashboard() {
                         </Button>
                       </div>
                     ))}
+                  </div>
+                ) : approvalsFailed ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-4 rounded-lg border border-dashed border-border/80 text-sm">
+                    <p>Couldn’t load approvals.</p>
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        approvalQueries
+                          .filter((query) => query.isError)
+                          .forEach((query) => void query.refetch())
+                      }
+                    >
+                      Try again
+                    </Button>
+                  </div>
+                ) : !approvalsLoaded ? (
+                  <div role="status">
+                    <span className="sr-only">Loading approvals…</span>
+                    <Skeleton className="h-24 w-full" />
                   </div>
                 ) : (
                   <div className="p-4 rounded-lg border border-dashed border-border/80 text-center space-y-1.5">

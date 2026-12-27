@@ -2,6 +2,7 @@ import bcrypt from 'bcrypt';
 import { HttpError } from '../../common/http-error.js';
 import { BCRYPT_COST, type Access } from '../auth/auth.service.js';
 import { hasFullAccess } from '../auth/permissions.js';
+import type { PasswordNotice } from '../email/password-notice.js';
 import type { UserRepository } from './users.repository.js';
 import type { LoginCreateInput, LoginUpdateInput } from './users.schema.js';
 
@@ -15,7 +16,10 @@ const invalid = (message: string) =>
   new HttpError(400, 'VALIDATION_ERROR', message);
 const notFound = () => new HttpError(404, 'NOT_FOUND', 'Login not found.');
 
-export function createUserService(repo: UserRepository) {
+export function createUserService(
+  repo: UserRepository,
+  tellPasswordChanged?: PasswordNotice,
+) {
   async function canManageRole(access: Access, roleName: string) {
     return (
       !PROTECTED_ROLES.includes(roleName) ||
@@ -130,6 +134,7 @@ export function createUserService(repo: UserRepository) {
           endSessions,
         },
       );
+      if (input.password) tellPasswordChanged?.(updated.email);
       return updated;
     },
   };

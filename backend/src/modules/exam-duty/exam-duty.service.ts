@@ -1,11 +1,15 @@
 import { escapeCsvCell } from '../../common/csv.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
-import type { Notifier } from '../notifications/notifications.service.js';
+import type {
+  GroupNotifier,
+  Notifier,
+} from '../notifications/notifications.service.js';
 import {
   autoAllotSchema,
   createDutySchema,
   createSessionSchema,
+  REPORTING_TIME,
   queryDutiesSchema,
   swapDecideSchema,
   swapRequestSchema,
@@ -20,7 +24,15 @@ import type {
   ExamDutyRecord,
   ExamDutyRepository,
   ExamSessionRecord,
+  NewExamDuty,
 } from './exam-duty.repository.js';
+
+export interface SwapColleague {
+  id: string;
+  employeeCode: string;
+  name: string;
+  department: { code: string };
+}
 
 export interface ExamDutyService {
   listSessions(access: Access): Promise<ExamSessionRecord[]>;
@@ -32,6 +44,8 @@ export interface ExamDutyService {
     access: Access,
     query: QueryDutiesInput,
   ): Promise<ExamDutyRecord[]>;
+  /** People to swap a duty with. Any member of staff may read these names. */
+  listSwapColleagues(access: Access): Promise<SwapColleague[]>;
   createDuty(access: Access, input: CreateDutyInput): Promise<ExamDutyRecord>;
   autoAllot(
     access: Access,
@@ -45,19 +59,80 @@ export interface ExamDutyService {
     access: Access,
     dutyId: string,
     input: SwapRequestInput,
+    ip?: string,
   ): Promise<ExamDutyRecord>;
   decideSwap(
     access: Access,
     dutyId: string,
     input: SwapDecideInput,
+    ip?: string,
   ): Promise<ExamDutyRecord>;
   exportCsv(access: Access, query: QueryDutiesInput): Promise<string>;
 }
 
 export function createExamDutyService(
   repo: ExamDutyRepository,
-  notifier?: Notifier,
+  notifier?: Notifier & GroupNotifier,
 ): ExamDutyService {
+  function assertOwnDepartment(
+    access: Access,
+    departmentId: number | undefined,
+    message: string,
+  ) {
+    if (access.scope !== 'department') return;
+    if (access.departmentId === null || departmentId !== access.departmentId)
+      throw new HttpError(403, 'FORBIDDEN', message);
+  }
+
+  async function findActiveFaculty(id: string) {
+    const faculty = await repo.findFacultyById(id);
+    if (!faculty || faculty.status !== 'ACTIVE') {
+      throw new HttpError(
+        404,
+        'NOT_FOUND',
+        'This person is not on the current staff list.',
+      );
+    }
+    return faculty;
+  }
+
+  function assertExamDate(
+    { startDate, endDate }: Pick<ExamSessionRecord, 'startDate' | 'endDate'>,
+    date: string,
+  ) {
+    const [first, last] = [startDate, endDate].map((day) =>
+      day.toISOString().slice(0, 10),
+    ) as [string, string];
+    if (date >= first && date <= last) return;
+    throw new HttpError(
+      400,
+      'VALIDATION_ERROR',
+      `Choose a date within this exam: ${first} to ${last}.`,
+    );
+  }
+
+  async function assertRoomsExist(roomIds: number[]) {
+    if (await repo.roomsExist(roomIds)) return;
+    throw new HttpError(
+      404,
+      'NOT_FOUND',
+      'A chosen room no longer exists. Refresh and choose the rooms again.',
+    );
+  }
+
+  /** Saves the swap step unless someone else changed the duty first. */
+  async function changeSwap(...change: Parameters<typeof repo.updateSwap>) {
+    const updated = await repo.updateSwap(...change);
+    if (!updated) {
+      throw new HttpError(
+        409,
+        'CONFLICT',
+        'This exam duty has changed. Refresh and try again.',
+      );
+    }
+    return updated;
+  }
+
   return {
     async listSessions() {
       return repo.listSessions();
@@ -117,6 +192,18 @@ export function createExamDutyService(
       return repo.listDuties(filters);
     },
 
+    async listSwapColleagues(access) {
+      const faculty = await repo.findEligibleFaculty({
+        excludeFacultyIds: access.employeeId ? [access.employeeId] : [],
+      });
+      return faculty.map((person) => ({
+        id: person.id,
+        employeeCode: person.employeeCode,
+        name: `${person.firstName} ${person.lastName}`,
+        department: { code: person.department.code },
+      }));
+    },
+
     async createDuty(access, rawInput) {
       const input = createDutySchema.parse(rawInput);
       if (access.scope === 'own') {
@@ -126,15 +213,22 @@ export function createExamDutyService(
           'Faculty cannot self-assign exam duties.',
         );
       }
+      const faculty = await findActiveFaculty(input.facultyId);
+      assertOwnDepartment(
+        access,
+        faculty.departmentId,
+        'You can only assign exam duty in your own department.',
+      );
 
       const session = await repo.findSessionById(input.sessionId);
       if (!session) {
         throw new HttpError(404, 'NOT_FOUND', 'Exam session not found.');
       }
+      assertExamDate(session, input.date);
 
       const dutyDate = new Date(input.date);
       const sessionTime = input.sessionTime;
-      const reportingTime = input.reportingTime;
+      const reportingTime = input.reportingTime || REPORTING_TIME[sessionTime];
       const role = input.role;
 
       // Check if faculty is on leave on dutyDate
@@ -143,7 +237,7 @@ export function createExamDutyService(
         throw new HttpError(
           409,
           'LEAVE_CLASH',
-          'Selected faculty is on approved or pending leave on this date.',
+          'Selected faculty is on leave or official duty on this date.',
         );
       }
 
@@ -163,6 +257,7 @@ export function createExamDutyService(
 
       // Check room clash if room specified
       if (input.roomId) {
+        await assertRoomsExist([input.roomId]);
         const roomClash = await repo.findRoomClash(
           input.roomId,
           dutyDate,
@@ -177,29 +272,29 @@ export function createExamDutyService(
         }
       }
 
-      const duty = await repo.createDuty({
-        sessionId: input.sessionId,
-        date: dutyDate,
-        sessionTime,
-        reportingTime,
-        roomId: input.roomId ?? null,
-        facultyId: input.facultyId,
-        role,
-        remarks: input.remarks ?? null,
-      });
+      const [duty] = await repo.createDuties([
+        {
+          sessionId: input.sessionId,
+          date: dutyDate,
+          sessionTime,
+          reportingTime,
+          roomId: input.roomId ?? null,
+          facultyId: input.facultyId,
+          role,
+          remarks: input.remarks ?? null,
+        },
+      ]);
 
       if (notifier) {
-        await notifier
-          .notifyEmployee(input.facultyId, {
-            kind: 'exam.duty.assigned',
-            title: 'Exam Invigilation Duty Assigned',
-            body: `You have been assigned ${role} duty on ${input.date} (${sessionTime}). Reporting time: ${reportingTime}.`,
-            link: '/exam-duty',
-          })
-          .catch(() => {});
+        await notifier.notifyEmployee(input.facultyId, {
+          kind: 'exam.duty.assigned',
+          title: 'Exam Invigilation Duty Assigned',
+          body: `You have been assigned ${role} duty on ${input.date} (${sessionTime}). Reporting time: ${reportingTime}.`,
+          link: '/exam-duty',
+        });
       }
 
-      return duty;
+      return duty!;
     },
 
     async autoAllot(access, rawInput) {
@@ -211,15 +306,24 @@ export function createExamDutyService(
           'Only exam administrators and HODs can run auto-allotment.',
         );
       }
+      if (access.scope === 'department' && access.departmentId === null) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'No department assigned to this account.',
+        );
+      }
 
       const session = await repo.findSessionById(input.sessionId);
       if (!session) {
         throw new HttpError(404, 'NOT_FOUND', 'Exam session not found.');
       }
+      assertExamDate(session, input.date);
+      await assertRoomsExist(input.roomIds);
 
       const dutyDate = new Date(input.date);
       const sessionTime = input.sessionTime;
-      const reportingTime = input.reportingTime;
+      const reportingTime = input.reportingTime || REPORTING_TIME[sessionTime];
       const [eligibleFaculty, onLeaveSet, dutyCounts] = await Promise.all([
         repo.findEligibleFaculty({
           departmentIds:
@@ -253,7 +357,7 @@ export function createExamDutyService(
         return a.employeeCode.localeCompare(b.employeeCode);
       });
 
-      const allotted: ExamDutyRecord[] = [];
+      const planned: NewExamDuty[] = [];
       const unallocatedRoomIds: number[] = [];
 
       for (let i = 0; i < input.roomIds.length; i++) {
@@ -275,7 +379,7 @@ export function createExamDutyService(
           continue;
         }
 
-        const duty = await repo.createDuty({
+        planned.push({
           sessionId: input.sessionId,
           date: dutyDate,
           sessionTime,
@@ -285,19 +389,19 @@ export function createExamDutyService(
           role: 'INVIGILATOR',
           remarks: 'Auto-allotted via Fair Allocation Engine',
         });
-        allotted.push(duty);
-
-        if (notifier) {
-          notifier
-            .notifyEmployee(candidate.id, {
-              kind: 'exam.duty.assigned',
-              title: 'Exam Invigilation Duty Assigned',
-              body: `You are allotted exam duty on ${input.date} (${sessionTime}). Reporting: ${reportingTime}.`,
-              link: '/exam-duty',
-            })
-            .catch(() => {});
-        }
       }
+      const allotted =
+        planned.length > 0 ? await repo.createDuties(planned) : [];
+
+      await notifier?.notifyEmployees(
+        allotted.map(({ facultyId }) => ({
+          employeeId: facultyId,
+          kind: 'exam.duty.assigned',
+          title: 'Exam Invigilation Duty Assigned',
+          body: `You are allotted exam duty on ${input.date} (${sessionTime}). Reporting: ${reportingTime}.`,
+          link: '/exam-duty',
+        })),
+      );
 
       return {
         allottedCount: allotted.length,
@@ -306,7 +410,7 @@ export function createExamDutyService(
       };
     },
 
-    async requestSwap(access, dutyId, rawInput) {
+    async requestSwap(access, dutyId, rawInput, ip) {
       const input = swapRequestSchema.parse(rawInput);
       const duty = await repo.findDutyById(dutyId);
       if (!duty) {
@@ -320,6 +424,11 @@ export function createExamDutyService(
           'You can only request a swap for your own exam duty.',
         );
       }
+      assertOwnDepartment(
+        access,
+        duty.faculty?.departmentId,
+        'You can only request swaps for exam duty in your own department.',
+      );
 
       if (duty.facultyId === input.swapWithFacultyId) {
         throw new HttpError(
@@ -328,6 +437,7 @@ export function createExamDutyService(
           'Cannot swap duty with yourself.',
         );
       }
+      const colleague = await findActiveFaculty(input.swapWithFacultyId);
 
       const dutyDate = new Date(duty.date);
 
@@ -337,7 +447,7 @@ export function createExamDutyService(
         throw new HttpError(
           409,
           'TARGET_ON_LEAVE',
-          'Substitute faculty is on leave on this date.',
+          'Substitute faculty is on leave or official duty on this date.',
         );
       }
 
@@ -355,28 +465,52 @@ export function createExamDutyService(
         );
       }
 
-      const updated = await repo.updateDuty(dutyId, {
-        status: 'SWAP_REQUESTED',
-        swapWithFacultyId: input.swapWithFacultyId,
-        swapReason: input.reason,
-        swapStatus: 'PENDING',
-      });
+      const updated = await changeSwap(
+        duty,
+        {
+          status: 'SWAP_REQUESTED',
+          swapWithFacultyId: input.swapWithFacultyId,
+          swapReason: input.reason,
+          swapStatus: 'PENDING',
+        },
+        { actorUserId: access.userId, action: 'exam_duty.swap_request', ip },
+      );
 
       if (notifier) {
-        notifier
-          .notifyEmployee(input.swapWithFacultyId, {
-            kind: 'exam.duty.swap_request',
-            title: 'Exam Duty Swap Request',
-            body: `A colleague requested an exam duty swap with you on ${dutyDate.toISOString().slice(0, 10)}.`,
+        await notifier.notifyEmployee(input.swapWithFacultyId, {
+          kind: 'exam.duty.swap_request',
+          title: 'Exam Duty Swap Request',
+          body: `A colleague requested an exam duty swap with you on ${dutyDate.toISOString().slice(0, 10)}.`,
+          link: '/exam-duty',
+        });
+
+        // An HOD can decide only a swap inside the department that they are
+        // not part of; otherwise the Principal is told.
+        const departmentId = duty.faculty?.departmentId ?? null;
+        const isHodCase =
+          departmentId !== null &&
+          colleague.departmentId === departmentId &&
+          (await repo.hasOtherHod(departmentId, [
+            duty.facultyId,
+            input.swapWithFacultyId,
+          ]));
+        await notifier.notifyRole(
+          isHodCase ? 'HOD' : 'Principal',
+          isHodCase ? departmentId : null,
+          {
+            kind: 'exam.duty.swap_pending',
+            title: 'Exam Duty Swap Waiting for Approval',
+            body: `${duty.faculty?.firstName ?? ''} ${duty.faculty?.lastName ?? ''} asked to swap exam duty on ${dutyDate.toISOString().slice(0, 10)}.`.trim(),
             link: '/exam-duty',
-          })
-          .catch(() => {});
+          },
+          access.employeeId ?? undefined,
+        );
       }
 
       return updated;
     },
 
-    async decideSwap(access, dutyId, rawInput) {
+    async decideSwap(access, dutyId, rawInput, ip) {
       const input = swapDecideSchema.parse(rawInput);
       if (access.scope === 'own') {
         throw new HttpError(
@@ -390,6 +524,11 @@ export function createExamDutyService(
       if (!duty) {
         throw new HttpError(404, 'NOT_FOUND', 'Exam duty not found.');
       }
+      assertOwnDepartment(
+        access,
+        duty.faculty?.departmentId,
+        'You can only decide swaps in your own department.',
+      );
       if (duty.status !== 'SWAP_REQUESTED' || !duty.swapWithFacultyId) {
         throw new HttpError(
           400,
@@ -397,52 +536,70 @@ export function createExamDutyService(
           'No pending swap request on this duty.',
         );
       }
+      if (
+        access.employeeId === duty.facultyId ||
+        access.employeeId === duty.swapWithFacultyId
+      ) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'You are part of this swap. Ask the Principal or HR Admin to decide it.',
+        );
+      }
 
       if (input.decision === 'APPROVED') {
-        const updated = await repo.executeSwap(
-          dutyId,
-          duty.swapWithFacultyId,
-          input.remarks,
+        assertOwnDepartment(
+          access,
+          duty.swapWithFaculty?.departmentId,
+          'This swap moves the duty to another department. Ask the Principal or HR Admin to approve it.',
+        );
+        const updated = await changeSwap(
+          duty,
+          {
+            facultyId: duty.swapWithFacultyId,
+            status: 'SWAPPED',
+            swapStatus: 'APPROVED',
+            remarks: input.remarks ?? 'Swap approved and faculty reassigned',
+          },
+          { actorUserId: access.userId, action: 'exam_duty.swap_approve', ip },
         );
 
         if (notifier) {
-          notifier
-            .notifyEmployee(duty.facultyId, {
-              kind: 'exam.duty.swap_approved',
-              title: 'Exam Duty Swap Approved',
-              body: `Your swap request for ${new Date(duty.date).toISOString().slice(0, 10)} has been approved.`,
-              link: '/exam-duty',
-            })
-            .catch(() => {});
+          await notifier.notifyEmployee(duty.facultyId, {
+            kind: 'exam.duty.swap_approved',
+            title: 'Exam Duty Swap Approved',
+            body: `Your swap request for ${new Date(duty.date).toISOString().slice(0, 10)} has been approved.`,
+            link: '/exam-duty',
+          });
 
-          notifier
-            .notifyEmployee(duty.swapWithFacultyId, {
-              kind: 'exam.duty.assigned',
-              title: 'Exam Duty Reassigned (Swap Approved)',
-              body: `You are now assigned exam duty on ${new Date(duty.date).toISOString().slice(0, 10)}.`,
-              link: '/exam-duty',
-            })
-            .catch(() => {});
+          await notifier.notifyEmployee(duty.swapWithFacultyId, {
+            kind: 'exam.duty.assigned',
+            title: 'Exam Duty Reassigned (Swap Approved)',
+            body: `You are now assigned exam duty on ${new Date(duty.date).toISOString().slice(0, 10)}.`,
+            link: '/exam-duty',
+          });
         }
 
         return updated;
       }
 
-      const updated = await repo.updateDuty(dutyId, {
-        status: 'ASSIGNED',
-        swapStatus: 'REJECTED',
-        remarks: input.remarks ?? 'Swap request was rejected.',
-      });
+      const updated = await changeSwap(
+        duty,
+        {
+          status: 'ASSIGNED',
+          swapStatus: 'REJECTED',
+          remarks: input.remarks ?? 'Swap request was rejected.',
+        },
+        { actorUserId: access.userId, action: 'exam_duty.swap_reject', ip },
+      );
 
       if (notifier) {
-        notifier
-          .notifyEmployee(duty.facultyId, {
-            kind: 'exam.duty.swap_rejected',
-            title: 'Exam Duty Swap Rejected',
-            body: `Your swap request for ${new Date(duty.date).toISOString().slice(0, 10)} was rejected.`,
-            link: '/exam-duty',
-          })
-          .catch(() => {});
+        await notifier.notifyEmployee(duty.facultyId, {
+          kind: 'exam.duty.swap_rejected',
+          title: 'Exam Duty Swap Rejected',
+          body: `Your swap request for ${new Date(duty.date).toISOString().slice(0, 10)} was rejected.`,
+          link: '/exam-duty',
+        });
       }
 
       return updated;

@@ -28,8 +28,8 @@ try {
   await dialog.locator('#leave-type').click();
   await page.getByRole('option', { name: /Special Leave.*Medical Leave/i }).click();
   assert.equal(await dialog.locator('input[type=file]').count(), 0);
-  await dialog.getByText(/Cannot attach documents to this leave form/i).waitFor();
-  console.log('Leave form does not offer a filename-only upload.');
+  await dialog.locator('#leave-reason').waitFor();
+  console.log('Leave form asks for a reason and offers no file upload.');
 } finally {
   await browser.close();
 }

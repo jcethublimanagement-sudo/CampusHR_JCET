@@ -1,10 +1,14 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
+import { writeAudit } from '../../common/audit.js';
+import { campusDay } from '../../common/campus-time.js';
 import { HttpError } from '../../common/http-error.js';
 import { parse } from '../../common/validate.js';
-import type { PrismaClient } from '../../generated/prisma/client.js';
+import { isWriteConflict } from '../../common/write-conflict.js';
+import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
 import { requirePermission } from '../../middleware/auth.js';
 import type { Access, AuthService } from '../auth/auth.service.js';
+import { hasFullAccess } from '../auth/permissions.js';
 import type { Notifier } from '../notifications/notifications.service.js';
 
 const access = (res: Response) => res.locals.access as Access;
@@ -28,6 +32,10 @@ export const createDelegationSchema = z
   .refine((d) => d.startDate <= d.endDate, {
     path: ['endDate'],
     message: 'End date must be on or after start date.',
+  })
+  .refine((d) => campusDay(d.endDate) >= campusDay(), {
+    path: ['endDate'],
+    message: 'End date must be today or later.',
   });
 
 const delegationInclude = {
@@ -39,6 +47,57 @@ const delegationInclude = {
     select: { id: true, employeeCode: true, firstName: true, lastName: true },
   },
 } as const;
+
+/** Why the HOD is away can be private, so it is not for all staff. */
+const maySeeReason = (
+  actor: Access,
+  row: {
+    departmentId: number;
+    hodEmployeeId: string | null;
+    actingEmployeeId: string;
+  },
+) =>
+  hasFullAccess(actor.role) ||
+  actor.role === 'HR Admin' ||
+  (actor.role === 'HOD' && actor.departmentId === row.departmentId) ||
+  (actor.employeeId !== null &&
+    [row.hodEmployeeId, row.actingEmployeeId].includes(actor.employeeId));
+
+/** The stored status never changes when the dates pass, so work it out. */
+const withStatusToday = <
+  T extends { status: string; startDate: Date; endDate: Date },
+>(
+  row: T,
+) => {
+  const today = campusDay();
+  if (row.status !== 'ACTIVE') return row;
+  if (row.endDate < today) return { ...row, status: 'EXPIRED' };
+  return row.startDate > today ? { ...row, status: 'UPCOMING' } : row;
+};
+
+/** Checks, saves and audits together, so two people cannot do it at once. */
+async function change<T>(
+  prisma: PrismaClient,
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+) {
+  try {
+    return await prisma.$transaction(work, {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    });
+  } catch (error) {
+    if (isWriteConflict(error)) {
+      throw new HttpError(
+        409,
+        'CONFLICT',
+        'Someone else changed the Acting HOD at the same time. Refresh and try again.',
+      );
+    }
+    throw error;
+  }
+}
+
+const notActive = () =>
+  new HttpError(409, 'CONFLICT', 'This delegation is no longer active.');
 
 export function createActingHodRouter(
   auth: AuthService,
@@ -64,7 +123,13 @@ export function createActingHodRouter(
         orderBy: [{ status: 'asc' }, { startDate: 'desc' }],
         take: 100,
       });
-      res.json({ data: rows });
+      res.json({
+        data: rows.map((row) =>
+          withStatusToday(
+            maySeeReason(actor, row) ? row : { ...row, reason: null },
+          ),
+        ),
+      });
     })
     .post('/', ...canDelegate, async (req, res) => {
       const actor = access(res);
@@ -134,53 +199,47 @@ export function createActingHodRouter(
       const startDate = new Date(`${input.startDate}T00:00:00.000Z`);
       const endDate = new Date(`${input.endDate}T00:00:00.000Z`);
 
-      const overlap = await prisma.actingHodDelegation.findFirst({
-        where: {
-          departmentId: dept.id,
-          status: 'ACTIVE',
-          startDate: { lte: endDate },
-          endDate: { gte: startDate },
-        },
-        select: { id: true },
-      });
-      if (overlap) {
-        throw new HttpError(
-          409,
-          'CONFLICT',
-          'An active Acting HOD delegation already overlaps these dates for this department.',
-        );
-      }
-
-      const created = await prisma.actingHodDelegation.create({
-        data: {
-          departmentId: dept.id,
-          hodEmployeeId,
-          actingEmployeeId: actingEmp.id,
-          startDate,
-          endDate,
-          reason: input.reason ?? null,
-          createdById: actor.userId,
-        },
-        include: delegationInclude,
-      });
-
-      await prisma.auditLog
-        .create({
-          data: {
-            actorUserId: actor.userId,
-            action: 'acting_hod.create',
-            resource: 'ActingHodDelegation',
-            resourceId: created.id,
-            ip: req.ip ?? null,
-            afterJson: {
-              departmentId: dept.id,
-              actingEmployeeId: actingEmp.id,
-              startDate: input.startDate,
-              endDate: input.endDate,
-            },
+      const created = await change(prisma, async (tx) => {
+        const overlap = await tx.actingHodDelegation.findFirst({
+          where: {
+            departmentId: dept.id,
+            status: 'ACTIVE',
+            startDate: { lte: endDate },
+            endDate: { gte: startDate },
+            // Someone who left or moved is no longer Acting HOD here.
+            actingEmployee: { status: 'ACTIVE', departmentId: dept.id },
           },
-        })
-        .catch(() => {});
+          select: { id: true },
+        });
+        if (overlap) {
+          throw new HttpError(
+            409,
+            'CONFLICT',
+            'An active Acting HOD delegation already overlaps these dates for this department.',
+          );
+        }
+        const saved = await tx.actingHodDelegation.create({
+          data: {
+            departmentId: dept.id,
+            hodEmployeeId,
+            actingEmployeeId: actingEmp.id,
+            startDate,
+            endDate,
+            reason: input.reason ?? null,
+            createdById: actor.userId,
+          },
+          include: delegationInclude,
+        });
+        await writeAudit(tx, {
+          actorUserId: actor.userId,
+          action: 'acting_hod.create',
+          resource: 'ActingHodDelegation',
+          resourceId: saved.id,
+          ip: req.ip,
+          after: saved,
+        });
+        return saved;
+      });
 
       if (notifier) {
         await Promise.all([
@@ -226,31 +285,34 @@ export function createActingHodRouter(
           'You can only revoke delegations in your own department.',
         );
       }
-      if (existing.status !== 'ACTIVE') {
-        throw new HttpError(
-          409,
-          'CONFLICT',
-          'This delegation is no longer active.',
-        );
+      if (!['ACTIVE', 'UPCOMING'].includes(withStatusToday(existing).status)) {
+        throw notActive();
       }
 
-      const updated = await prisma.actingHodDelegation.update({
-        where: { id },
-        data: { status: 'REVOKED', revokedAt: new Date() },
-        include: delegationInclude,
+      const updated = await change(prisma, async (tx) => {
+        const saved = await tx.actingHodDelegation
+          .update({
+            where: { id, status: 'ACTIVE' },
+            data: { status: 'REVOKED', revokedAt: new Date() },
+            include: delegationInclude,
+          })
+          .catch((error: unknown) => {
+            // P2025: someone revoked it after we read it.
+            throw (error as { code?: string }).code === 'P2025'
+              ? notActive()
+              : error;
+          });
+        await writeAudit(tx, {
+          actorUserId: actor.userId,
+          action: 'acting_hod.revoke',
+          resource: 'ActingHodDelegation',
+          resourceId: id,
+          ip: req.ip,
+          before: existing,
+          after: saved,
+        });
+        return saved;
       });
-
-      await prisma.auditLog
-        .create({
-          data: {
-            actorUserId: actor.userId,
-            action: 'acting_hod.revoke',
-            resource: 'ActingHodDelegation',
-            resourceId: id,
-            ip: req.ip ?? null,
-          },
-        })
-        .catch(() => {});
 
       if (notifier) {
         await notifier

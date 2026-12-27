@@ -44,7 +44,6 @@ try {
         'work_assignment.read',
         'work_assignment.assign',
         'on_duty.read',
-        'document.read',
       ].map((permission) => `${permission}.all`),
       'on_duty.apply.own',
     ],
@@ -99,7 +98,7 @@ try {
     );
   }
 
-  for (const route of ['documents', 'attendance']) {
+  for (const route of ['attendance']) {
     await page.goto(`${base}/${route}`);
     const fields = page.locator(
       'main [data-slot="input"]:visible, main [data-slot="select-trigger"]:visible',
@@ -144,6 +143,7 @@ try {
   const editor = page.getByRole('dialog', { name: 'Add Calendar Entry' });
   const title = editor.getByLabel(/Title \/ Name/);
   await title.fill('QA only');
+  await editor.getByLabel('Date *').fill('2026-11-02');
   const save = editor.getByRole('button', { name: 'Save Entry' });
   await save.click();
   await editor.locator('form[aria-busy="true"]').waitFor();

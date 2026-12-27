@@ -13,6 +13,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { Icon } from '../../components/ui/Icon';
 import { Button } from '../../components/ui/Button';
 import { ScreenContainer } from '../../components/ui/ScreenContainer';
+import { attendanceStatus } from '../../components/attendance/AttendanceMonth';
 import { useAuth } from '../../lib/auth-context';
 import {
   campusClock,
@@ -118,7 +119,7 @@ function FacultyHome() {
       listener.remove();
     };
   }, [refresh]);
-  const attendanceDate = new Date().toISOString().slice(0, 10);
+  const attendanceDate = clock.date;
   const key = ['home', user?.id];
   const schedule = useQuery({
     queryKey: [...key, 'schedule', clock.date],
@@ -274,9 +275,9 @@ function FacultyHome() {
             label="Today's Attendance"
             value={
               attendanceRecord?.status
-                ? attendanceRecord.status
+                ? attendanceStatus[attendanceRecord.status].label
                 : attendanceRecord?.checkIn
-                  ? 'PRESENT'
+                  ? attendanceStatus.PRESENT.label
                   : attendance.isSuccess
                     ? 'Not recorded'
                     : '—'

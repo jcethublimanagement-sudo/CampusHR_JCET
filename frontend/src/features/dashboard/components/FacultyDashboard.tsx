@@ -1,7 +1,6 @@
 import { useState, useMemo } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Clock, Check } from 'lucide-react';
-import { toast } from 'sonner';
 
 import { Card, CardHeader, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -9,12 +8,11 @@ import { MetricCard } from '@/components/shared/MetricCard';
 import { SectionHeader } from '@/components/shared/PageHeader';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { useSession } from '@/features/auth/hooks/useSession';
-import {
-  getTodayAttendance,
-  punchAttendance,
-} from '@/features/attendance/api/attendance';
+import { getTodayAttendance } from '@/features/attendance/api/attendance';
+import { usePunch } from '@/features/attendance/hooks/usePunch';
 import { CorrectionRequestDialog } from '@/features/attendance/components/CorrectionRequestDialog';
 import { listEntries, listPeriods } from '@/features/timetable/api/timetable';
+import { useLeaveWaiting } from '@/features/leave/hooks/useLeaveWaiting';
 import { balancesQuery } from '@/features/leave/api/leave';
 import { facultyWorkloadQuery } from '@/features/workload/api/workload';
 
@@ -30,7 +28,7 @@ export function FacultyDashboard() {
   const session = useSession();
   const can = useCan();
   const work = useAssignedWorkSummary();
-  const queryClient = useQueryClient();
+  const waiting = useLeaveWaiting();
   const [correctionOpen, setCorrectionOpen] = useState(false);
 
   const user = session.status === 'signedIn' ? session.user : null;
@@ -47,21 +45,8 @@ export function FacultyDashboard() {
     enabled: can('attendance.read'),
   });
 
-  // 2. Punch Mutation
-  const punchMutation = useMutation({
-    mutationFn: () => punchAttendance({ source: 'WEB' }),
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['attendance'] });
-      if (data?.checkOut) {
-        toast.success('Punched out successfully. Have a pleasant evening!');
-      } else {
-        toast.success('Punched in successfully. Have a productive day!');
-      }
-    },
-    onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : 'Punch action failed.');
-    },
-  });
+  // 2. Punch
+  const { punch, isPending: punching } = usePunch(todayAttendance);
 
   // 3. Timetable Query
   const { data: periods, isError: periodsError } = useQuery({
@@ -99,6 +84,13 @@ export function FacultyDashboard() {
 
   const isCheckedIn = Boolean(todayAttendance?.checkIn);
   const isCheckedOut = Boolean(todayAttendance?.checkOut);
+  // Approved leave or duty explains a day without a punch.
+  const away =
+    todayAttendance?.status === 'ON_DUTY'
+      ? { label: 'On duty', detail: 'No punch is needed today' }
+      : todayAttendance?.status === 'ON_LEAVE'
+        ? { label: 'On leave', detail: 'You are on leave today' }
+        : null;
 
   const departmentName = workloadData?.faculty?.department?.name;
   // Day mapping
@@ -155,7 +147,7 @@ export function FacultyDashboard() {
 
   // Leave balances
   const clBalance = leaveBalances?.find((b) => b.leaveType.code === 'CL');
-  const mlBalance = leaveBalances?.find((b) => b.leaveType.code === 'ML');
+  const mlBalance = leaveBalances?.find((b) => b.leaveType.code === 'SPL_ML');
   const totalLeaveRemaining =
     leaveBalances && leaveBalances.length > 0
       ? leaveBalances.reduce((sum, b) => sum + (b.remaining ?? 0), 0)
@@ -205,9 +197,20 @@ export function FacultyDashboard() {
                   ? `Checked out at ${formatTime(todayAttendance?.checkOut)}`
                   : isCheckedIn
                     ? `Checked in at ${formatTime(todayAttendance?.checkIn)}`
-                    : 'No check-in recorded',
+                    : (away?.label ?? 'No check-in recorded'),
             href: '/attendance',
             permission: 'attendance.read',
+          },
+          {
+            label: 'Leave to decide as Acting HOD',
+            detail: queueDetail(
+              waiting.data?.length,
+              waiting.isPending,
+              waiting.isError,
+              'waiting',
+            ),
+            href: '/leave',
+            permission: 'leave.approve',
           },
           {
             label: 'Assigned work',
@@ -237,14 +240,23 @@ export function FacultyDashboard() {
         <MetricCard
           label="Today's attendance"
           value={
-            isCheckedOut ? 'Completed' : isCheckedIn ? 'Present' : 'Not marked'
+            isCheckedOut
+              ? 'Completed'
+              : isCheckedIn
+                ? 'Present'
+                : (away?.label ??
+                  (todayAttendance === undefined ? '—' : 'Not marked'))
           }
           detail={
             isCheckedOut
               ? `Out at ${formatTime(todayAttendance?.checkOut)}`
               : isCheckedIn
                 ? `In at ${formatTime(todayAttendance?.checkIn)}`
-                : 'Self-punch before 09:00 AM'
+                : attendanceError
+                  ? 'Attendance could not load'
+                  : loadingAttendance
+                    ? 'Loading attendance…'
+                    : (away?.detail ?? 'Not punched in yet')
           }
           href="/attendance"
         />
@@ -386,14 +398,18 @@ export function FacultyDashboard() {
                       ? 'Present'
                       : isCheckedIn
                         ? 'Present'
-                        : 'Absent'
+                        : todayAttendance?.status === 'ON_LEAVE'
+                          ? 'On Leave'
+                          : away
+                            ? 'Present'
+                            : 'Absent'
                   }
                   label={
                     isCheckedOut
                       ? 'Logged Out'
                       : isCheckedIn
                         ? 'On Duty'
-                        : 'Pending'
+                        : (away?.label ?? 'Pending')
                   }
                 />
               }
@@ -411,7 +427,7 @@ export function FacultyDashboard() {
                       ? 'Shift Completed'
                       : isCheckedIn
                         ? 'Shift In Progress'
-                        : 'Not Checked In'}
+                        : (away?.label ?? 'Not Checked In')}
                   </p>
                 </div>
               </div>
@@ -448,12 +464,8 @@ export function FacultyDashboard() {
               {!isCheckedOut ? (
                 <Button
                   className="flex-1 text-xs font-semibold"
-                  onClick={() => punchMutation.mutate()}
-                  disabled={
-                    punchMutation.isPending ||
-                    loadingAttendance ||
-                    attendanceError
-                  }
+                  onClick={punch}
+                  disabled={punching || loadingAttendance || attendanceError}
                 >
                   <Clock className="mr-1.5 h-3.5 w-3.5" />
                   {isCheckedIn ? 'Punch Out' : 'Punch In Now'}

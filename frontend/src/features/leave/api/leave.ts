@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { z } from 'zod';
+import { entrySchema } from '@/features/timetable/api/timetable';
 import { apiRequest } from '@/services/api';
 
 export const LEAVE_STATUS_LABEL = {
@@ -60,6 +61,7 @@ export const balanceSchema = z.object({
   pending: z.number(),
   remaining: z.number().nullable(),
   allowHalfDay: z.boolean().optional(),
+  requiresOperationalCoverage: z.boolean().optional(),
 });
 export type Balance = z.infer<typeof balanceSchema>;
 
@@ -86,6 +88,8 @@ export const requestSchema = z.object({
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']),
   approverRoles: z.array(z.string()),
   pendingRole: z.string().nullable(),
+  /** The request waits for the signed-in user, by the server's rules. */
+  canDecide: z.boolean(),
   // Duty & official assignment fields (OOD / ODE)
   dutyType: z.string().nullable().optional(),
   organisation: z.string().nullable().optional(),
@@ -173,6 +177,50 @@ export const balancesQuery = (year: number, employeeId?: string) =>
     },
   });
 
+const leaveCalendarSchema = z.object({
+  restrictedHolidays: z.array(
+    z.object({ id: z.string(), name: z.string(), date: z.string() }),
+  ),
+  vacations: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      startDate: z.string(),
+      endDate: z.string(),
+    }),
+  ),
+});
+
+/** Restricted holidays and vacations HR has published for this person. */
+export const leaveCalendarQuery = queryOptions({
+  queryKey: ['leave', 'calendar'],
+  queryFn: async () =>
+    one(leaveCalendarSchema).parse(await apiRequest('/leave/calendar')).data,
+});
+
+/** The days the server would count, or its reason to refuse. */
+export const leavePreviewQuery = (
+  input: Pick<
+    LeaveApplyInput,
+    'leaveTypeId' | 'startDate' | 'endDate' | 'halfDay'
+  >,
+) =>
+  queryOptions({
+    queryKey: ['leave', 'preview', input],
+    queryFn: async () => {
+      const search = new URLSearchParams({
+        leaveTypeId: String(input.leaveTypeId),
+        startDate: input.startDate,
+        endDate: input.endDate,
+      });
+      if (input.halfDay) search.set('halfDay', input.halfDay);
+      return one(z.object({ days: z.number() })).parse(
+        await apiRequest(`/leave/preview?${search}`),
+      ).data.days;
+    },
+    retry: false,
+  });
+
 export async function listRequests(filters: RequestFilters) {
   const search = new URLSearchParams();
   if (filters.status) search.set('status', filters.status);
@@ -182,6 +230,13 @@ export async function listRequests(filters: RequestFilters) {
   return list(requestSchema).parse(
     await apiRequest(`/leave/requests?${search}`),
   ).data;
+}
+
+/** The applicant's weekly classes, for anyone who may see the request. */
+export async function listApplicantClasses(requestId: string) {
+  return z
+    .object({ data: z.array(entrySchema) })
+    .parse(await apiRequest(`/leave/requests/${requestId}/classes`)).data;
 }
 
 export async function getRequest(id: string) {

@@ -6,6 +6,10 @@ import {
   createSignupRouter,
 } from './modules/signup/signup.routes.js';
 import { createEmailService } from './modules/email/email.service.js';
+import {
+  createLoginEmailNotice,
+  createPasswordNotice,
+} from './modules/email/password-notice.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -169,16 +173,23 @@ export function createApp(
     defer?: (work: Promise<unknown>) => void;
   },
 ) {
-  const auth = createAuthService(authRepository, env.JWT_ACCESS_SECRET);
   const emailService = createEmailService(
     env.RESEND_API_KEY,
     env.RESEND_FROM,
     env.CORS_ORIGIN,
   );
+  const tellPasswordChanged = createPasswordNotice(emailService, defer);
+  const auth = createAuthService(
+    authRepository,
+    env.JWT_ACCESS_SECRET,
+    undefined,
+    tellPasswordChanged,
+  );
   const notifications = createNotificationService(
     createNotificationRepository(prisma, env.PUSH_ENABLED),
     emailService,
     () => readNotificationPrefs(prisma),
+    defer,
   );
   const departments = createDepartmentService(
     createDepartmentRepository(prisma),
@@ -197,6 +208,11 @@ export function createApp(
     }),
   );
   app.use(express.json({ limit: '1mb' }));
+  // Staff data must not stay on a shared computer's disk after sign-out.
+  app.use('/api/v1', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
   // Liveness stays independent from database readiness.
   app.get('/api/v1/health', (_req, res) => {
     res.json({ status: 'ok', service: 'campushr-api' });
@@ -233,7 +249,7 @@ export function createApp(
   app.use(
     '/api/v1/auth/password-reset',
     createPasswordResetRouter(
-      createPasswordResetService(prisma, env, defer),
+      createPasswordResetService(prisma, env, defer, tellPasswordChanged),
       env.CORS_ORIGIN,
     ),
   );
@@ -257,7 +273,10 @@ export function createApp(
     '/api/v1/employees',
     createEmployeeRouter(
       auth,
-      createEmployeeService(createEmployeeRepository(prisma)),
+      createEmployeeService(
+        createEmployeeRepository(prisma),
+        createLoginEmailNotice(emailService, defer),
+      ),
       prisma,
     ),
   );
@@ -267,11 +286,21 @@ export function createApp(
   );
   app.use(
     '/api/v1/attendance',
-    createAttendanceRouter(auth, attendanceService, env.BIOMETRIC_SYNC_SECRET),
+    createAttendanceRouter(
+      auth,
+      attendanceService,
+      env.BIOMETRIC_SYNC_SECRET,
+      env.ESSL_ALLOWED_SNS,
+    ),
   );
   app.use(
     '/iclock',
-    createEsslAdmsRouter(attendanceService, prisma, env.ESSL_ALLOWED_SNS),
+    createEsslAdmsRouter(
+      attendanceService,
+      prisma,
+      env.ESSL_ALLOWED_SNS,
+      env.ESSL_RELAY_SECRET,
+    ),
   );
   app.use('/api/v1/departments', createDepartmentRouter(auth, departments));
   app.use('/api/v1/designations', createDesignationRouter(auth, departments));
@@ -337,7 +366,12 @@ export function createApp(
   );
   app.use(
     '/api/v1/substitution',
-    createSubstitutionV2Router(auth, prisma, notifications.notifier),
+    createSubstitutionV2Router(
+      auth,
+      prisma,
+      academicCalendarService,
+      notifications.notifier,
+    ),
   );
   app.use(
     '/api/v1/acting-hod',
@@ -355,7 +389,10 @@ export function createApp(
   );
   app.use(
     '/api/v1/users',
-    createUserRouter(auth, createUserService(createUserRepository(prisma))),
+    createUserRouter(
+      auth,
+      createUserService(createUserRepository(prisma), tellPasswordChanged),
+    ),
   );
   app.use(
     '/api/v1/workload',

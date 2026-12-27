@@ -1,3 +1,4 @@
+import { writeAudit, type AuditEntry } from '../../common/audit.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 
@@ -60,6 +61,9 @@ export interface OnboardingCandidateRecord {
   updatedAt: Date;
 }
 
+type Audit = Pick<AuditEntry, 'actorUserId' | 'action' | 'ip'>;
+
+/** Every write saves its audit entry in the same transaction. */
 export interface OnboardingRepository {
   list(
     where: Prisma.OnboardingCandidateWhereInput,
@@ -77,12 +81,14 @@ export interface OnboardingRepository {
   nextRefNo(year: number): Promise<string>;
   create(
     data: Prisma.OnboardingCandidateCreateInput,
+    audit: Audit,
   ): Promise<OnboardingCandidateRecord>;
   /** Refused with a 409 if the hire changed since `seenUpdatedAt`. */
   update(
     id: string,
     data: Prisma.OnboardingCandidateUpdateInput,
     seenUpdatedAt: Date,
+    audit: Audit,
   ): Promise<OnboardingCandidateRecord>;
   /** Saves the decision only if the hire is still pending and unchanged. */
   decide(
@@ -94,6 +100,7 @@ export interface OnboardingRepository {
       decidedById: string;
       decidedAt: Date;
     },
+    audit: Audit,
   ): Promise<boolean>;
   findDepartment(
     id: number,
@@ -105,12 +112,14 @@ export interface OnboardingRepository {
   } | null>;
   findRoleByName(name: string): Promise<{ id: number; name: string } | null>;
   findEmployeeByEmail(email: string): Promise<{ id: string } | null>;
+  hasLogin(email: string): Promise<boolean>;
   codesWithPrefix(prefix: string): Promise<string[]>;
   completeOnboarding(params: {
     candidateId: string;
     seenUpdatedAt: Date;
     employeeInput: Prisma.EmployeeCreateInput;
     userInput?: Prisma.UserCreateInput;
+    actor: Pick<AuditEntry, 'actorUserId' | 'ip'>;
   }): Promise<{
     employee: { id: string; employeeCode: string };
     candidate: OnboardingCandidateRecord;
@@ -126,6 +135,36 @@ const defaultInclude = {
   issuedBy: { select: { id: true, email: true } },
   decidedBy: { select: { id: true, email: true } },
 } as const;
+
+type Row = Prisma.OnboardingCandidateGetPayload<{
+  include: typeof defaultInclude;
+}>;
+
+/** Stages, decisions and the post; never contact details or free text. */
+const auditView = (row: Row) => ({
+  appointmentRefNo: row.appointmentRefNo,
+  status: row.status,
+  approvalStatus: row.approvalStatus,
+  decidedById: row.decidedById,
+  decidedAt: row.decidedAt,
+  issuedById: row.issuedById,
+  issuedAt: row.issuedAt,
+  departmentId: row.departmentId,
+  designationId: row.designationId,
+  employmentType: row.employmentType,
+  expectedJoiningDate: row.expectedJoiningDate,
+  probationMonths: row.probationMonths,
+  employeeId: row.employeeId,
+});
+
+/** Names of the details that differ, for the ones the view leaves out. */
+const changedDetails = (before: Row, after: Row) =>
+  (Object.keys(after) as (keyof Row)[]).filter(
+    (key) =>
+      key !== 'updatedAt' &&
+      !(key in defaultInclude) &&
+      JSON.stringify(before[key]) !== JSON.stringify(after[key]),
+  );
 
 /** Prisma reports P2025 when no row still matches the version we read. */
 function refuseStale(error: unknown): never {
@@ -210,31 +249,62 @@ export function createOnboardingRepository(
       return `${prefix}${String(nextNum).padStart(3, '0')}`;
     },
 
-    async create(data) {
-      const row = await prisma.onboardingCandidate.create({
-        data,
-        include: defaultInclude,
-      });
-      return row as unknown as OnboardingCandidateRecord;
-    },
-
-    async update(id, data, seenUpdatedAt) {
-      const row = await prisma.onboardingCandidate
-        .update({
-          where: { id, updatedAt: seenUpdatedAt },
+    create(data, audit) {
+      return prisma.$transaction(async (tx) => {
+        const row = await tx.onboardingCandidate.create({
           data,
           include: defaultInclude,
-        })
-        .catch(refuseStale);
-      return row as unknown as OnboardingCandidateRecord;
+        });
+        await writeAudit(tx, {
+          ...audit,
+          resource: 'onboarding_candidate',
+          resourceId: row.id,
+          after: auditView(row),
+        });
+        return row as unknown as OnboardingCandidateRecord;
+      });
     },
 
-    async decide(id, seenUpdatedAt, decision) {
-      const { count } = await prisma.onboardingCandidate.updateMany({
-        where: { id, approvalStatus: 'PENDING', updatedAt: seenUpdatedAt },
-        data: decision,
+    update(id, data, seenUpdatedAt, audit) {
+      return prisma.$transaction(async (tx) => {
+        const where = { id, updatedAt: seenUpdatedAt };
+        const before = await tx.onboardingCandidate
+          .findUniqueOrThrow({ where, include: defaultInclude })
+          .catch(refuseStale);
+        const after = await tx.onboardingCandidate
+          .update({ where, data, include: defaultInclude })
+          .catch(refuseStale);
+        await writeAudit(tx, {
+          ...audit,
+          resource: 'onboarding_candidate',
+          resourceId: id,
+          before: auditView(before),
+          after: {
+            ...auditView(after),
+            changed: changedDetails(before, after),
+          },
+        });
+        return after as unknown as OnboardingCandidateRecord;
       });
-      return count === 1;
+    },
+
+    decide(id, seenUpdatedAt, decision, audit) {
+      return prisma.$transaction(async (tx) => {
+        const { count } = await tx.onboardingCandidate.updateMany({
+          where: { id, approvalStatus: 'PENDING', updatedAt: seenUpdatedAt },
+          data: decision,
+        });
+        if (count === 0) return false;
+        const { approvalStatus, decidedById, decidedAt } = decision;
+        await writeAudit(tx, {
+          ...audit,
+          resource: 'onboarding_candidate',
+          resourceId: id,
+          before: { approvalStatus: 'PENDING' },
+          after: { approvalStatus, decidedById, decidedAt },
+        });
+        return true;
+      });
     },
 
     async findDepartment(id) {
@@ -265,6 +335,10 @@ export function createOnboardingRepository(
       });
     },
 
+    async hasLogin(email) {
+      return (await prisma.user.count({ where: { email } })) > 0;
+    },
+
     async codesWithPrefix(prefix) {
       const rows = await prisma.employee.findMany({
         where: { employeeCode: { startsWith: prefix } },
@@ -278,19 +352,46 @@ export function createOnboardingRepository(
       seenUpdatedAt,
       employeeInput,
       userInput,
+      actor,
     }) {
       return prisma.$transaction(async (tx) => {
-        const employee = await tx.employee.create({
+        const { id, employeeCode, ...post } = await tx.employee.create({
           data: employeeInput,
-          select: { id: true, employeeCode: true },
+          select: {
+            id: true,
+            employeeCode: true,
+            departmentId: true,
+            designationId: true,
+            employmentType: true,
+            joiningDate: true,
+            status: true,
+          },
+        });
+        const employee = { id, employeeCode };
+        await writeAudit(tx, {
+          ...actor,
+          action: 'employee.create',
+          resource: 'employee',
+          resourceId: id,
+          after: { ...employee, ...post, onboardingCandidateId: candidateId },
         });
 
         if (userInput) {
-          await tx.user.create({
-            data: {
-              ...userInput,
-              employee: { connect: { id: employee.id } },
+          const login = await tx.user.create({
+            data: { ...userInput, employee: { connect: { id } } },
+            select: {
+              id: true,
+              employeeId: true,
+              status: true,
+              role: { select: { id: true, name: true } },
             },
+          });
+          await writeAudit(tx, {
+            ...actor,
+            action: 'user.create',
+            resource: 'user',
+            resourceId: login.id,
+            after: login,
           });
         }
 
@@ -305,6 +406,13 @@ export function createOnboardingRepository(
             include: defaultInclude,
           })
           .catch(refuseStale);
+        await writeAudit(tx, {
+          ...actor,
+          action: 'onboarding.complete',
+          resource: 'onboarding_candidate',
+          resourceId: candidateId,
+          after: auditView(candidate),
+        });
 
         return {
           employee,

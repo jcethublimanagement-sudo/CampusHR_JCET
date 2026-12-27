@@ -1,10 +1,15 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { campusTime } from '../../common/campus-time.js';
 import { escapeCsvCell } from '../../common/csv.js';
 import { parse } from '../../common/validate.js';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { requirePermission } from '../../middleware/auth.js';
 import type { AuthService } from '../auth/auth.service.js';
+
+const DAY_MS = 86_400_000;
+/** Newest entries in one CSV file. AuditLogsPage.tsx shows the same cap. */
+const CSV_LIMIT = 5000;
 
 const auditQuerySchema = z.object({
   resource: z.string().trim().max(80).optional(),
@@ -22,9 +27,16 @@ export function createAuditLogsRouter(auth: AuthService, prisma: PrismaClient) {
 
   return Router().get('/', ...canRead, async (req, res) => {
     const query = parse(auditQuerySchema, req.query);
-    const dateFilter: { gte?: Date; lte?: Date } = {};
-    if (query.from) dateFilter.gte = new Date(`${query.from}T00:00:00.000Z`);
-    if (query.to) dateFilter.lte = new Date(`${query.to}T23:59:59.999Z`);
+    const isCsv = query.format === 'csv';
+    // Both dates are campus days, and `to` is included.
+    const dateFilter: { gte?: Date; lt?: Date } = {};
+    if (query.from)
+      dateFilter.gte = campusTime(new Date(`${query.from}T00:00:00Z`), '00:00');
+    if (query.to)
+      dateFilter.lt = campusTime(
+        new Date(Date.parse(`${query.to}T00:00:00Z`) + DAY_MS),
+        '00:00',
+      );
 
     const where = {
       ...(query.resource
@@ -60,12 +72,14 @@ export function createAuditLogsRouter(auth: AuthService, prisma: PrismaClient) {
         : {}),
     };
 
-    const take = query.format === 'csv' ? 500 : query.limit;
-    const skip = query.format === 'csv' ? 0 : (query.page - 1) * query.limit;
+    const take = isCsv ? CSV_LIMIT : query.limit;
+    const skip = isCsv ? 0 : (query.page - 1) * query.limit;
 
     const [rows, total, distinctResources] = await Promise.all([
       prisma.auditLog.findMany({
         where,
+        // The file leaves these out, and they are the bulk of each row.
+        omit: { beforeJson: isCsv, afterJson: isCsv },
         orderBy: { createdAt: 'desc' },
         skip,
         take,
@@ -121,7 +135,7 @@ export function createAuditLogsRouter(auth: AuthService, prisma: PrismaClient) {
       };
     });
 
-    if (query.format === 'csv') {
+    if (isCsv) {
       const headers = [
         'Timestamp (UTC)',
         'Actor',

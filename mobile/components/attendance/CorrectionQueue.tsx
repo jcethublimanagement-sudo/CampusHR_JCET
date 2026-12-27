@@ -15,6 +15,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import {
+  canDecideCorrection,
   decideDepartmentCorrection,
   getDepartmentCorrections,
   getCorrectionAttendance,
@@ -68,6 +69,7 @@ function CorrectionFacts({
       'record',
       record.employeeId,
       record.date,
+      record.attendance,
     ],
     queryFn: () => getCorrectionAttendance(user, token, record),
     enabled: record.status === 'PENDING',
@@ -231,7 +233,7 @@ export function CorrectionQueue({
       >
         <KeyboardAvoidingView
           style={styles.overlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View accessibilityViewIsModal style={styles.sheet}>
             <Text accessibilityRole="header" style={styles.title}>
@@ -347,7 +349,7 @@ export function CorrectionQueue({
             <SafeAreaView accessibilityViewIsModal style={styles.reviewScreen}>
               <KeyboardAvoidingView
                 style={styles.reviewScreen}
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
               >
                 <ScrollView
                   keyboardShouldPersistTaps="handled"
@@ -379,31 +381,38 @@ export function CorrectionQueue({
                       token={token}
                     />
                   </View>
-                  {review.status === 'PENDING' && (
-                    <>
-                      <Input
-                        label="Decision note (optional)"
-                        value={note}
-                        onChangeText={setNote}
-                        maxLength={500}
-                      />
-                      <View style={styles.row}>
-                        <Button
-                          disabled={saving}
-                          onPress={() => void decide(review, 'APPROVED')}
-                        >
-                          Approve
-                        </Button>
-                        <Button
-                          variant="outline"
-                          disabled={saving}
-                          onPress={() => void decide(review, 'REJECTED')}
-                        >
-                          Reject
-                        </Button>
-                      </View>
-                    </>
-                  )}
+                  {review.status === 'PENDING' &&
+                    !canDecideCorrection(review, user) && (
+                      <Text style={styles.body}>
+                        Someone else must decide this request.
+                      </Text>
+                    )}
+                  {review.status === 'PENDING' &&
+                    canDecideCorrection(review, user) && (
+                      <>
+                        <Input
+                          label="Decision note (optional)"
+                          value={note}
+                          onChangeText={setNote}
+                          maxLength={500}
+                        />
+                        <View style={styles.row}>
+                          <Button
+                            disabled={saving}
+                            onPress={() => void decide(review, 'APPROVED')}
+                          >
+                            Approve
+                          </Button>
+                          <Button
+                            variant="outline"
+                            disabled={saving}
+                            onPress={() => void decide(review, 'REJECTED')}
+                          >
+                            Reject
+                          </Button>
+                        </View>
+                      </>
+                    )}
                 </ScrollView>
               </KeyboardAvoidingView>
             </SafeAreaView>

@@ -1,5 +1,6 @@
 import { writeAudit, type AuditEntry } from '../../common/audit.js';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
+import { HttpError } from '../../common/http-error.js';
 import type { Slot } from './timetable.clash.js';
 import type {
   EntryInput,
@@ -29,6 +30,26 @@ export const entrySelect = {
 export type EntryRecord = Prisma.TimetableEntryGetPayload<{
   select: typeof entrySelect;
 }>;
+
+export const timetableChanged = () =>
+  new HttpError(
+    409,
+    'TIMETABLE_CHANGED',
+    'Someone changed this timetable at the same time. Try again.',
+  );
+
+/** Matches the class only while its teacher and department are as we read them. */
+const unchanged = ({ id, facultyId, departmentId }: EntryRecord) => ({
+  id,
+  facultyId,
+  departmentId,
+});
+// Prisma reports P2025 when no row still matches.
+const rejectStale = (error: unknown): never => {
+  throw (error as { code?: string }).code === 'P2025'
+    ? timetableChanged()
+    : error;
+};
 
 type Audit = Omit<AuditEntry, 'resource' | 'resourceId' | 'before' | 'after'>;
 
@@ -131,6 +152,47 @@ export function createTimetableRepository(prisma: PrismaClient) {
       });
     },
 
+    /** The classes a swap can use, without anyone's record details. */
+    swapOptions(departmentId: number) {
+      return prisma.timetableEntry.findMany({
+        where: { departmentId, faculty: { status: 'ACTIVE' } },
+        select: {
+          id: true,
+          day: true,
+          startPeriod: true,
+          endPeriod: true,
+          semester: true,
+          section: true,
+          subject: { select: { code: true, name: true } },
+          faculty: { select: { id: true, firstName: true, lastName: true } },
+        },
+        orderBy: [{ day: 'asc' }, { startPeriod: 'asc' }, { section: 'asc' }],
+      });
+    },
+
+    /** Whether cover or a live swap hangs on the class, on or after `from`. */
+    async hasCoverRecords(id: string, from?: Date) {
+      const since = from && { gte: from };
+      const live = {
+        status: { in: ['PENDING_PEER', 'PENDING_HOD', 'APPROVED'] },
+      } satisfies Prisma.ClassSwapRequestWhereInput;
+      const [covers, swaps] = await prisma.$transaction([
+        prisma.substitution.count({
+          where: { timetableEntryId: id, date: since },
+        }),
+        prisma.classSwapRequest.count({
+          where: {
+            ...live,
+            OR: [
+              { requesterEntryId: id, requesterDate: since },
+              { peerEntryId: id, peerDate: since },
+            ],
+          },
+        }),
+      ]);
+      return covers + swaps > 0;
+    },
+
     /**
      * Creates or replaces an entry. `assertFree` sees the clashing
      * candidates inside a serializable transaction, so two people cannot
@@ -146,11 +208,9 @@ export function createTimetableRepository(prisma: PrismaClient) {
         async (tx) => {
           assertFree(await neighbours(tx, { ...data, id: before?.id }));
           const saved = before
-            ? await tx.timetableEntry.update({
-                where: { id: before.id },
-                data,
-                select: entrySelect,
-              })
+            ? await tx.timetableEntry
+                .update({ where: unchanged(before), data, select: entrySelect })
+                .catch(rejectStale)
             : await tx.timetableEntry.create({ data, select: entrySelect });
           await writeAudit(tx, {
             ...audit,
@@ -167,7 +227,9 @@ export function createTimetableRepository(prisma: PrismaClient) {
 
     remove(before: EntryRecord, audit: Audit) {
       return prisma.$transaction(async (tx) => {
-        await tx.timetableEntry.delete({ where: { id: before.id } });
+        await tx.timetableEntry
+          .delete({ where: unchanged(before) })
+          .catch(rejectStale);
         await writeAudit(tx, {
           ...audit,
           resource: 'timetable_entry',

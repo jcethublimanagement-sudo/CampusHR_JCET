@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import { createLeaveService } from '../src/modules/leave/leave.service.js';
 import type { LeaveRepository } from '../src/modules/leave/leave.repository.js';
 import type { Access } from '../src/modules/auth/auth.service.js';
+import { rolloverExecuteSchema } from '../src/modules/leave/leave.schema.js';
+
+// 00:30 on 1 January 2027 in India: 2026 has ended there, though not in UTC.
+mock.timers.enable({
+  apis: ['Date'],
+  now: new Date('2026-12-31T19:00:00Z'),
+});
 
 function createMockLeaveRepo(): LeaveRepository {
   const types = [
@@ -309,4 +316,57 @@ test('executeRollover rejects non-admin callers and triggers notifications for a
   assert.ok(notification);
   assert.equal(notification.role, 'HOD');
   assert.equal(notification.data.kind, 'leave.rollover.completed');
+});
+
+test('executeRollover refuses a year that has not ended in India', async () => {
+  const service = createLeaveService(createMockLeaveRepo());
+  const run = (fromYear: number) =>
+    service.executeRollover(adminAccess, { fromYear, toYear: fromYear + 1 });
+  await assert.rejects(run(2027), { status: 409, code: 'YEAR_NOT_ENDED' });
+
+  mock.timers.setTime(Date.parse('2026-12-31T18:00:00Z'));
+  await assert.rejects(run(2026), { status: 409, code: 'YEAR_NOT_ENDED' });
+});
+
+test('a rollover can only move leave into the next year', () => {
+  const valid = (toYear: number) =>
+    rolloverExecuteSchema.safeParse({ fromYear: 2026, toYear }).success;
+  assert.deepEqual([2026, 2027, 2028].map(valid), [false, true, false]);
+});
+
+test('a year with no leave to move has nothing to roll over', async () => {
+  const repo = createMockLeaveRepo();
+  const service = createLeaveService({
+    ...repo,
+    types: async () => [],
+  } as LeaveRepository);
+  const summary = await service.previewRollover(adminAccess, {
+    year: 2025,
+    targetYear: 2026,
+  });
+  assert.equal(summary.nothingLeft, true);
+  await assert.rejects(
+    service.executeRollover(adminAccess, { fromYear: 2025, toYear: 2026 }),
+    { code: 'NOTHING_TO_ROLL_OVER' },
+  );
+});
+
+test('rollover totals have no long decimals', async () => {
+  const repo = createMockLeaveRepo();
+  const types = await repo.types();
+  const service = createLeaveService({
+    ...repo,
+    types: async () => types.map((type) => ({ ...type, yearlyQuota: 12.3 })),
+  } as LeaveRepository);
+  const summary = await service.previewRollover(adminAccess, {
+    year: 2026,
+    targetYear: 2027,
+  });
+  for (const days of [
+    summary.totalDaysLapsed,
+    summary.totalDaysCarriedForward,
+    ...summary.departmentSummaries.map(({ lapsed }) => lapsed),
+  ])
+    assert.equal(days, Math.round(days * 100) / 100);
+  assert.ok(summary.totalDaysLapsed > 0);
 });

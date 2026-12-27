@@ -8,6 +8,15 @@ import {
   institutionSettingsSchema,
 } from '../src/modules/settings/settings.schema.js';
 
+test('settings saved with the removed rules still load, without them', () => {
+  const { hrRules, ...rest } = DEFAULT_INSTITUTION_SETTINGS;
+  const saved = institutionSettingsSchema.parse({
+    ...rest,
+    hrRules: { ...hrRules, workingHoursStart: '08:30 AM' },
+  });
+  assert.deepEqual(saved.hrRules, hrRules);
+});
+
 test('institutionSettingsSchema accepts defaults and rejects invalid workload bounds', () => {
   assert.equal(
     institutionSettingsSchema.safeParse(DEFAULT_INSTITUTION_SETTINGS).success,

@@ -24,7 +24,6 @@ const allScreens = [
   'employees',
   'departments',
   'attendance',
-  'documents',
   'leave',
   'on-duty',
   'academic-calendar',
@@ -41,6 +40,16 @@ const allScreens = [
   'login',
   'offline.html',
   'qa-missing-page',
+];
+/** Linked from the menus, but not measured here. */
+const otherRoutes = [
+  'accreditation',
+  'appraisals',
+  'audit-logs',
+  'create-account',
+  'exits',
+  'helpdesk',
+  'training',
 ];
 const screens = process.env.CHECK_SCREENS?.split(',') ?? allScreens;
 const failures = [];
@@ -106,8 +115,6 @@ const user = {
       'circular.manage',
       'recruitment.read',
       'recruitment.manage',
-      'document.read',
-      'document.manage',
       'exam_duty.read',
       'exam_duty.manage',
       'work_assignment.read',
@@ -198,7 +205,7 @@ if (process.env.CHECK_BROWSER_ZOOM !== 'only') {
             );
             const known = new Set([
               '/',
-              ...allScreens.map((route) => `/${route}`),
+              ...[...allScreens, ...otherRoutes].map((route) => `/${route}`),
             ]);
             const unknown = [
               ...new Set(links.filter((url) => !known.has(url))),

@@ -55,7 +55,7 @@ export default function EmployeesPage() {
   const session = useSession();
   const user = session.status === 'signedIn' ? session.user : undefined;
   const readScope = scopeOf('employee.read');
-  const isDeptScoped = readScope === 'department';
+  const isDeptScoped = readScope !== 'all';
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedEmployeeId = readScope ? searchParams.get('employee') : null;
   const [search, setSearch] = useState('');

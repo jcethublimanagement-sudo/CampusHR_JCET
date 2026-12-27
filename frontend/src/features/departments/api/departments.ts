@@ -6,7 +6,13 @@ const departmentSchema = z.object({
   code: z.string(),
   name: z.string(),
   hod: z
-    .object({ id: z.string(), employeeCode: z.string(), name: z.string() })
+    .object({
+      id: z.string(),
+      employeeCode: z.string(),
+      name: z.string(),
+      /** Whether their login can approve as HOD. */
+      hasHodAccess: z.boolean().optional(),
+    })
     .nullable(),
 });
 const departmentWithStaffSchema = departmentSchema.extend({
@@ -36,6 +42,24 @@ export async function listDesignations() {
   return z
     .object({ data: z.array(designationSchema) })
     .parse(await apiRequest('/designations')).data;
+}
+
+export async function createDesignation(input: Omit<Designation, 'id'>) {
+  return z
+    .object({ data: designationSchema })
+    .parse(await apiRequest('/designations', { method: 'POST', body: input }))
+    .data;
+}
+
+export async function updateDesignation(
+  id: number,
+  input: Partial<Omit<Designation, 'id'>>,
+) {
+  return z
+    .object({ data: designationSchema })
+    .parse(
+      await apiRequest(`/designations/${id}`, { method: 'PATCH', body: input }),
+    ).data;
 }
 
 export async function createDepartment(input: { code: string; name: string }) {

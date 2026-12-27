@@ -138,7 +138,7 @@ test('only a Super Admin archives protected logins, and nobody archives themselv
     };
     const service = createEmployeeService({
       findOne: async () => employee,
-      loginRole: async () => loginRole,
+      login: async () => loginRole && { role: loginRole },
       archive: async () => {
         archived = true;
         return { ...employee, status: 'ARCHIVED' };

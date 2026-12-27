@@ -6,7 +6,7 @@ import type { Access, AuthService } from '../auth/auth.service.js';
 import {
   createWorkAssignmentSchema,
   queryWorkSchema,
-  reviewWorkSchema,
+  reviewWorkBodySchema,
   updateWorkStatusSchema,
 } from './work-assignments.schema.js';
 import type { WorkAssignmentService } from './work-assignments.service.js';
@@ -48,8 +48,18 @@ export function createWorkAssignmentRouter(
     })
     .post('/:id/review', ...canAssign, async (req, res) => {
       const id = parse(z.string().uuid(), req.params.id);
-      const input = parse(reviewWorkSchema, req.body);
-      const reviewed = await service.reviewAssignment(access(res), id, input);
+      const input = parse(reviewWorkBodySchema, req.body);
+      const reviewed = await service.reviewAssignment(
+        access(res),
+        id,
+        input,
+        req.ip,
+      );
       res.json({ data: reviewed });
+    })
+    .post('/:id/cancel', ...canAssign, async (req, res) => {
+      const id = parse(z.string().uuid(), req.params.id);
+      const cancelled = await service.cancelAssignment(access(res), id, req.ip);
+      res.json({ data: cancelled });
     });
 }

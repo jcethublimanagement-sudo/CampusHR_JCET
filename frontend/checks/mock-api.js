@@ -51,6 +51,7 @@ export const facultyUser = {
       'leave.read',
       'leave.apply',
       'timetable.read',
+      'timetable.manage',
       'workload.read',
       'substitution.read',
       'notification.read',
@@ -674,6 +675,14 @@ export async function mockAuthApi(page, webOrigin) {
     expiresIn: 900,
     user,
   });
+  const asSeen = (leave) => ({
+    ...leave,
+    canDecide:
+      leave.status === 'PENDING' &&
+      leave.employee.id !== state.user.employeeId &&
+      (state.user.role === 'Principal' ||
+        leave.pendingRole === state.user.role),
+  });
   const visible = () =>
     state.user?.employeeId && !state.user.permissions.includes('employee.read.all')
       ? employees.filter((employee) => employee.id === state.user.employeeId)
@@ -879,6 +888,13 @@ export async function mockAuthApi(page, webOrigin) {
         data: facultyId === facultyUser.employeeId ? ashaClasses : [],
       });
     }
+    if (/^leave\/requests\/[^/]+\/classes$/.test(path)) {
+      const id = path.split('/')[2];
+      const leave = state.leave.find((item) => item.id === id);
+      return json(route, 200, {
+        data: leave?.employee.id === facultyUser.employeeId ? ashaClasses : [],
+      });
+    }
     if (path === 'substitution/leave') {
       return json(route, 200, {
         data: substitutionLeave.map(({ leave, classes }) => ({
@@ -951,6 +967,33 @@ export async function mockAuthApi(page, webOrigin) {
     }
     if (path === 'substitution/mine') return json(route, 200, { data: [] });
     if (path === 'leave/types') return json(route, 200, { data: leaveTypes });
+    if (path === 'leave/calendar') {
+      return json(route, 200, {
+        data: {
+          restrictedHolidays: [
+            { id: 'rh-1', name: 'Vijayadashami', date: '2026-10-20' },
+          ],
+          vacations: [
+            {
+              id: 'vacation-1',
+              name: 'Winter vacation',
+              startDate: '2026-12-21',
+              endDate: '2026-12-31',
+            },
+          ],
+        },
+      });
+    }
+    if (path === 'leave/preview') {
+      const query = new URL(request.url()).searchParams;
+      const days =
+        (Date.parse(query.get('endDate')) - Date.parse(query.get('startDate'))) /
+          86_400_000 +
+        1;
+      return json(route, 200, {
+        data: { days: query.get('halfDay') ? 0.5 : days },
+      });
+    }
     if (path === 'leave/balances') {
       const getPending = (code) =>
         state.leave
@@ -1020,7 +1063,7 @@ export async function mockAuthApi(page, webOrigin) {
         },
       );
       state.leave.unshift(newLeave);
-      return json(route, 201, { data: newLeave });
+      return json(route, 201, { data: asSeen(newLeave) });
     }
     if (path === 'leave/requests' && request.method() === 'GET') {
       const query = new URL(request.url()).searchParams;
@@ -1041,7 +1084,7 @@ export async function mockAuthApi(page, webOrigin) {
           (!query.get('employeeId') ||
             leave.employee.id === query.get('employeeId')),
       );
-      return json(route, 200, { data });
+      return json(route, 200, { data: data.map(asSeen) });
     }
     const leaveMatch = path.match(
       /^leave\/requests\/([^/]+)(?:\/(approve|reject|cancel))?$/,
@@ -1078,7 +1121,7 @@ export async function mockAuthApi(page, webOrigin) {
           });
         }
       }
-      return json(route, 200, { data: leave });
+      return json(route, 200, { data: asSeen(leave) });
     }
     if (path === 'timetable/subjects' || path === 'timetable/rooms') {
       return json(route, 200, { data: [] });
@@ -1212,6 +1255,17 @@ export async function mockAuthApi(page, webOrigin) {
         },
       });
     }
+    if (path === 'attendance/settings') {
+      return json(route, 200, {
+        data: {
+          workDayStart: '09:00',
+          workDayEnd: '17:00',
+          gracePeriodMinutes: 15,
+          halfDayHours: 4,
+          fullDayHours: 7,
+        },
+      });
+    }
     if (path.startsWith('attendance/corrections')) {
       return json(route, 200, {
         data: [],
@@ -1286,6 +1340,8 @@ export async function mockAuthApi(page, webOrigin) {
             absent: 8,
             late: 5,
             onLeave: 11,
+            onDuty: 0,
+            notPunched: 0,
             totalToday: 186,
             departmentAverages: [
               { department: 'CSE', rate: 96 },
@@ -1298,10 +1354,15 @@ export async function mockAuthApi(page, webOrigin) {
             monthlyLeaveDays: 42,
             activeLeavesToday: 11,
             monthlyTrends: [
-              { month: 'Jul', days: 28 },
-              { month: 'Aug', days: 35 },
-              { month: 'Sep', days: 40 },
-              { month: 'Oct', days: 42 },
+              { month: 'Jul', days: { CL: 28 } },
+              { month: 'Aug', days: { CL: 30, EL: 5 } },
+              { month: 'Sep', days: { CL: 40 } },
+              { month: 'Oct', days: { CL: 36, SPL_ML: 6 } },
+            ],
+            types: [
+              { code: 'CL', name: 'Casual Leave' },
+              { code: 'EL', name: 'Earned Leave' },
+              { code: 'SPL_ML', name: 'Medical Leave' },
             ],
           },
           continuity: {
@@ -1317,7 +1378,7 @@ export async function mockAuthApi(page, webOrigin) {
     if (path.startsWith('reports/attendance')) {
       return json(route, 200, {
         data: {
-          summary: { overallRate: 94.2, totalPresent: 162, totalAbsent: 8, totalLate: 5, totalLeave: 11 },
+          summary: { totalEmployees: 2, averageRate: 92 },
           records: [
             {
               employeeId: employees[0].id,
@@ -1325,10 +1386,12 @@ export async function mockAuthApi(page, webOrigin) {
               name: 'Dr. Ramesh Kulkarni',
               department: 'CSE',
               designation: 'Professor & HOD',
-              daysPresent: 24,
-              daysAbsent: 0,
-              daysLate: 1,
-              daysOnLeave: 0,
+              present: 23,
+              late: 1,
+              halfDay: 0,
+              onDuty: 0,
+              absent: 1,
+              onLeave: 0,
               totalRecorded: 25,
               attendanceRate: 96,
             },
@@ -1338,10 +1401,12 @@ export async function mockAuthApi(page, webOrigin) {
               name: 'Prof. Asha Patil',
               department: 'CSE',
               designation: 'Assistant Professor',
-              daysPresent: 22,
-              daysAbsent: 1,
-              daysLate: 0,
-              daysOnLeave: 2,
+              present: 20,
+              late: 0,
+              halfDay: 0,
+              onDuty: 2,
+              absent: 1,
+              onLeave: 2,
               totalRecorded: 25,
               attendanceRate: 88,
             },
@@ -1354,9 +1419,9 @@ export async function mockAuthApi(page, webOrigin) {
         data: {
           summary: { totalDays: 42, totalRequests: 28 },
           byType: [
-            { type: 'Casual Leave', days: 26 },
-            { type: 'Earned Leave', days: 10 },
-            { type: 'Medical Leave', days: 6 },
+            { code: 'CL', name: 'Casual Leave', days: 26 },
+            { code: 'EL', name: 'Earned Leave', days: 10 },
+            { code: 'SPL_ML', name: 'Medical Leave', days: 6 },
           ],
           records: [
             {
@@ -1367,10 +1432,7 @@ export async function mockAuthApi(page, webOrigin) {
               designation: 'Assistant Professor',
               totalRequests: 2,
               totalApprovedDays: 3,
-              clDays: 3,
-              mlDays: 0,
-              elDays: 0,
-              otherDays: 0,
+              days: { CL: 3 },
             },
           ],
         },

@@ -1,11 +1,11 @@
 # API Endpoints
 
-Base path: `/api/v1`
+Base path: `/api/v1`. Every reply has `Cache-Control: no-store`.
 
 ## Auth
 
-Implemented: login, refresh, logout, me, change own password. Forgot/reset
-password by email waits for SMTP.
+Implemented: login, refresh, logout, me, change own password, reset by email and
+Create account.
 
 - `POST /auth/login` `{ identifier, password, remember? }` — identifier is the
   college email or employee ID (case-insensitive) → `{ accessToken, expiresIn, user }`;
@@ -20,14 +20,25 @@ password by email waits for SMTP.
 - `POST /auth/logout` (cookie) → 204; ends the session and clears the cookie.
 - Refresh and logout reject browser requests from origins other than
   `CORS_ORIGIN` with 403 `FORBIDDEN_ORIGIN`.
-- `GET /auth/me` (`Authorization: Bearer <accessToken>`) → `{ user }`.
+- `GET /auth/me` (`Authorization: Bearer <accessToken>`) → `{ user }`. While the
+  person is Acting HOD today, `user.actingHod` is `true` and `user.permissions`
+  has the extra department grants. `user.role` does not change.
   Error: 401 `UNAUTHENTICATED`.
 - `POST /auth/password` (Bearer, plus the refresh cookie) `{ currentPassword,
 newPassword }` (at least 12 characters, at most 72 UTF-8 bytes) → 204. Every other session of the user ends;
   the one whose cookie came with the request stays. Errors: 400
   `WRONG_PASSWORD`, `SAME_PASSWORD`, `VALIDATION_ERROR`; 429
   `TOO_MANY_ATTEMPTS` (5 wrong passwords per account per 15 minutes).
-  Audit-logged without the hash.
+  Audit-logged without the hash. The person is told by email.
+- `GET /auth/password-reset/options` → `{ enabled }`.
+- `POST /auth/password-reset/request` `{ email }` → 202 `{ challengeId, expiresIn,
+resendAfter, message }`, the same whether or not the account exists. 429
+  `RESET_RATE_LIMIT`: once a minute and five times an hour per email, 30 an hour
+  per IP. At most `PASSWORD_RESET_DAILY_LIMIT` emails a day are sent for the whole
+  college; after that the reply is the same and no email goes out. Earlier codes
+  stay valid until they expire (10 minutes, five tries).
+- `POST /auth/password-reset/confirm` `{ challengeId, code, newPassword }` → 200.
+  Ends every session. 400 `INVALID_RESET_CODE`. The person is told by email.
 
 Access tokens are HS256 JWTs valid for 15 minutes. `user` includes
 `permissions`, the granted keys (e.g. `leave.approve.department`), so clients can
@@ -50,12 +61,12 @@ Client persistence/retry rules and native verification evidence: [iOS native ses
 
 ## Logins
 
-Implemented. All need `user.manage` (Super Admin, HR Admin). A login signs in
+Implemented. All need `user.manage` (Super Admin, the Principal, HR Admin). A login signs in
 with the employee's college email or employee ID. Changes are audit-logged
 (never with the password hash).
 
 - `GET /users/roles` → `[{ id, name }]` the caller may give (HR Admin does not
-  see Super Admin).
+  see Super Admin, Principal or HOD).
 - `GET /users/employee/:employeeId` → the employee's login or `null`.
 - `POST /users` `{ employeeId, roleId, password }` (password follows the new-password policy below) →
   201 `{ id, email, status, employeeId, role: { id, name }, lastLoginAt,
@@ -63,12 +74,15 @@ createdAt }`. 409 if the employee already has a login; 400 for an archived
   employee.
 - `PATCH /users/:id` `{ roleId?, status?: ACTIVE|INACTIVE, password? }` →
   the login. Turning it off or setting a new password signs the person out
-  everywhere. Nobody changes their own role or status; only a Super Admin
-  gives the Super Admin role or changes a Super Admin login (403). An
+  everywhere. Nobody changes their own role or status; only the Principal or a
+  Super Admin gives the Super Admin, Principal or HOD role or changes such a
+  login (403). An
   archived employee's login cannot be turned back on.
 
-Until password reset by email exists, HR sets a new password here and hands
-it over in person.
+When HR sets a new password here, they hand it over in person. The person is told
+by email that it changed. The login's email follows the staff record: change it
+with `PATCH /employees/:id`. Logins changed before 27 December 2026 may still
+differ; saving the staff record moves them.
 
 ## Permissions
 
@@ -76,15 +90,8 @@ Protected routes use `requirePermission(auth, 'resource.action')`
 (`src/middleware/auth.ts`). It re-reads the user from the database on every
 request, so deactivation and role changes apply immediately, and responds 403
 `FORBIDDEN` when the role lacks the permission. Handlers receive the widest
-granted scope in `res.locals.scope` (`all`, `department` or `own`) and must limit
+granted scope in `res.locals.access.scope` (`all`, `department` or `own`) and must limit
 records to it. Grants: `product/USER_ROLES.md`.
-
-- POST /auth/login
-- POST /auth/refresh
-- POST /auth/logout
-- POST /auth/forgot-password
-- POST /auth/reset-password
-- GET /auth/me
 
 ## Employees
 
@@ -110,18 +117,25 @@ scope (all, own department, or own record). Records outside it answer 404.
     entry. `effectiveDate?` (today if left out, never in the future) and
     `orderRef?` describe it. `correction: true` fixes the latest entry instead.
   - 409 `EXIT_OPEN` if the department changes while an exit is open.
+  - A new `email` also moves the person's login to it: they are signed out
+    everywhere, open reset codes stop working and the old address is told by
+    email. 409 `ALREADY_EXISTS` if another login uses it. 403 if the login role
+    is Super Admin, Principal or HOD and the caller is not the Principal or a
+    Super Admin. Sending the same email again moves a login that still has an
+    older one, unless one of these two would refuse it; then the rest is saved
+    and the login stays.
 - `DELETE /employees/:id` (`employee.archive`) archives: status `ARCHIVED`,
   their login is disabled at once, any HOD post is cleared, and the leaving date
   is recorded as today. Nothing is deleted.
   - 403 for your own record, whatever your role.
   - 403 if the person's login role is Super Admin, Principal or HOD and the
-    caller is not a Super Admin.
+    caller is not the Principal or a Super Admin.
   - 409 `EXIT_OPEN` while an exit is open. For someone who is leaving, use an
     exit instead.
 
-The protected-role rule covers archiving here, completing an exit (see Exits)
-and changing a login (see Logins). It does not cover `PATCH /employees/:id`:
-HR Admin can still edit the employee record of an HOD or the Principal.
+The protected-role rule covers archiving here, changing the email, completing an
+exit (see Exits) and changing a login (see Logins). HR Admin can still edit the
+rest of the employee record of an HOD or the Principal.
 
 - `POST /employees/bulk-import` (`employee.create`) also accepts the optional
   columns `probationEndDate`, `contractEndDate` and `retirementDate`. Employee
@@ -149,7 +163,7 @@ orderRef?, previous? }`, which adds a missing one or corrects the recorded one.
 
 ### Personal details
 
-Private. Every reply has `Cache-Control: no-store`. See `SECURITY.md`.
+Private. See `SECURITY.md`.
 
 - `GET /employees/:id/personal` (`employee.read_sensitive`) → every private
   field and `updatedAt` (null if nothing was saved yet). 404 outside the
@@ -188,7 +202,7 @@ portal.
 
 ## Exits
 
-Implemented. Mounted at `/exits`; every reply has `Cache-Control: no-store`.
+Implemented. Mounted at `/exits`.
 Results are limited to the caller's `exit.read` scope; others answer 404.
 
 - `GET /exits?view=open|closed&page&pageSize` (`exit.read`) → `{ data, meta }`.
@@ -226,7 +240,8 @@ Principal. The stricter of the rule at creation and the rule now applies.
 
 403 `FORBIDDEN`: deciding, editing, clearing or completing your own exit;
 deciding one you recorded; deciding when you are not the approver; and completing
-the exit of a Super Admin, Principal or HOD login unless you are a Super Admin.
+the exit of a Super Admin, Principal or HOD login unless you are the Principal or
+a Super Admin.
 409: `EXIT_OPEN` (one open exit per person), `EXIT_CHANGED` (it changed since you
 opened it), `ARCHIVED`, and `CONFLICT` for a step that is not allowed yet.
 All changes are audit-logged without the reason or note.
@@ -265,7 +280,7 @@ Implemented. One appraisal per teacher per academic year:
   straight to the Principal for an HOD, or if the department has no other active
   HOD login.
 - `GET /appraisals/:id/review` (`appraisal.review`) → the only reply with the
-  confidential report and the total out of 100. `Cache-Control: no-store`. 403
+  confidential report and the total out of 100. 403
   unless the caller is the Principal, or an HOD of that department while it waits
   for the HOD or if they wrote the HOD review. Nobody opens their own.
 - `POST /appraisals/:id/review` (`appraisal.review`) with `action: 'COMPLETE'`
@@ -283,7 +298,8 @@ totals. A clash on `updatedAt` answers 409 `APPRAISAL_CHANGED`.
 
 Implemented.
 
-- `GET /departments` (`department.read`) → departments with `hod` and
+- `GET /departments` (`department.read`) → departments with `hod` (its
+  `hasHodAccess` is false when that login does not have the HOD role) and
   `staff: { total, teaching, nonTeaching }` (active employees).
 - `POST /departments` (`department.manage`) `{ code, name }` → 201. The code
   (2–10 letters or digits) is fixed after creation; it is part of employee IDs.
@@ -292,26 +308,55 @@ Implemented.
   The HOD must be an active employee of that department. Audit-logged.
 - `GET /designations` (`department.read`) → reference list with
   `category` (`TEACHING` / `NON_TEACHING`).
+- `POST /designations` and `PATCH /designations/:id` (`department.manage`) →
+  add or change a job title.
+- `GET /acting-hod` → delegations with `status`: `ACTIVE`, `UPCOMING`, `EXPIRED`
+  (the last day has passed) or `REVOKED`. Only active and upcoming ones can be
+  revoked. `reason` is `null` except for HR Admin, the Principal, Super Admin, that
+  department's HOD and the Acting HOD. Creating and revoking are audit-logged; 409 for overlapping dates or
+  when someone else changed it at the same time.
 
 ## Attendance
 
-Implemented. Role-scoped (Faculty/Staff see own, HOD sees department, HR/Super Admin see all). Attendance dates and policy calculations currently use UTC. Mobile displays this explicitly; there is no new timezone policy in IOS-006. Missing employee/department scope returns empty lists, never broader access.
+Implemented. Role-scoped (Faculty/Staff see own, HOD sees department, HR/Super Admin see all). Attendance days follow India time. Missing employee/department scope returns empty lists, never broader access.
 
-- `POST /attendance/punch` (`attendance.check_in`) `{ source?: WEB|MOBILE|BIOMETRIC|MANUAL, notes?, action?: CHECK_IN|CHECK_OUT, date?: YYYY-MM-DD }` →
-  records Check-in (first punch of the day, marked LATE if after work start + grace period) or Check-out (subsequent punch; marked HALF_DAY if worked hours < threshold). Mobile sends an explicit action and UTC attendance date. Atomic conditional writes refuse repeated/concurrent explicit actions with 409 `PUNCH_CHANGED`; a stale date is 409 `DATE_CHANGED`. Without `action`, existing browser toggle behavior is retained. After a lost response, read today’s state before choosing another explicit action; do not blindly replay a toggle.
+- `POST /attendance/punch` (`attendance.check_in`) `{ source?: WEB|MOBILE, notes?, action?: CHECK_IN|CHECK_OUT, date?: YYYY-MM-DD }` →
+  records Check-in (first punch of the day, marked LATE if after work start + grace period) or Check-out (subsequent punch; marked HALF_DAY if worked hours < threshold). Mobile sends an explicit action and attendance date. Atomic conditional writes refuse repeated/concurrent explicit actions with 409 `PUNCH_CHANGED`; a stale date is 409 `DATE_CHANGED`. Without `action`, existing browser toggle behavior is retained. After a lost response, read today’s state before choosing another explicit action; do not blindly replay a toggle.
 - `GET /attendance/today` (`attendance.read`) → today's attendance record for the caller or `null`.
-- `GET /attendance?date=&startDate=&endDate=&departmentId=&employeeId=&status=&page=&limit=` (`attendance.read`) →
+- `GET /attendance?date=&startDate=&endDate=&departmentId=&employeeId=&status=&workedOut=&page=&limit=` (`attendance.read`) →
   paged attendance records with employee and department details, scoped to caller.
+  `status` is `PRESENT`, `LATE`, `HALF_DAY`, `ABSENT`, `ON_LEAVE`, `ON_DUTY` or
+  `NOT_PUNCHED`. With `workedOut=true` and a date or a full range, working days
+  nobody recorded are added, from the attendance start date on: their `id` and
+  `source` are `null`, and the status is `ABSENT`, `ON_LEAVE`, `ON_DUTY`,
+  `HALF_DAY` (half-day duty), or for today `NOT_PUNCHED`. Half-day leave with no
+  punch is `NOT_PUNCHED` today and `ABSENT` afterwards. While no start date is
+  set, no day is worked out.
+  Without `workedOut` only stored rows are returned and `ON_DUTY` is sent as
+  `PRESENT`, because mobile apps installed before it cannot read the rest. The
+  same applies to `/attendance/today` and `/attendance/punch`.
+  An Acting HOD sees only their own records, except with one `employeeId` and one
+  `date` that has a correction waiting for them: then they get that person's day.
+- `GET /attendance/biometric/devices` (`attendance.record`) → each allowed
+  machine as `{ serialNumber, lastContactAt }`; `lastContactAt` is `null` until it
+  connects.
 - `POST /attendance/record` (`attendance.record`) `{ employeeId, date, checkIn?, checkOut?, status, notes? }` →
-  201; manual attendance entry by HR Admin or Super Admin.
+  201; manual attendance entry by HR Admin or Super Admin. 400 for a future day, a time on another day or still to come, or a check-out before the check-in; 404 for an unknown employee.
 - `POST /attendance/corrections` (`attendance_correction.request`) `{ date, requestedCheckIn?, requestedCheckOut?, requestedStatus, reason }` →
-  201; requests punch correction. Notifies the department HOD.
+  201; requests punch correction. Notifies the department HOD; HR Admin when the department has nobody to decide or the applicant is its HOD; the Principal for HR Admin’s own. 400 for a future date, one before the attendance start date, or a check-out that is not after the check-in.
 - `GET /attendance/corrections?employeeId=&status=&page=&limit=` (`attendance.read`) →
-  paged correction requests, filtered by optional employee/status and scoped by role. Own scope always forces the caller’s employee; department scope combines the employee filter with department restrictions. UUID/status/page/limit are validated (page ≥ 1; limit 1–200).
+  paged correction requests, filtered by optional employee/status and scoped by role. Own scope always forces the caller’s employee; department scope combines the employee filter with department restrictions. UUID/status/page/limit are validated (page ≥ 1; limit 1–200). Each has `canDecide`: whether the caller may approve or reject it now.
 - `PATCH /attendance/corrections/:id` (`attendance_correction.approve`) `{ status: APPROVED|REJECTED, reviewNote? }` →
-  approves or rejects a correction request (HOD for their department, HR for all). If approved, automatically updates the daily attendance record. Notifies the employee.
-- `GET /attendance/settings` (`attendance.read`) → `{ workDayStart, workDayEnd, gracePeriodMinutes, halfDayHours, fullDayHours }`.
-- `PUT /attendance/settings` (`settings.manage`) → updates attendance policy settings.
+  approves or rejects a correction request (HOD or Acting HOD for their department, HR for all). An HOD’s own request is decided by HR Admin or the Principal; department reviewers get 403. Approving a date outside attendance is 409 `OUTSIDE_DATES`. If approved, automatically updates the daily attendance record. Notifies the employee.
+- `GET /attendance/settings` (`attendance.read`) → `{ workDayStart, workDayEnd, gracePeriodMinutes, halfDayHours, fullDayHours, attendanceStartDate }`; the date is `null` until HR sets it.
+- `PUT /attendance/settings` (`attendance_settings.manage`) → updates attendance policy settings. Without `attendanceStartDate` the saved date stays; `null` clears it. 400 for a date more than 60 days ahead, because machine scans before it are not kept.
+- `POST /attendance/biometric/import` (`attendance.record`) and `POST /attendance/biometric/sync` (machine key or `attendance.record`) →
+  counts of what was saved. The earliest time becomes check-in and the latest check-out, together with stored punches; an absence or blank time erases nothing. `skippedCount` counts days left alone, `outsideDatesCount` rows in the future or before the start date, and `ownCount` rows of the signed-in person. `import` also returns `rejectedRows: [{ employeeCode, date, problem }]`, rows not saved because their times cannot be right.
+- `GET /attendance/biometric/stats` (`attendance.record`) → today's machine scans.
+- `POST /attendance/corrections/:id/cancel` (`attendance_correction.request`) →
+  the cancelled request; 400 once it is decided.
+- `/iclock/*` (outside `/api/v1`) receives eSSL machines. See
+  [ESSL_ADMS_SETUP.md](../deploy/ESSL_ADMS_SETUP.md).
 
 ## Leave
 
@@ -334,26 +379,33 @@ active, year, entitled, carriedIn, used, pending, remaining }`; `entitled` and
   `awaitingMe=true`: pending requests waiting for the caller's decision.
   `month=YYYY-MM`: requests with a day in that month (the leave calendar).
 - `GET /leave/requests/:id` → one request; 404 outside the caller's scope.
+- `GET /leave/requests/:id/classes` → the applicant's weekly timetable entries,
+  for anyone who may read the request; 404 otherwise.
 - `POST /leave/requests` (`leave.apply`) `{ leaveTypeId, startDate, endDate,
 halfDay?: FIRST|SECOND, reason }` (dates `YYYY-MM-DD`) → 201 with `days`,
   `approverRoles` and `pendingRole`. Refused: last day before first, a half
   day over more than one date or on a type without half days, dates that
   cross 31 December (except `MATERNITY` and `PATERNITY`), only non-working days,
   less service than the policy's `minimumServiceDays` (400); overlap with the
-  applicant's pending or approved leave (409 `OVERLAP`); more days than remain
+  applicant's live leave or On-Duty request (409 `OVERLAP`, checked again on
+  approval); more days than remain
   (400 `INSUFFICIENT_BALANCE`, pending days count as used unless the policy says
   otherwise); `COMP_OFF`, `MATERNITY` or `PATERNITY` without an approved policy
   (409 `POLICY_NOT_APPROVED`); two requests saved at once (409 `LEAVE_CHANGED`).
 - `PATCH /leave/requests/:id/approve` `{ note? }` and `/reject` `{ note }`
-  (`leave.approve`) → the request. Only the role in `pendingRole` acts (an
-  HOD only for their department), never on their own leave (403). Approving
+  (`leave.approve`) → the request. The role in `pendingRole` acts (an HOD or
+  Acting HOD only for their department), never on their own leave (403). The
+  Principal may decide at any step. HR may take the HOD step only when the
+  department has nobody else to take it; that decision is final. Approving
   the last step makes it APPROVED. 409 `ALREADY_DECIDED` if it changed
-  meanwhile. Audit-logged.
+  meanwhile. Audit-logged. `/recommend` and `/recommend_coverage` are the same
+  as `/approve`, for Android apps installed before December 2026.
 - `PATCH /leave/requests/:id/cancel` (`leave.cancel`) → the applicant cancels
   while PENDING; 409 `NOT_PENDING` otherwise.
 
 Request: `{ id, employee: { id, employeeCode, name }, department, leaveType,
 startDate, endDate, halfDay, days, reason, status, approverRoles, pendingRole,
+canDecide (the request waits for the caller, or the caller may decide it),
 decisions: [{ step, role, approved, note, decidedAt, decidedBy }], createdAt }`.
 
 Approval chain by the applicant's role: Faculty → HOD → HR Admin;
@@ -382,7 +434,8 @@ totalDaysLapsed, departmentSummaries, records }`. `records` lists everyone.
 departmentId?, notes? }` → `{ success, executedAt, summary }`. People already rolled
   over into `toYear` are left out, also of `summary.records`. 409 `ROLLOVER_ALREADY_EXECUTED`
   when nothing is left to write, or when another run did any of them meanwhile; then
-  nothing is saved.
+  nothing is saved. `toYear` must be the year after `fromYear` (400), and `fromYear`
+  must have ended in India (409 `YEAR_NOT_ENDED`).
 
 ### Policies and adjustments
 
@@ -395,12 +448,15 @@ departmentId?, notes? }` → `{ success, executedAt, summary }`. People already 
 policyYear, adjustmentType, days, reason }` → 201. 403 for your own balance, for
   any leave type. For the three codes above, 409 `POLICY_NOT_APPROVED` if the
   person has no approved policy for that year. `COMP_OFF` is counted in half days.
+  400 for a year without leave policies, or for a debit larger than the days left
+  (`INSUFFICIENT_BALANCE`).
   Audit-logged.
 
 ## Timetable
 
-Implemented. Reads need `timetable.read`, changes `timetable.manage`. HODs
-manage their own department; faculty read only the classes they teach.
+Implemented. Reads need `timetable.read`, changes `timetable.manage`. HR
+Admin, Principal and Super Admin manage every class, HODs their own department,
+and faculty only the classes they teach.
 
 - `GET /timetable/periods` → the day's periods `{ number, startTime, endTime }`
   (seeded: seven periods, 09:00–17:00 with breaks).
@@ -409,13 +465,17 @@ manage their own department; faculty read only the classes they teach.
   → 201, 409 if the code exists. HODs add only their department's subjects.
 - `GET /timetable/rooms`; `POST /timetable/rooms` `{ name, kind: CLASSROOM|LAB }`
   → 201, 409 if the name exists. Rooms are shared.
+- `GET /timetable/swap-options` → the classes of the caller's department, to
+  choose from when proposing a class swap.
 - `GET /timetable/entries?departmentId&semester&section&facultyId` → classes
   in the caller's scope, ordered by day and period. Faculty get their own
   classes; HODs their department's plus any they teach.
 - `POST /timetable/entries` `{ departmentId, semester, section, batch?,
 subjectId, facultyId, roomId, day: MON–SAT, startPeriod, endPeriod }` → 201.
 - `PATCH /timetable/entries/:id` (same body, replaces the entry);
-  `DELETE /timetable/entries/:id` → 204.
+  `DELETE /timetable/entries/:id` → 204. Faculty get 409 `CLASS_HAS_COVER` when
+  they delete a class with substitution or swap records, or change anything but
+  the room while it has some from today on.
 
 Rules: the subject must belong to the entry's department and semester; the
 faculty member must be active and teaching; lab subjects need a lab room.
@@ -485,34 +545,118 @@ workload 15 (in proportion to hours left under the weekly maximum; 7 with no
 band), experience 10 (years of teaching, up to 10). The substitute gets a
 notification when assigned.
 
-## Documents
+- `POST /substitution/swaps` `{ requesterEntryId, peerEntryId, requesterDate,
+peerDate, reason }` → 201. Each date must fall on the weekday of its class
+  (400 otherwise). 409 `SWAP_NOT_POSSIBLE` for a past or non-working day, a
+  colleague who is teaching, covering, on leave or on official duty at that time,
+  or a class that already has a swap or cover. Approving checks this again. An
+  approved swap counts as cover (`coverage.swap: true`).
+- `PATCH /substitution/swaps/:id/review` (`substitution.assign`) `{ approve,
+note? }`. 403 for the requester and the colleague; the Principal decides then.
 
-**Removed in December 2026.** These routes now answer 404 and CampusHR stores no
-files. The rest of this section describes the old module.
+## On-Duty
 
-It used (`document.upload`, `document.read`, `document.verify`). Supports PDF, JPEG, PNG, WEBP files up to 10MB.
-File content requires `GET`/`HEAD /documents/:id/content`; the former public `/uploads/documents/<filename>` path returns 404. Stored `fileUrl` is an internal locator, not a public download URL.
+- `GET /on-duty?view&status` and `GET /on-duty/:id` → requests with `reviewAs`:
+  `RECOMMEND`, `APPROVE` or `null`, the decision the caller can make now.
+  `view=approvals-queue` lists only what waits for the caller.
+- `POST /on-duty` (`on_duty.apply`) → apply. 409 `OVERLAP` for dates that already
+  have live leave or On Duty; recommending and approving check leave again.
+- `POST /on-duty/:id/review` (`on_duty.approve`) → recommend, approve or reject.
+- `POST /on-duty/:id/certificate` and `POST /on-duty/:id/cancel`
+  (`on_duty.apply`).
+- `attachmentUrl` and `attendanceCertificateUrl` must be `https` links of at most
+  2,000 characters. The same rule covers the links on circulars and work
+  assignments.
 
-- `POST /documents` (`document.upload`, multipart/form-data)
-  - Fields: `category` (IDENTITY | ACADEMIC | EMPLOYMENT | CERTIFICATION | OTHER), `documentType` (e.g. 'Aadhaar Card', 'Ph.D. Degree'), `title`, `expiryDate?` (YYYY-MM-DD), `file`
-  - Validates real PDF/JPEG/PNG/WEBP signatures and matching extensions, canonicalizes MIME, validates the calendar expiry date, and removes rejected upload copies; uncertain database outcomes retain private bytes until reconciliation.
-  - Uploads document, sets status to `PENDING`, and triggers in-app notification to HR Admin.
-  - Returns: 201 `{ data: Document }`
-- `GET /documents?category=&status=&search=&page=&limit=` (`document.read`)
-  - Scope `own` (Faculty/Staff): returns own documents.
-  - Scope `all` (HR Admin/Super Admin): returns all documents across college with uploader details.
-  - Returns: `{ data: Document[], total, page, totalPages }`
-- `GET /documents/pending-count` (`document.read`) → `{ data: { count } }`
-- `GET /documents/:id` (`document.read`) → `{ data: Document }`
-- `GET`/`HEAD /documents/:id/content` (`document.read`): same record/owner scope as details; canonical file bytes/headers, inline disposition, `nosniff`, `private, no-store`. No public redirect. Missing/unsafe stored paths are refused.
-- Own-scope list/count requests without an employee link return 403.
-- `PUT /documents/:id/verify` (`document.verify`, HR Admin / Super Admin)
-  - Body: `{ status: 'VERIFIED' | 'REJECTED', reviewNote?: string }`
-  - Updates verification status and dispatches in-app notification to the employee.
-  - Returns: 200 `{ data: Document }`
-- `DELETE /documents/:id` (`document.upload`)
-  - Deletes document and cleans up disk file. Verified documents cannot be deleted by faculty.
-  - Returns: 200 `{ data: { success: true } }`
+## Create account and account requests
+
+- `GET /auth/signup/options` → `{ enabled, departments, designations }`. Off until
+  `SIGNUP_CODE` and `RESEND_API_KEY` are set.
+- `POST /auth/signup/request` → 202; emails a six-digit code.
+- `POST /auth/signup/verify` `{ requestId, code }` → the request then waits for
+  approval. The Principal and Super Admins are alerted when the list stops being
+  empty.
+- `GET /account-requests`, `POST /account-requests/:id/approve` and
+  `POST /account-requests/:id/reject` `{ reason }`: the Principal and Super Admin
+  only.
+
+## Academic calendar
+
+Reads need `academic_calendar.read`, changes `academic_calendar.manage`.
+
+- `GET /academic-calendar`, `POST /academic-calendar`,
+  `POST /academic-calendar/range`, `POST /academic-calendar/holidays/bulk`,
+  `GET|PATCH|DELETE /academic-calendar/:id`, `DELETE /academic-calendar/:id/period`
+- `GET /academic-calendar/overview`,
+  `GET|PATCH /academic-calendar/working-pattern`,
+  `GET /academic-calendar/integration/check-day`,
+  `GET /academic-calendar/integration/working-days`
+- `/academic-years` and `/semesters`: `GET /`, `GET /current`, `GET /:id`,
+  `POST /`, `PATCH /:id`, `DELETE /:id`, `POST /:id/set-current`
+- `GET /holidays`; `GET|POST /restricted-holidays`,
+  `PATCH /restricted-holidays/:id`
+
+## Exam duty
+
+- `GET /exam-duty/sessions` and `GET /exam-duty/duties` (`exam_duty.read`)
+- `POST /exam-duty/sessions`, `POST /exam-duty/duties` and
+  `POST /exam-duty/auto-allot` (`exam_duty.manage`). An unknown room is 404 and
+  nothing is saved. An exam ends on or after its first day, and duties fall
+  within its dates (400). Auto-allot saves all its duties together and returns
+  `{ allottedCount, duties, unallocatedRoomIds }`; the last are rooms left without
+  staff.
+- `GET /exam-duty/swap-colleagues` (`exam_duty.read`) →
+  `[{ id, employeeCode, name, department: { code } }]`: active teaching staff
+  without the caller.
+- `POST /exam-duty/duties/:id/swap-request` (`exam_duty.read`) and
+  `POST /exam-duty/duties/:id/swap-decide` (`exam_duty.manage`). 409 when the duty
+  changed meanwhile. A request alerts the colleague and whoever can decide it.
+
+## Circulars
+
+- `GET /circulars`, `GET /circulars/:id` and `POST /circulars/:id/acknowledge`
+  (`circular.read`)
+- `POST /circulars`, `PATCH /circulars/:id`, `GET /circulars/:id/compliance` and
+  `GET /circulars/:id/compliance/export` (`circular.manage`)
+
+## Work assignments
+
+- `GET /work-assignments`, `GET /work-assignments/:id` and
+  `PATCH /work-assignments/:id/status` (`work_assignment.read`). The status can
+  change only from `ASSIGNED` or `IN_PROGRESS` (409), and only the person given the
+  work can submit it (403).
+- A `dueDate` sent as a date alone means the end of that day in India. A day
+  that has passed is 400.
+- `POST /work-assignments` and `POST /work-assignments/:id/review`
+  `{ decision: APPROVE|REQUEST_REVISION, feedback? }` (`work_assignment.assign`).
+  The review also takes `{ status: COMPLETED|IN_PROGRESS, reviewFeedback? }` from
+  Android apps installed before December 2026.
+  Work given to several people is saved for all of them or none.
+- `POST /work-assignments/:id/cancel` (`work_assignment.assign`), no body: the
+  person who gave the work, or an admin whose own work it is not. 409 once completed
+  or cancelled. The person it was given to is alerted.
+
+## Onboarding
+
+- `GET /onboarding` and `GET /onboarding/:id` (`recruitment.read`)
+- `POST /onboarding`, `PATCH /onboarding/:id`, `POST /onboarding/:id/issue-letter`,
+  `POST /onboarding/:id/status` and `POST /onboarding/:id/complete`
+  (`recruitment.manage`)
+- `POST /onboarding/:id/decision` (`recruitment.approve`)
+
+## Helpdesk
+
+- `GET|POST /helpdesk/tickets`, `GET /helpdesk/tickets/:id` and
+  `POST /helpdesk/tickets/:id/comments` (`helpdesk.create`)
+- `PATCH /helpdesk/tickets/:id` (`helpdesk.manage`)
+
+## Settings, audit log and accreditation
+
+- `GET /settings` (signed in) and `PATCH /settings` (`settings.manage`)
+- `GET /audit-logs?resource&action&search&from&to&page&limit&format=json|csv`
+  (`audit_log.read`). `from` and `to` are India dates, both included. The CSV holds at
+  most the newest 5,000 matching rows.
+- `GET /accreditation/summary` (`report.read`, all or department scope)
 
 ## Notifications
 
@@ -528,6 +672,8 @@ Implemented. Each person sees only their own (`notification.read`, own).
   `{ title, body, departmentId? }` → 201 `{ data: { recipients } }`. Scope
   all sends to everyone or one department; a HOD's always go to their own
   department. The sender is left out; audited as `announcement.send`.
+- `POST /notifications/test` (`notification.read`) → adds a test message to the
+  caller's own inbox.
 
 Sent automatically: leave waiting for your step (`leave.waiting`), your leave
 moved on, approved or rejected (`leave.progress|approved|rejected`), and a
@@ -535,9 +681,7 @@ class you cover (`substitution.assigned`). Also exit steps (`exit`), appraisal
 steps (`appraisal.waiting|returned|final`) and HR's daily staff reminders
 (`staff.reminder`, in the app only).
 
-Live: Socket.IO at path `/api/v1/socket.io` on the API's origin, with
-`auth: { token: <access token> }`; refused without a valid token. The server
-emits `notifications:changed` to the user whenever theirs change; refetch.
+There is no live connection: web and mobile ask for the count every 30 seconds.
 
 ## Reports
 
@@ -553,9 +697,13 @@ Implemented. Protected by `report.read`. Scoped: Super Admin / HR Admin / Princi
   - Returns: 200 `{ data: ExecutiveSummary }`
 - `GET /reports/attendance?from=&to=&departmentId=&format=json|csv` (`report.read`)
   - Staff attendance breakdown: Days present, late, half-day, absent, on leave, and rate %.
+  - Each row has `status`: `ACTIVE`, or `ARCHIVED` for someone who has left. They are listed
+    for dates they have attendance in, and are never absent after leaving.
   - When `format=csv`, returns a direct downloadable RFC 4180 CSV file with `Content-Disposition`.
 - `GET /reports/leave?from=&to=&departmentId=&format=json|csv` (`report.read`)
   - Departmental leave quota distribution: Requests count, approved days, and CL/ML/EL breakdown.
+  - Each row has `status`, as above. People who have left are listed when they have approved
+    leave in the dates.
   - When `format=csv`, returns a direct downloadable CSV file.
 - `GET /reports/workload?departmentId=&format=json|csv` (`report.read`)
   - Weekly faculty workload audit: Theory hours, Lab hours, Total teaching hours, Min/Max AICTE thresholds, and status (`NORMAL` | `OVERLOAD` | `UNDERLOAD` | `UNCONFIGURED`). Unconfigured bands have null min/max thresholds.

@@ -31,6 +31,7 @@ export const leaveRequest = {
   status: 'PENDING',
   approverRoles: ['HOD', 'HR Admin'],
   pendingRole: 'HOD',
+  canDecide: true,
   decisions: [],
   createdAt: '2026-10-20T00:00:00.000Z',
 };
@@ -105,6 +106,13 @@ export function createLeavePreviewRepository(users = [homeUser]) {
     { ...record(faculty, 'Already with HR'), pendingRole: 'HR Admin' },
   ];
   return {
+    hodReviewers: async () => [
+      {
+        userId: homeUser.id,
+        employeeId: 'other-hod',
+        departmentId: 1,
+      },
+    ],
     types: async () => [
       leaveType,
       {
@@ -158,12 +166,13 @@ export function createLeavePreviewRepository(users = [homeUser]) {
       records.filter((row) => matches(row, where)).toReversed(),
     find: async (id) => records.find((row) => row.id === id) ?? null,
     submit: async (data, check) => {
-      check(
+      await check(
         records.filter(
           (r) =>
             r.employeeId === data.employeeId &&
             ['PENDING', 'APPROVED'].includes(r.status),
         ),
+        { onDutyRequest: { findFirst: async () => null } },
       );
       const row = {
         ...record(owner, data.reason),

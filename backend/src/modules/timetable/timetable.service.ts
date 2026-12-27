@@ -1,11 +1,14 @@
+import { campusDay } from '../../common/campus-time.js';
 import { HttpError } from '../../common/http-error.js';
+import { isWriteConflict } from '../../common/write-conflict.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { Access } from '../auth/auth.service.js';
 import type { AcademicCalendarService } from '../academic-calendar/academic-calendar.service.js';
 import { findClashes, type ClashKind } from './timetable.clash.js';
-import type {
-  EntryRecord,
-  TimetableRepository,
+import {
+  timetableChanged,
+  type EntryRecord,
+  type TimetableRepository,
 } from './timetable.repository.js';
 import type {
   EntryInput,
@@ -32,6 +35,13 @@ const outsideDepartment = () =>
     403,
     'FORBIDDEN',
     'You can only change the timetable of your own department.',
+  );
+
+const notOwnClass = () =>
+  new HttpError(
+    403,
+    'FORBIDDEN',
+    'You can only add or change your own classes.',
   );
 
 const facultyName = (entry: EntryRecord) =>
@@ -98,12 +108,6 @@ function readScope(access: Access): Prisma.TimetableEntryWhereInput | null {
   }
 }
 
-// Serializable transactions abort when two writes race; ask to retry.
-const isWriteConflict = (error: unknown) =>
-  error instanceof Error &&
-  ((error as { code?: string }).code === 'P2034' ||
-    /could not serialize|40001/.test(String(error)));
-
 const WEEKDAY_TO_DAY_OF_WEEK: Record<string, number> = {
   MON: 1,
   TUE: 2,
@@ -117,9 +121,50 @@ export function createTimetableService(
   repo: TimetableRepository,
   calendarService?: AcademicCalendarService,
 ) {
-  function assertManages(access: Access, departmentId: number) {
+  /** Own scope follows the teacher, who may teach other departments' classes. */
+  function assertManages(
+    access: Access,
+    entry: { departmentId: number; facultyId: string },
+  ) {
+    if (access.scope === 'own') {
+      if (entry.facultyId !== access.employeeId) throw notOwnClass();
+    } else assertManagesDepartment(access, entry.departmentId);
+  }
+
+  function assertManagesDepartment(access: Access, departmentId: number) {
     if (access.scope !== 'all' && access.departmentId !== departmentId) {
       throw outsideDepartment();
+    }
+  }
+
+  function assertManagesReferences(access: Access) {
+    if (access.scope === 'own') {
+      throw new HttpError(
+        403,
+        'FORBIDDEN',
+        'Ask your HOD or an admin to add subjects and rooms.',
+      );
+    }
+  }
+
+  /**
+   * Cover and swaps go with a deleted class and point at its slot, group and
+   * subject, so a teacher cannot remove or change one that has them.
+   */
+  async function assertNoCoverRecords(
+    access: Access,
+    before: EntryRecord,
+    from?: Date,
+  ) {
+    if (
+      access.scope === 'own' &&
+      (await repo.hasCoverRecords(before.id, from))
+    ) {
+      throw new HttpError(
+        409,
+        'CLASS_HAS_COVER',
+        'This class has substitution or swap records. Ask your HOD to change it.',
+      );
     }
   }
 
@@ -173,7 +218,7 @@ export function createTimetableService(
     input: EntryInput,
     ip?: string,
   ) {
-    assertManages(access, input.departmentId);
+    assertManages(access, input);
     await assertValid(input);
     try {
       const saved = await repo.save(
@@ -199,13 +244,7 @@ export function createTimetableService(
       );
       return toEntryDto(saved);
     } catch (error) {
-      if (isWriteConflict(error)) {
-        throw new HttpError(
-          409,
-          'TIMETABLE_CHANGED',
-          'Someone changed this timetable at the same time. Try again.',
-        );
-      }
+      if (isWriteConflict(error)) throw timetableChanged();
       throw error;
     }
   }
@@ -243,19 +282,45 @@ export function createTimetableService(
       return rows.map(toEntryDto);
     },
 
+    /** Names and classes in the user's own department, to propose a swap. */
+    async swapOptions(access: Access) {
+      if (!access.employeeId || access.departmentId === null) return [];
+      const rows = await repo.swapOptions(access.departmentId);
+      return rows.map(({ faculty, ...row }) => ({
+        ...row,
+        faculty: {
+          id: faculty.id,
+          name: `${faculty.firstName} ${faculty.lastName}`,
+        },
+      }));
+    },
+
     create(access: Access, input: EntryInput, ip?: string) {
       return save(access, null, input, ip);
     },
 
     async update(access: Access, id: string, input: EntryInput, ip?: string) {
       const before = await findVisible(access, id);
-      assertManages(access, before.departmentId);
+      assertManages(access, before);
+      // Anything but the room makes it a different class for whoever covers it.
+      const isAnotherClass =
+        input.day !== before.day ||
+        input.startPeriod !== before.startPeriod ||
+        input.endPeriod !== before.endPeriod ||
+        input.departmentId !== before.departmentId ||
+        input.semester !== before.semester ||
+        input.section !== before.section ||
+        input.batch !== before.batch ||
+        input.subjectId !== before.subject.id;
+      if (isAnotherClass)
+        await assertNoCoverRecords(access, before, campusDay());
       return save(access, before, input, ip);
     },
 
     async remove(access: Access, id: string, ip?: string) {
       const before = await findVisible(access, id);
-      assertManages(access, before.departmentId);
+      assertManages(access, before);
+      await assertNoCoverRecords(access, before);
       await repo.remove(before, {
         actorUserId: access.userId,
         action: 'timetable.delete',
@@ -271,7 +336,8 @@ export function createTimetableService(
     },
 
     async createSubject(access: Access, input: SubjectInput) {
-      assertManages(access, input.departmentId);
+      assertManagesReferences(access);
+      assertManagesDepartment(access, input.departmentId);
       if (!(await repo.findDepartment(input.departmentId))) {
         throw invalid('Choose a valid department.');
       }
@@ -289,7 +355,8 @@ export function createTimetableService(
       return repo.rooms();
     },
 
-    async createRoom(input: RoomInput) {
+    async createRoom(access: Access, input: RoomInput) {
+      assertManagesReferences(access);
       const existing = await repo.findRoomByName(input.name);
       if (existing) {
         throw new HttpError(

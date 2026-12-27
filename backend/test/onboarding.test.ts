@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import {
+  createCandidateSchema,
+  updateCandidateSchema,
+} from '../src/modules/onboarding/onboarding.schema.js';
+import {
   createOnboardingService,
   formatAppointmentLetter,
 } from '../src/modules/onboarding/onboarding.service.js';
@@ -121,6 +125,10 @@ function createMemoryOnboardingRepository(): {
         ).length,
         onboarded: filtered.filter((c) => c.status === 'ONBOARDED').length,
       };
+    },
+
+    async hasLogin() {
+      return false;
     },
 
     async nextRefNo(year) {
@@ -551,4 +559,14 @@ test('completing onboarding dates the end of probation for probationary staff on
   assert.equal(await probationEnd('CONTRACT', '2026-12-01', 12), undefined);
 
   await assert.rejects(probationEnd('PROBATIONARY', '2026-12-01', 1200));
+});
+
+test('a hire needs a phone number and experience the employee record accepts', () => {
+  const { phone, experienceYears } = updateCandidateSchema.shape;
+  for (const schema of [createCandidateSchema.shape.phone, phone]) {
+    assert.equal(schema.safeParse('call office').success, false);
+    assert.equal(schema.safeParse('').success, false);
+    assert.equal(schema.safeParse('+91 98450 00000').success, true);
+  }
+  assert.equal(experienceYears.safeParse(75).success, false);
 });

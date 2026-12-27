@@ -95,6 +95,16 @@ try {
     });
   });
 
+  // The server counts the days; these dates have no weekly off or holiday.
+  await get('leave/preview?*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const days =
+      (Date.parse(query.get('endDate')) - Date.parse(query.get('startDate'))) /
+        86_400_000 +
+      1;
+    return answer(route, { data: { days } });
+  });
+
   // Applying ahead: a type set up for next year only is offered.
   state.user = facultyUser;
   await page.goto(`${base}/leave`);
@@ -114,6 +124,7 @@ try {
     return route.fulfill({ status: 400, headers, json: {} });
   });
   await dialog.locator('#leave-end').fill(`${NEXT}-03-12`);
+  await dialog.getByText('3 days of leave').waitFor();
   await dialog.locator('#leave-reason').fill('Worked on a Sunday');
   await dialog.getByRole('button', { name: 'Submit Leave Request' }).click();
   const alert = dialog.getByRole('alert');
@@ -161,6 +172,7 @@ try {
         status: 'PENDING',
         approverRoles: ['HOD', 'HR Admin'],
         pendingRole: 'HR Admin',
+        canDecide: true,
         decisions: [],
         createdAt: `${THIS}-12-20T10:00:00.000Z`,
       },
@@ -197,8 +209,8 @@ try {
     nextYearOpening: 12,
   };
   const summary = {
-    fromYear: THIS,
-    toYear: NEXT,
+    fromYear: THIS - 1,
+    toYear: THIS,
     rolledOverIds: ['done'],
     nothingLeft: false,
     policiesWithoutLimit: [],
@@ -254,7 +266,7 @@ try {
   // One department is done: who is left is said before HR confirms.
   await page
     .getByText(
-      `1 of 2 already rolled over into ${NEXT}. This run will do 1. Still to do: CSE.`,
+      `1 of 2 already rolled over into ${THIS}. This run will do 1. Still to do: CSE.`,
     )
     .waitFor();
   const done = page.getByText('Rolled over', { exact: true });
@@ -277,7 +289,10 @@ try {
     .waitFor();
 
   // A policy with no maximum: the button is off and HR is told which one.
-  shown = { ...summary, policiesWithoutLimit: [`Earned Leave (EL ${NEXT}, teaching)`] };
+  shown = {
+    ...summary,
+    policiesWithoutLimit: [`Earned Leave (EL ${NEXT}, teaching)`],
+  };
   await page.getByRole('button', { name: /rollover/i }).click();
   await page.getByText('Set a maximum carry forward first.').waitFor();
   assert.ok(await page.getByRole('button', { name: /^Finalize/ }).isDisabled());

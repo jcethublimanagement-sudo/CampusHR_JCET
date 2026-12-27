@@ -132,6 +132,19 @@ test('homeNotificationRoute maps role-appropriate screens and enforces restricti
     `/leave/${reqId}`,
   );
   assert.equal(homeNotificationRoute('/attendance', facultyUser), '/(tabs)/attendance');
+  const acting = {
+    ...facultyUser,
+    actingHod: true,
+    permissions: [
+      ...facultyUser.permissions,
+      'attendance_correction.approve.department',
+    ],
+  };
+  assert.equal(homeNotificationRoute('/attendance', acting), '/(tabs)/attendance');
+  assert.equal(
+    homeNotificationRoute('/attendance?view=corrections', acting),
+    '/(tabs)/approvals?category=ATTENDANCE',
+  );
   assert.equal(homeNotificationRoute('/substitution', facultyUser), '/(tabs)/timetable');
   assert.equal(homeNotificationRoute('/exam-duty', facultyUser), '/exam-duty');
   assert.equal(homeNotificationRoute('/on-duty', facultyUser), '/on-duty');

@@ -52,8 +52,68 @@ export interface EmailService {
     body: string,
     link?: string,
   ): Promise<{ id: string }>;
+  /** Many alerts in few calls, for groups too large to send one by one. */
+  sendNotifications(
+    alerts: { to: string; title: string; body: string; link?: string }[],
+  ): Promise<void>;
   isConfigured(): boolean;
 }
+
+/** The branded email for one alert. */
+function notificationMessage(
+  {
+    to,
+    title,
+    body,
+    link,
+  }: { to: string; title: string; body: string; link?: string },
+  appOrigin?: string,
+) {
+  const subject = `CampusHR Alert: ${title}`;
+  const action = notificationUrl(link, appOrigin);
+  const actionHtml = action
+    ? `<div style="margin: 24px 0;"><a href="${escapeHtml(action)}" style="background-color: #1d4ed8; color: #ffffff; padding: 10px 18px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px; display: inline-block;">Open in CampusHR</a></div>`
+    : '';
+  const actionText = action ? `\n\nLink: ${action}` : '';
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; padding: 40px 20px; }
+    .container { max-width: 520px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; padding: 32px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    .header { margin-bottom: 20px; border-bottom: 1px solid #f1f5f9; padding-bottom: 12px; }
+    .badge { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; background: #eff6ff; color: #1d4ed8; padding: 4px 8px; border-radius: 4px; margin-bottom: 8px; }
+    .title { font-size: 18px; font-weight: 700; color: #0f172a; margin: 0; }
+    .content { font-size: 15px; color: #334155; line-height: 1.6; margin: 16px 0; }
+    .footer { font-size: 12px; color: #94a3b8; text-align: center; margin-top: 32px; border-top: 1px solid #f1f5f9; padding-top: 16px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="badge">CampusHR — Notification</div>
+      <h1 class="title">${escapeHtml(title)}</h1>
+    </div>
+    <div class="content">
+      ${escapeHtml(body)}
+    </div>
+    ${actionHtml}
+    <div class="footer">
+      Jain College of Engineering &amp; Technology — CampusHR System
+    </div>
+  </div>
+</body>
+</html>`;
+
+  const text = `CampusHR Alert: ${title}\n\n${body}${actionText}\n\nJain College of Engineering & Technology — CampusHR`;
+
+  return { to, subject, html, text };
+}
+
+/** The most emails the provider takes in one batch call. */
+const BATCH_SIZE = 100;
 
 export function createEmailService(
   apiKey?: string,
@@ -188,53 +248,30 @@ Jain College of Engineering & Technology — CampusHR`;
       );
     },
 
-    async sendNotification(
-      to: string,
-      title: string,
-      body: string,
-      link?: string,
-    ) {
-      const subject = `CampusHR Alert: ${title}`;
-      const action = notificationUrl(link, appOrigin);
-      const actionHtml = action
-        ? `<div style="margin: 24px 0;"><a href="${escapeHtml(action)}" style="background-color: #1d4ed8; color: #ffffff; padding: 10px 18px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px; display: inline-block;">Open in CampusHR</a></div>`
-        : '';
-      const actionText = action ? `\n\nLink: ${action}` : '';
+    async sendNotification(to, title, body, link) {
+      return this.send(
+        notificationMessage({ to, title, body, link }, appOrigin),
+      );
+    },
 
-      const html = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; padding: 40px 20px; }
-    .container { max-width: 520px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; padding: 32px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
-    .header { margin-bottom: 20px; border-bottom: 1px solid #f1f5f9; padding-bottom: 12px; }
-    .badge { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; background: #eff6ff; color: #1d4ed8; padding: 4px 8px; border-radius: 4px; margin-bottom: 8px; }
-    .title { font-size: 18px; font-weight: 700; color: #0f172a; margin: 0; }
-    .content { font-size: 15px; color: #334155; line-height: 1.6; margin: 16px 0; }
-    .footer { font-size: 12px; color: #94a3b8; text-align: center; margin-top: 32px; border-top: 1px solid #f1f5f9; padding-top: 16px; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <div class="badge">CampusHR — Notification</div>
-      <h1 class="title">${escapeHtml(title)}</h1>
-    </div>
-    <div class="content">
-      ${escapeHtml(body)}
-    </div>
-    ${actionHtml}
-    <div class="footer">
-      Jain College of Engineering &amp; Technology — CampusHR System
-    </div>
-  </div>
-</body>
-</html>`;
-
-      const text = `CampusHR Alert: ${title}\n\n${body}${actionText}\n\nJain College of Engineering & Technology — CampusHR`;
-
-      return this.send({ to, subject, html, text });
+    async sendNotifications(alerts) {
+      if (!client) {
+        throw new Error(
+          'Email service not configured. RESEND_API_KEY is missing.',
+        );
+      }
+      for (let at = 0; at < alerts.length; at += BATCH_SIZE) {
+        // One bad address must not stop the others.
+        const { data, error } = await client.batch.send(
+          alerts.slice(at, at + BATCH_SIZE).map((alert) => {
+            const message = notificationMessage(alert, appOrigin);
+            return { ...message, from: fromAddress };
+          }),
+          { batchValidation: 'permissive' },
+        );
+        const refused = error?.message ?? data?.errors?.[0]?.message;
+        if (refused) console.warn('Some alert emails were not sent.', refused);
+      }
     },
   };
 }

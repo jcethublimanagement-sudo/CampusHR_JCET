@@ -38,8 +38,8 @@ import {
   punchAttendance,
   recordedDuration,
   requestAttendanceCorrection,
+  requestableStatuses,
   shiftMonth,
-  statuses,
   uncertainWrite,
   type Correction,
   type CorrectionInput,
@@ -116,12 +116,6 @@ export default function AttendanceTab() {
   const [page, setPage] = useState(1);
   const [correctionFormOpen, setCorrectionFormOpen] = useState(false);
   const [focusedStatus, setFocusedStatus] = useState<string | null>(null);
-  const [correctionIssue, setCorrectionIssue] = useState<
-    'Missed check-in' | 'Missed check-out' | 'Incorrect time' | 'Other'
-  >('Missed check-in');
-  const [correctionAttachment, setCorrectionAttachment] = useState<
-    string | null
-  >(null);
   const [form, setForm] = useState<CorrectionInput>({
     date: day,
     checkIn: '',
@@ -504,7 +498,9 @@ export default function AttendanceTab() {
                     ? 'Checked out'
                     : record?.checkIn
                       ? 'Checked in'
-                      : 'No record'
+                      : record
+                        ? attendanceStatus[record.status].label
+                        : 'No record'
                 }
                 detail={
                   record?.checkIn
@@ -571,7 +567,9 @@ export default function AttendanceTab() {
                         ? 'Checked out'
                         : record?.checkIn
                           ? 'Checked in'
-                          : 'No attendance record'}
+                          : record
+                            ? attendanceStatus[record.status].label
+                            : 'No attendance record'}
                     </Text>
                     {!!record?.checkIn && (
                       <Text style={styles.punchTime}>
@@ -744,18 +742,18 @@ export default function AttendanceTab() {
               Recent activity
             </Text>
             <Text style={styles.detail}>
-              All records for the selected month · IST
+              Working days in the selected month · IST
             </Text>
             {history.isSuccess && history.data.length === 0 && (
               <Text style={styles.supporting}>
-                Your recorded check-ins and check-outs will appear here.
+                Your working days will appear here.
               </Text>
             )}
             {history.isSuccess &&
               [...history.data]
                 .sort((a, b) => b.date.localeCompare(a.date))
                 .map((item) => (
-                  <View key={item.id} style={styles.activityRow}>
+                  <View key={item.date} style={styles.activityRow}>
                     <View
                       style={[
                         styles.activityIcon,
@@ -766,7 +764,8 @@ export default function AttendanceTab() {
                         name={
                           item.status === 'ON_LEAVE'
                             ? 'leave'
-                            : item.status === 'PRESENT'
+                            : item.status === 'PRESENT' ||
+                                item.status === 'ON_DUTY'
                               ? 'check'
                               : 'clock'
                         }
@@ -798,8 +797,8 @@ export default function AttendanceTab() {
                         {displayTime(item.checkOut)} IST
                       </Text>
                       <Text style={styles.detail}>
-                        {recordedDuration(item) || 'No completed duration'} ·{' '}
-                        {item.source}
+                        {recordedDuration(item) || 'No completed duration'}
+                        {item.source ? ` · ${item.source}` : ''}
                       </Text>
                     </View>
                   </View>
@@ -934,44 +933,6 @@ export default function AttendanceTab() {
                     </Text>
                   )}
 
-                  <Text style={styles.label}>Issue</Text>
-                  <View style={styles.statuses}>
-                    {(
-                      [
-                        'Missed check-in',
-                        'Missed check-out',
-                        'Incorrect time',
-                        'Other',
-                      ] as const
-                    ).map((issue) => (
-                      <Pressable
-                        key={issue}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Issue: ${issue}`}
-                        accessibilityState={{
-                          selected: correctionIssue === issue,
-                          disabled: !!pending || correctionBlocked,
-                        }}
-                        disabled={!!pending || correctionBlocked}
-                        onPress={() => setCorrectionIssue(issue)}
-                        style={({ pressed }) => [
-                          styles.option,
-                          correctionIssue === issue && styles.selected,
-                          pressed && styles.pressedOption,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.optionText,
-                            correctionIssue === issue && styles.selectedText,
-                          ]}
-                        >
-                          {issue}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-
                   <Input
                     label="Requested check-in (IST)"
                     value={form.checkIn}
@@ -992,7 +953,7 @@ export default function AttendanceTab() {
 
                   <Text style={styles.label}>Requested status</Text>
                   <View accessibilityRole="radiogroup" style={styles.statuses}>
-                    {statuses.map((status) => (
+                    {requestableStatuses.map((status) => (
                       <Pressable
                         key={status}
                         accessibilityRole="radio"
@@ -1036,22 +997,6 @@ export default function AttendanceTab() {
                     error={fields.reason}
                     disabled={!!pending || correctionBlocked}
                   />
-
-                  <View style={styles.row}>
-                    <Button
-                      variant="outline"
-                      disabled={!!pending || correctionBlocked}
-                      onPress={() =>
-                        setCorrectionAttachment((prev) =>
-                          prev ? null : 'Attendance_Support_Note.pdf',
-                        )
-                      }
-                    >
-                      {correctionAttachment
-                        ? `Attached: ${correctionAttachment}`
-                        : 'Attach supporting document'}
-                    </Button>
-                  </View>
 
                   <Button
                     variant="primary"

@@ -8,9 +8,12 @@ import { type Candidate } from '../api/substitution';
 export function CandidateCard({
   candidate,
   best,
+  departmentId,
   onAssign,
 }: {
   candidate: Candidate;
+  /** The department that owns the class. */
+  departmentId: number;
   best: boolean;
   onAssign: (trigger: HTMLButtonElement) => void;
 }) {
@@ -65,13 +68,17 @@ export function CandidateCard({
           <div className="flex items-center justify-between">
             <span>Period availability</span>
             <span className="font-medium text-foreground">
-              {points.availability > 0 ? 'Free this period' : 'Has conflict'}
+              {eligible ? 'Free this period' : 'Not available'}
             </span>
           </div>
           <div className="flex items-center justify-between">
             <span>Subject experience</span>
             <span className="font-medium text-foreground">
-              {points.subject > 0 ? 'Recorded experience' : 'Department peer'}
+              {points.subject > 0
+                ? 'Recorded experience'
+                : faculty.department.id === departmentId
+                  ? 'Department peer'
+                  : 'None recorded'}
             </span>
           </div>
           <div className="flex items-center justify-between">

@@ -1,5 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
+import { campusDayFromNow } from '@/lib/campusDate';
 import { apiRequest } from '@/services/api';
+
+export interface LeaveColumnDto {
+  code: string;
+  name: string;
+}
 
 export interface ExecutiveSummaryDto {
   headcount: {
@@ -20,19 +26,16 @@ export interface ExecutiveSummaryDto {
     absent: number;
     late: number;
     onLeave: number;
+    onDuty: number;
+    notPunched: number;
     totalToday: number;
     departmentAverages: { department: string; rate: number }[];
   };
   leave: {
     monthlyLeaveDays: number;
     activeLeavesToday: number;
-    monthlyTrends: {
-      month: string;
-      CL: number;
-      ML: number;
-      EL: number;
-      other: number;
-    }[];
+    types: LeaveColumnDto[];
+    monthlyTrends: { month: string; days: Record<string, number> }[];
   };
   continuity: {
     affectedClasses: number;
@@ -54,11 +57,14 @@ export interface AttendanceReportDto {
     name: string;
     department: string;
     designation: string;
+    /** ARCHIVED for someone who has left. */
+    status: 'ACTIVE' | 'ARCHIVED';
     present: number;
     late: number;
     halfDay: number;
     absent: number;
     onLeave: number;
+    onDuty: number;
     totalRecorded: number;
     attendanceRate: number;
   }[];
@@ -66,19 +72,19 @@ export interface AttendanceReportDto {
 
 export interface LeaveReportDto {
   summary: { totalDays: number; totalRequests: number };
-  byType: { type: string; days: number }[];
+  byType: (LeaveColumnDto & { days: number })[];
   records: {
     employeeId: string;
     employeeCode: string;
     name: string;
     department: string;
     designation: string;
+    /** ARCHIVED for someone who has left. */
+    status: 'ACTIVE' | 'ARCHIVED';
     totalRequests: number;
     totalApprovedDays: number;
-    clDays: number;
-    mlDays: number;
-    elDays: number;
-    otherDays: number;
+    /** Days per leave type code; types not taken are left out. */
+    days: Record<string, number>;
   }[];
 }
 
@@ -227,7 +233,7 @@ export async function downloadReportCsv(
   const downloadUrl = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = downloadUrl;
-  a.download = `JCET-${reportType}-report-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `JCET-${reportType}-report-${campusDayFromNow()}.csv`;
   document.body.appendChild(a);
   a.click();
   a.remove();

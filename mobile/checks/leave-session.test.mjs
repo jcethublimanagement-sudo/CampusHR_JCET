@@ -10,6 +10,8 @@ mock.module('../lib/session.ts', {
 });
 const {
   getLeaveTypes,
+  getLeaveCalendar,
+  getLeaveDays,
   getLeaveBalances,
   getLeaveRequests,
   applyForLeave,
@@ -19,6 +21,13 @@ const {
 const user = { id: 'test-user', role: 'Faculty' };
 const operations = (token) => [
   () => getLeaveTypes(token),
+  () => getLeaveCalendar(token),
+  () =>
+    getLeaveDays(token, {
+      leaveTypeId: 1,
+      startDate: '2026-10-22',
+      endDate: '2026-10-22',
+    }),
   () => getLeaveBalances(token),
   () => getLeaveRequests(token),
   () =>

@@ -136,8 +136,8 @@ export default function Settings() {
                   try {
                     await apiFetch('/notifications/test', { method: 'POST' });
                     Alert.alert(
-                      'Test Alert Sent',
-                      'A real-time notification was dispatched to your account and device.',
+                      'Test notification sent',
+                      'It was added to your inbox in the app.',
                     );
                   } catch {
                     Alert.alert('Notice', 'Could not send test notification.');

@@ -2,7 +2,14 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import {
+  createPath,
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  type Path,
+} from 'react-router-dom';
 import {
   ArrowRight,
   Eye,
@@ -44,9 +51,11 @@ export default function LoginPage() {
   const session = useSession();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: { pathname?: string } } | null)?.from
-    ?.pathname;
-  const destination = from && from !== '/login' ? from : '/dashboard';
+  const from = (location.state as { from?: Partial<Path> } | null)?.from;
+  const destination =
+    from?.pathname && from.pathname !== '/login'
+      ? createPath(from)
+      : '/dashboard';
   const [showPassword, setShowPassword] = useState(false);
   const {
     register,

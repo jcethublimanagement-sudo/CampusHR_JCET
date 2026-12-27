@@ -33,7 +33,10 @@ export interface Circular {
   };
   hasRead?: boolean;
   readAt?: string | null;
-  _count?: { receipts: number };
+  /** Whether this person may correct or withdraw it. */
+  canManage?: boolean;
+  /** Whether this person may see who has read it. */
+  canSeeReads?: boolean;
 }
 
 export interface ReadReceipt {
@@ -96,20 +99,31 @@ export async function fetchCircularById(id: string): Promise<Circular> {
   return res.data;
 }
 
-export async function createCircular(data: {
+export interface CircularInput {
   title: string;
   content: string;
-  category?: string;
-  priority?: string;
-  targetAudience?: string;
-  targetDepartmentId?: number | null;
-  attachmentUrl?: string;
-  attachmentName?: string;
-  isPublished?: boolean;
-  expiresAt?: string;
-}): Promise<Circular> {
+  category: Circular['category'];
+  priority: Circular['priority'];
+  targetAudience: Circular['targetAudience'];
+  targetDepartmentId: number | null;
+  attachmentUrl: string | null;
+  expiresAt: string | null;
+}
+
+export async function createCircular(data: CircularInput): Promise<Circular> {
   const res = (await apiRequest('/circulars', {
     method: 'POST',
+    body: data,
+  })) as { data: Circular };
+  return res.data;
+}
+
+export async function updateCircular(
+  id: string,
+  data: Partial<CircularInput & { isPublished: boolean }>,
+): Promise<Circular> {
+  const res = (await apiRequest(`/circulars/${id}`, {
+    method: 'PATCH',
     body: data,
   })) as { data: Circular };
   return res.data;

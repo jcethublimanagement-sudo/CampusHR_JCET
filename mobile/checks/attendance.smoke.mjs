@@ -111,8 +111,9 @@ try {
   await screen.getByText(/Punch not confirmed/).waitFor();
   const firstState = await (await globalThis.fetch(`${api}/test-state`)).json();
   assert.equal(
-    firstState.paths.filter((path) => path === 'POST /api/v1/attendance/punch')
-      .length,
+    firstState.paths.filter((path) =>
+      path.startsWith('POST /api/v1/attendance/punch'),
+    ).length,
     1,
   );
   await screen

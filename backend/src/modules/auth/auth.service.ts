@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { HttpError } from '../../common/http-error.js';
+import type { PasswordNotice } from '../email/password-notice.js';
 import type { AuthRepository, AuthUser } from './auth.repository.js';
 import { widestScope, type Scope } from './permissions.js';
 
@@ -28,6 +29,8 @@ export interface PublicUser {
   permissions: string[];
   employeeId: string | null;
   departmentId: number | null;
+  /** Present during the dates someone is Acting HOD of their department. */
+  actingHod?: boolean;
   name?: string;
 }
 
@@ -38,6 +41,8 @@ export interface Access {
   role?: string;
   employeeId: string | null;
   departmentId: number | null;
+  /** Acting HOD of `departmentId` today (departments/acting-hod.ts). */
+  actingHod?: boolean;
 }
 
 export interface AuthResult {
@@ -77,6 +82,7 @@ const toPublic = ({
   permissions,
   employeeId,
   departmentId,
+  actingHod,
   name,
 }: AuthUser): PublicUser => ({
   id,
@@ -85,6 +91,7 @@ const toPublic = ({
   permissions,
   employeeId,
   departmentId,
+  ...(actingHod && { actingHod }),
   ...(name && { name }),
 });
 
@@ -92,6 +99,7 @@ export function createAuthService(
   repo: AuthRepository,
   accessSecret: string,
   now: () => Date = () => new Date(),
+  tellPasswordChanged?: PasswordNotice,
 ) {
   async function issue(
     user: AuthUser,
@@ -204,6 +212,7 @@ export function createAuthService(
         role: user.role,
         employeeId: user.employeeId,
         departmentId: user.departmentId,
+        ...(user.actingHod && { actingHod: true }),
       };
     },
 
@@ -248,6 +257,7 @@ export function createAuthService(
         now(),
         { passwordHash: hash, authVersion: user.authVersion ?? 0 },
       );
+      tellPasswordChanged?.(user.email);
     },
 
     async me(userId: string) {

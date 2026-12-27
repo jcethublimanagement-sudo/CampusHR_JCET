@@ -31,18 +31,23 @@ import { Textarea } from '@/components/ui/textarea';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { listEntries, type Day } from '@/features/timetable/api/timetable';
 import { ApiError } from '@/services/api';
-import { applyLeave, balancesQuery, type LeaveType } from '../api/leave';
 import {
+  applyLeave,
+  balancesQuery,
+  leaveCalendarQuery,
+  leavePreviewQuery,
+  type LeaveType,
+} from '../api/leave';
+import {
+  countCalendarDays,
   countsCalendarDays,
   formatDays,
   formatLeaveDate,
   getLeaveTheme,
   isParentalLeave,
-  JCET_RESTRICTED_HOLIDAYS,
-  JCET_VACATION_PERIODS,
   ODE_DUTY_TYPES,
   OOD_DUTY_TYPES,
-  previewDays,
+  weekdayOf,
 } from '../utils/leave';
 
 type Session = 'FULL' | 'FIRST' | 'SECOND';
@@ -56,6 +61,41 @@ const WEEKDAYS: (Day | null)[] = [
   'FRI',
   'SAT',
 ];
+
+/** Help under a list from HR's calendar: loading, failed, empty or `children`. */
+function ListStatus({
+  query,
+  empty,
+  children,
+}: {
+  query: { isPending: boolean; isError: boolean; refetch: () => unknown };
+  empty: boolean;
+  children: string;
+}) {
+  if (query.isError) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <p role="alert">Couldn’t load HR’s list.</p>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void query.refetch()}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <FieldDescription role="status" className="text-foreground">
+      {query.isPending
+        ? 'Loading HR’s list…'
+        : empty
+          ? 'HR has not published the list yet.'
+          : children}
+    </FieldDescription>
+  );
+}
 
 export function ApplyLeaveDialog({
   types,
@@ -113,46 +153,71 @@ export function ApplyLeaveDialog({
     !isVacation &&
     !everyDay;
   const halfDay = allowHalfDay && oneDate && sessionChoice !== 'FULL';
-  const days = previewDays(start, end, halfDay, everyDay);
+  const leaveCalendar = useQuery({
+    ...leaveCalendarQuery,
+    enabled: isRestrictedHoliday || isVacation,
+  });
+  const restrictedHolidays = leaveCalendar.data?.restrictedHolidays ?? [];
+  const vacations = leaveCalendar.data?.vacations ?? [];
+  const vacation = isVacation
+    ? vacations.find(({ id }) => id === vacationPeriodId)
+    : undefined;
+
+  // Someone typing a year passes through dates like 0002-01-01.
+  const datesReady = /^20\d\d/.test(start) && end >= start;
+  const preview = useQuery({
+    ...leavePreviewQuery({
+      leaveTypeId: Number(typeId),
+      startDate: start,
+      endDate: end,
+      halfDay: halfDay ? (sessionChoice as 'FIRST' | 'SECOND') : null,
+    }),
+    enabled: Boolean(typeId) && datesReady,
+  });
+  // Undefined until the server has counted; it checks again on submit.
+  const days = everyDay ? countCalendarDays(start, end) : preview.data;
 
   const remaining = balance?.remaining;
   const isPolicyBased = balance?.entitled === null || remaining === null;
 
+  /** Fills in a reason without replacing one the applicant wrote. */
+  const suggestReason = (text: string) =>
+    setReason((current) =>
+      /^(Restricted Holiday|Vacation Leave): /.test(current) || !current
+        ? text
+        : current,
+    );
+
   // Handle Restricted Holiday selection (auto-populates date)
   function handleRestrictedHolidaySelect(rhId: string) {
     setRestrictedHolidayId(rhId);
-    const holiday = JCET_RESTRICTED_HOLIDAYS.find((h) => h.id === rhId);
+    const holiday = restrictedHolidays.find((h) => h.id === rhId);
     if (holiday) {
       setStart(holiday.date);
       setEnd(holiday.date);
       setSessionChoice('FULL');
-      if (!reason) setReason(`Restricted Holiday: ${holiday.name}`);
+      suggestReason(`Restricted Holiday: ${holiday.name}`);
     }
   }
 
   // Handle Vacation period selection (auto-populates start/end)
   function handleVacationPeriodSelect(vacId: string) {
     setVacationPeriodId(vacId);
-    const vac = JCET_VACATION_PERIODS.find((v) => v.id === vacId);
+    const vac = vacations.find((v) => v.id === vacId);
     if (vac) {
       setStart(vac.startDate);
       setEnd(vac.endDate);
       setSessionChoice('FULL');
-      if (!reason) setReason(`Vacation Leave: ${vac.name}`);
+      suggestReason(`Vacation Leave: ${vac.name}`);
     }
   }
 
   const isNonTeaching =
-    session.status === 'signedIn' &&
-    (session.user.role === 'NON_TEACHING' ||
-      (balance as unknown as { employeeCategory?: string })
-        ?.employeeCategory === 'NON_TEACHING');
+    session.status === 'signedIn' && session.user.role === 'Non-Teaching Staff';
 
-  const requiresOperationalCoverage = Boolean(
-    (balance as unknown as { requiresOperationalCoverage?: boolean })
-      ?.requiresOperationalCoverage ??
-    (code === 'CL' || code === 'EL' || code === 'SPL_ML'),
-  );
+  const requiresOperationalCoverage =
+    balance?.requiresOperationalCoverage ??
+    (code === 'CL' || code === 'EL' || code === 'SPL_ML');
 
   // Academic Impact: query scheduled teaching entries
   const timetableQuery = useQuery({
@@ -205,7 +270,11 @@ export function ApplyLeaveDialog({
           ? restrictedHolidayId
           : undefined,
         vacationPeriodId: isVacation ? vacationPeriodId : undefined,
-        coverageRequired,
+        // Without the timetable, the server decides.
+        coverageRequired:
+          isNonTeaching || timetableQuery.isSuccess
+            ? coverageRequired
+            : undefined,
         operationalCoverageRole:
           isNonTeaching && coverageRequired
             ? (session.user.role ?? 'Staff')
@@ -246,16 +315,11 @@ export function ApplyLeaveDialog({
       setProblem('The last day cannot be before the first.');
       return;
     }
-    if (days === 0) {
-      setProblem(
-        'Those dates are Sundays or institutional holidays; no leave needed.',
-      );
-      return;
-    }
     if (
       !isPolicyBased &&
       remaining !== null &&
       remaining !== undefined &&
+      days !== undefined &&
       days > remaining
     ) {
       setProblem(
@@ -289,7 +353,10 @@ export function ApplyLeaveDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent
+        className="max-h-[92vh] overflow-y-auto sm:max-w-xl"
+        onInteractOutside={(event) => event.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg font-semibold">
             Apply for Leave
@@ -304,7 +371,7 @@ export function ApplyLeaveDialog({
           <DialogDescription>
             {everyDay
               ? 'Every day of this leave counts, including Sundays and college holidays.'
-              : 'Submit leave or official duty. Sundays and college holidays are automatically excluded.'}
+              : 'Submit leave or official duty. Weekly offs and college holidays are not counted.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -319,6 +386,19 @@ export function ApplyLeaveDialog({
                 // An order number is not a certificate number.
                 setReferenceNumber('');
                 setProblem('');
+                setRestrictedHolidayId('');
+                setVacationPeriodId('');
+                // OOD and ODE have their own duty types.
+                setDutyType('');
+                setOrganisation('');
+                setLocation('');
+                suggestReason('');
+                // These dates come from HR's list.
+                const next = types.find((item) => String(item.id) === val);
+                if (next?.code === 'RH' || next?.code === 'VL') {
+                  setStart('');
+                  setEnd('');
+                }
               }}
             >
               <SelectTrigger id="leave-type" className="w-full">
@@ -373,22 +453,26 @@ export function ApplyLeaveDialog({
               <Select
                 value={restrictedHolidayId}
                 onValueChange={handleRestrictedHolidaySelect}
+                disabled={restrictedHolidays.length === 0}
               >
                 <SelectTrigger id="rh-select">
-                  <SelectValue placeholder="Choose from JCET RH calendar" />
+                  <SelectValue placeholder="Choose a restricted holiday" />
                 </SelectTrigger>
                 <SelectContent>
-                  {JCET_RESTRICTED_HOLIDAYS.map((rh) => (
+                  {restrictedHolidays.map((rh) => (
                     <SelectItem key={rh.id} value={rh.id}>
-                      {rh.name} — {formatLeaveDate(rh.date)} ({rh.dayOfWeek})
+                      {rh.name} — {formatLeaveDate(rh.date)} (
+                      {weekdayOf(rh.date)})
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <FieldDescription className="text-amber-800/80 dark:text-amber-300/80">
-                Restricted holidays are fixed institutional occasions. Date is
-                set automatically.
-              </FieldDescription>
+              <ListStatus
+                query={leaveCalendar}
+                empty={restrictedHolidays.length === 0}
+              >
+                The date is set for you.
+              </ListStatus>
             </Field>
           )}
 
@@ -399,17 +483,18 @@ export function ApplyLeaveDialog({
                 htmlFor="vac-select"
                 className="text-sky-900 dark:text-sky-200"
               >
-                Select Vacation Window
+                Select Vacation
               </FieldLabel>
               <Select
                 value={vacationPeriodId}
                 onValueChange={handleVacationPeriodSelect}
+                disabled={vacations.length === 0}
               >
                 <SelectTrigger id="vac-select">
                   <SelectValue placeholder="Choose vacation period" />
                 </SelectTrigger>
                 <SelectContent>
-                  {JCET_VACATION_PERIODS.map((vac) => (
+                  {vacations.map((vac) => (
                     <SelectItem key={vac.id} value={vac.id}>
                       {vac.name} ({formatLeaveDate(vac.startDate)} –{' '}
                       {formatLeaveDate(vac.endDate)})
@@ -417,10 +502,9 @@ export function ApplyLeaveDialog({
                   ))}
                 </SelectContent>
               </Select>
-              <FieldDescription className="text-sky-800/80 dark:text-sky-300/80">
-                Vacation periods follow the VTU / JCET declared semester break
-                calendar.
-              </FieldDescription>
+              <ListStatus query={leaveCalendar} empty={vacations.length === 0}>
+                Change the days below to take only part of it.
+              </ListStatus>
             </Field>
           )}
 
@@ -432,7 +516,9 @@ export function ApplyLeaveDialog({
                 id="leave-start"
                 type="date"
                 value={start}
-                disabled={isRestrictedHoliday || isVacation}
+                min={vacation?.startDate}
+                max={vacation?.endDate}
+                disabled={isRestrictedHoliday || (isVacation && !vacation)}
                 onChange={(event) => {
                   const val = event.target.value;
                   setStart(val);
@@ -447,8 +533,9 @@ export function ApplyLeaveDialog({
                 id="leave-end"
                 type="date"
                 min={start}
+                max={vacation?.endDate}
                 value={end}
-                disabled={isRestrictedHoliday || isVacation}
+                disabled={isRestrictedHoliday || (isVacation && !vacation)}
                 onChange={(event) => {
                   setEnd(event.target.value);
                   setProblem('');
@@ -457,12 +544,39 @@ export function ApplyLeaveDialog({
             </Field>
           </div>
 
+          {!everyDay && datesReady && (
+            <p
+              role="status"
+              className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground"
+            >
+              {preview.isPending ? (
+                'Counting the days…'
+              ) : preview.isError ? (
+                preview.error instanceof ApiError &&
+                preview.error.status === 400 ? (
+                  <span className="text-sm font-medium text-foreground">
+                    {preview.error.message}
+                  </span>
+                ) : (
+                  'Couldn’t count the days now. They are checked when you submit.'
+                )
+              ) : (
+                <>
+                  <span className="mb-1 block text-sm font-semibold tabular-nums text-foreground">
+                    {formatDays(preview.data)} of leave
+                  </span>
+                  Weekly offs and college holidays are not counted.
+                </>
+              )}
+            </p>
+          )}
+
           {everyDay && (
             <p
               role="status"
               className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground"
             >
-              {days > 0 && (
+              {days !== undefined && days > 0 && (
                 <span className="mb-1 block text-sm font-semibold tabular-nums text-foreground">
                   {days} calendar {days === 1 ? 'day' : 'days'}
                 </span>
@@ -682,12 +796,12 @@ export function ApplyLeaveDialog({
                     <TriangleAlert className="size-3" />
                     Coverage required
                   </span>
-                ) : (
+                ) : timetableQuery.isSuccess ? (
                   <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                     <CalendarCheck2 className="size-3" />
                     No scheduled classes affected
                   </span>
-                )}
+                ) : null}
               </div>
 
               {isNonTeaching ? (
@@ -730,9 +844,22 @@ export function ApplyLeaveDialog({
                     )}
                   </ul>
                 </div>
+              ) : timetableQuery.isError ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <p role="alert">Couldn’t check your classes.</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void timetableQuery.refetch()}
+                  >
+                    Try again
+                  </Button>
+                </div>
               ) : (
-                <p className="text-xs text-muted-foreground">
-                  Your timetable has no classes on these days.
+                <p role="status" className="text-xs text-muted-foreground">
+                  {timetableQuery.isSuccess
+                    ? 'Your timetable has no classes on these days.'
+                    : 'Checking your timetable…'}
                 </p>
               )}
             </div>

@@ -54,7 +54,7 @@ import { WebPageHeader } from '../../components/shared/WebPageHeader';
 import { getAppearance, subscribeAppearance, theme } from '../../lib/theme';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { fetchOnDutyRequests } from '../../lib/on-duty-api';
-import { isExecutiveRole, isHod } from '../../lib/roles';
+import { actsAsHod, isExecutiveRole } from '../../lib/roles';
 import { CorrectionQueue } from '../../components/attendance/CorrectionQueue';
 import {
   canReviewDepartmentCorrections,
@@ -96,7 +96,7 @@ function LeaveRecords({
   const inApprovals = path.endsWith('/approvals');
   const unavailable = homeUnavailable(user, token, 'leave.read');
   const live = !!user && !!token && !token.startsWith('demo-');
-  const hodApprover = live && isHod(user) && user.departmentId !== null;
+  const hodApprover = live && actsAsHod(user) && user.departmentId !== null;
   const executiveApprover = live && isExecutiveRole(user);
   const approvals =
     (hodApprover || executiveApprover) &&
@@ -199,11 +199,7 @@ function LeaveRecords({
               r.employee.id === user?.employeeId) ||
             (hodApprover && r.department.id !== user?.departmentId) ||
             (approvalFilter === 'PENDING' &&
-              (r.status !== 'PENDING' ||
-                (hodApprover && r.pendingRole !== 'HOD') ||
-                (executiveApprover &&
-                  r.pendingRole !== user?.role &&
-                  !user?.permissions.includes('leave.approve.all')))),
+              (r.status !== 'PENDING' || !r.canDecide)),
         )
       )
         throw new Error(
@@ -227,8 +223,6 @@ function LeaveRecords({
     queryFn: async () => {
       const { meta } = await fetchOnDutyRequests({
         view: 'approvals-queue',
-        // Executives sanction what the HOD has already recommended.
-        status: isExecutiveRole(user) ? 'RECOMMENDED' : 'PENDING',
         pageSize: 1,
       });
       if (!Number.isSafeInteger(meta?.total) || meta.total < 0)
@@ -349,6 +343,9 @@ function LeaveRecords({
     }
     return true;
   });
+  const openApply = () => {
+    if (types.isSuccess && activeTypes.length > 0) setApply(true);
+  };
   const records = tab === 'approvals' && approvals ? queue : mine;
   const personal = tab !== 'approvals' || !approvals;
   const visibleRecords = (records.data ?? []).filter((request) => {
@@ -496,7 +493,7 @@ function LeaveRecords({
               onPress={() => {
                 setPersonalSection('apply');
                 setTab('mine');
-                if (types.isSuccess && activeTypes.length > 0) setApply(true);
+                openApply();
               }}
             >
               Apply for leave
@@ -678,7 +675,10 @@ function LeaveRecords({
                       { value: 'requests', label: 'My Requests' },
                     ]}
                     value={personalSection}
-                    onChange={setPersonalSection}
+                    onChange={(section) => {
+                      setPersonalSection(section);
+                      if (section === 'apply') openApply();
+                    }}
                   />
                   {personalSection !== 'apply' && (
                     <View style={styles.balanceSection}>
@@ -848,6 +848,19 @@ function LeaveRecords({
                       No active leave types are available.
                     </Text>
                   )}
+
+                  {personalSection === 'apply' && types.isPending && (
+                    <Skeleton label="Loading leave types" />
+                  )}
+
+                  {personalSection === 'apply' &&
+                    types.isSuccess &&
+                    activeTypes.length > 0 && (
+                      <Text style={styles.subtitle}>
+                        Use “Apply for leave” above to start a request, then
+                        follow it in My Requests.
+                      </Text>
+                    )}
 
                   {personalSection === 'requests' && (
                     <View style={styles.requestHeading}>

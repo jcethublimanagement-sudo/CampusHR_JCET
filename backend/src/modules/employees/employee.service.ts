@@ -2,6 +2,7 @@ import { HttpError } from '../../common/http-error.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { Access } from '../auth/auth.service.js';
 import { hasFullAccess } from '../auth/permissions.js';
+import type { LoginEmailNotice } from '../email/password-notice.js';
 import { PROTECTED_ROLES } from '../users/users.service.js';
 import {
   recordChanged,
@@ -19,6 +20,12 @@ import {
 } from './employee.schema.js';
 
 const notFound = () => new HttpError(404, 'NOT_FOUND', 'Employee not found.');
+const loginEmailTaken = () =>
+  new HttpError(
+    409,
+    'ALREADY_EXISTS',
+    'Another login already uses this email.',
+  );
 
 /**
  * Records the user may see at their scope; null when none (a department or own
@@ -92,7 +99,10 @@ const toServiceEventDto = (
 
 const toDate = (date: string) => new Date(`${date}T00:00:00Z`);
 
-export function createEmployeeService(repo: EmployeeRepository) {
+export function createEmployeeService(
+  repo: EmployeeRepository,
+  tellLoginEmailChanged?: LoginEmailNotice,
+) {
   async function findVisible(access: Access, id: string) {
     const scope = employeeScope(access);
     const employee = scope && (await repo.findOne({ AND: [scope, { id }] }));
@@ -156,6 +166,36 @@ export function createEmployeeService(repo: EmployeeRepository) {
             : 'This employee ID is already taken.',
       );
     }
+  }
+
+  /**
+   * Whether saving this staff email also moves the login. Its password can be
+   * reset from there, so this follows the same rule as changing the login
+   * itself. A login may already differ from the staff record; saving the record
+   * repairs that, but never blocks an edit that leaves the email alone.
+   */
+  async function shouldMoveLogin(
+    access: Access,
+    before: EmployeeRecord,
+    email: string,
+  ) {
+    const isNewEmail = email !== before.email;
+    const login = await repo.login(before.id);
+    if (!login) return isNewEmail;
+    if (PROTECTED_ROLES.includes(login.role) && !hasFullAccess(access.role)) {
+      if (!isNewEmail) return false;
+      throw new HttpError(
+        403,
+        'FORBIDDEN',
+        `Only the Principal or a Super Admin can change the email of someone with a ${login.role} login.`,
+      );
+    }
+    if (login.email === email) return false;
+    if (await repo.isLoginEmailTaken(email, before.id)) {
+      if (!isNewEmail) return false;
+      throw loginEmailTaken();
+    }
+    return true;
   }
 
   function assertStaffDates(...args: Parameters<typeof staffDatesError>) {
@@ -272,20 +312,33 @@ export function createEmployeeService(repo: EmployeeRepository) {
         ...input,
       });
       await assertReferences(input, id);
-      const updated = await repo.update(
-        before,
-        {
-          ...rest,
-          ...toStaffDateColumns(input),
-          ...(joiningDate ? { joiningDate: toDate(joiningDate) } : {}),
-        },
-        { actorUserId: access.userId, action: 'employee.update', ip },
-        {
-          effectiveDate: effectiveDate ? toDate(effectiveDate) : undefined,
-          orderRef,
-          correction,
-        },
-      );
+      const movesLogin =
+        input.email !== undefined &&
+        (await shouldMoveLogin(access, before, input.email));
+      const { updated, oldLoginEmail } = await repo
+        .update(
+          before,
+          {
+            ...rest,
+            ...toStaffDateColumns(input),
+            ...(joiningDate ? { joiningDate: toDate(joiningDate) } : {}),
+          },
+          { actorUserId: access.userId, action: 'employee.update', ip },
+          {
+            effectiveDate: effectiveDate ? toDate(effectiveDate) : undefined,
+            orderRef,
+            correction,
+          },
+          movesLogin ? input.email : undefined,
+        )
+        .catch((error: unknown) => {
+          // Someone else took the email after the checks above.
+          if (movesLogin && (error as { code?: string }).code === 'P2002') {
+            throw loginEmailTaken();
+          }
+          throw error;
+        });
+      if (oldLoginEmail) tellLoginEmailChanged?.(oldLoginEmail);
       return toEmployeeDto(access, updated);
     },
 
@@ -298,7 +351,7 @@ export function createEmployeeService(repo: EmployeeRepository) {
           'You can’t archive your own record.',
         );
       }
-      const role = await repo.loginRole(id);
+      const role = (await repo.login(id))?.role;
       if (
         role &&
         PROTECTED_ROLES.includes(role) &&

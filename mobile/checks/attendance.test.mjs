@@ -54,6 +54,48 @@ test('HOD personal month and request list always send their employee filter and 
     15,
   );
 });
+test('on duty and worked-out days without an id load, but on duty cannot be requested', async () => {
+  for (const change of [
+    { status: 'ON_DUTY' },
+    { status: 'ABSENT', id: null, source: null, checkIn: null, checkOut: null },
+    {
+      status: 'NOT_PUNCHED',
+      id: null,
+      source: null,
+      checkIn: null,
+      checkOut: null,
+    },
+  ]) {
+    const record = { ...fixture.record, ...change };
+    handler = async () =>
+      globalThis.Response.json({ data: [record], meta: fixture.meta });
+    const [day] = await api.getAttendanceHistory(
+      attendanceUser,
+      'real',
+      '2026-10',
+    );
+    assert.equal(day.status, change.status);
+  }
+  assert.equal(api.requestableStatuses.includes('ON_DUTY'), false);
+});
+test('attendance reads and punches ask for every status and worked-out day', async () => {
+  const date = '2026-10-21';
+  await api.getAttendanceToday(attendanceUser, 'real', date);
+  await api.getAttendanceHistory(attendanceUser, 'real', '2026-10');
+  // Only the request matters here, not whether the fixture confirms it.
+  await api
+    .punchAttendance(attendanceUser, 'real', 'CHECK_IN', date)
+    .catch(() => {});
+  assert.equal(calls.length, 3);
+  for (const { path } of calls)
+    assert.equal(
+      new globalThis.URL(path, 'https://test.invalid').searchParams.get(
+        'workedOut',
+      ),
+      'true',
+      path,
+    );
+});
 test('no employee, demo, missing permission and signed-out callers never call attendance endpoints', async () => {
   for (const [user, token] of [
     [null, null],
@@ -108,7 +150,7 @@ test('foreign records, wrong month/date/page and malformed responses are refused
 test('null today and empty history are real empty states, not absence', async () => {
   handler = async (path) =>
     globalThis.Response.json(
-      path === '/attendance/today'
+      path.startsWith('/attendance/today')
         ? { data: null }
         : { data: [], meta: { ...fixture.meta, total: 0 } },
     );
@@ -263,12 +305,14 @@ test('department correction queues and decisions verify scope, status, and missi
       'attendance_correction.approve.department',
     ],
   };
+  const colleagueId = '99999999-9999-4999-8999-999999999999';
   const correction = {
     ...fixture.correction,
+    employeeId: colleagueId,
     attendanceId: null,
     reviewedAt: null,
     employee: {
-      id: fixture.correction.employeeId,
+      id: colleagueId,
       employeeCode: 'TEST-FACULTY',
       firstName: 'Test',
       lastName: 'Faculty',
@@ -330,4 +374,132 @@ test('department correction queues and decisions verify scope, status, and missi
     /unavailable/,
   );
   assert.equal(calls.length, 5);
+});
+
+test('HR Admin and the Principal review every department, but never their own request', async () => {
+  const colleagueId = '99999999-9999-4999-8999-999999999999';
+  const correction = {
+    ...fixture.correction,
+    employeeId: colleagueId,
+    attendanceId: null,
+    reviewedAt: null,
+    employee: {
+      id: colleagueId,
+      employeeCode: 'TEST-FACULTY',
+      firstName: 'Test',
+      lastName: 'Faculty',
+      departmentId: 7,
+      department: { name: 'Another Department' },
+    },
+  };
+  handler = async (path) =>
+    globalThis.Response.json(
+      path.startsWith('/attendance/corrections?')
+        ? { data: [correction], meta: fixture.meta }
+        : { data: { ...correction, status: 'APPROVED' } },
+    );
+  const grant = 'attendance_correction.approve.all';
+  for (const reviewer of [
+    { ...attendanceUser, role: 'HR Admin', permissions: [grant] },
+    { ...attendanceUser, role: 'Principal', permissions: [grant] },
+    {
+      ...attendanceUser,
+      role: 'Super Admin',
+      employeeId: null,
+      departmentId: null,
+      permissions: [grant],
+    },
+  ]) {
+    assert.equal(api.canReviewDepartmentCorrections(reviewer, 'real'), true);
+    const queue = await api.getDepartmentCorrections(
+      reviewer,
+      'real',
+      'PENDING',
+    );
+    assert.equal(queue.data.length, 1);
+    const decided = await api.decideDepartmentCorrection(
+      reviewer,
+      'real',
+      correction,
+      'APPROVED',
+      '',
+    );
+    assert.equal(decided.status, 'APPROVED');
+  }
+  const hr = { ...attendanceUser, role: 'HR Admin', permissions: [grant] };
+  assert.equal(api.canReviewDepartmentCorrections(hr, 'demo-token'), false);
+  assert.equal(api.canReviewDepartmentCorrections(hr, null), false);
+  const before = calls.length;
+  await assert.rejects(
+    api.decideDepartmentCorrection(
+      { ...hr, employeeId: colleagueId },
+      'real',
+      correction,
+      'APPROVED',
+      '',
+    ),
+    /Someone else must decide/,
+  );
+  await assert.rejects(
+    api.decideDepartmentCorrection(
+      hr,
+      'real',
+      { ...correction, canDecide: false },
+      'APPROVED',
+      '',
+    ),
+    /Someone else must decide/,
+  );
+  assert.equal(calls.length, before);
+});
+
+test('the stored day sent with a correction is used, so an Acting HOD sees the teacher and not themselves', async () => {
+  const colleagueId = '99999999-9999-4999-8999-999999999999';
+  const actingHod = {
+    ...attendanceUser,
+    role: 'Faculty',
+    actingHod: true,
+    permissions: [
+      'attendance.read.own',
+      'attendance_correction.approve.department',
+    ],
+  };
+  const correction = (attendance) => ({
+    ...fixture.correction,
+    employeeId: colleagueId,
+    attendanceId: null,
+    reviewedAt: null,
+    employee: {
+      id: colleagueId,
+      employeeCode: 'TEST-FACULTY',
+      firstName: 'Test',
+      lastName: 'Faculty',
+      departmentId: actingHod.departmentId,
+      department: { name: 'Test Department' },
+    },
+    attendance,
+  });
+  const late = {
+    status: 'LATE',
+    checkIn: '2026-10-21T04:30:00.000Z',
+    checkOut: null,
+  };
+  for (const stored of [late, null]) {
+    handler = async () =>
+      globalThis.Response.json({
+        data: [correction(stored)],
+        meta: fixture.meta,
+      });
+    const { data } = await api.getDepartmentCorrections(
+      actingHod,
+      'real',
+      'PENDING',
+    );
+    const before = calls.length;
+    assert.deepEqual(
+      await api.getCorrectionAttendance(actingHod, 'real', data[0]),
+      stored,
+    );
+    assert.equal(calls.length, before, 'no second attendance request');
+  }
 });

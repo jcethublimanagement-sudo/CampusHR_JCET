@@ -291,6 +291,32 @@ describe('substitution (PostgreSQL)', () => {
       }),
     );
 
+    // Two HODs choosing Ravi at once: the second save looks again.
+    const { createSubstitutionRepository } =
+      await import('../../src/modules/substitution/substitution.repository.js');
+    const user = await t.prisma.user.findFirstOrThrow({
+      where: { employeeId: hod.id },
+    });
+    const clashing = await t.prisma.timetableEntry.findFirstOrThrow({
+      where: { facultyId: kiran.id },
+    });
+    await assert.rejects(
+      createSubstitutionRepository(t.prisma).create(
+        {
+          leaveRequestId: leaveId,
+          timetableEntryId: clashing.id,
+          date: monday,
+          kind: 'SUBSTITUTE',
+          substituteId: ravi.id,
+          assignedByUserId: user.id,
+        },
+        clashing,
+        clashing.facultyId,
+        { actorUserId: user.id, action: 'substitution.assign' },
+      ),
+      { status: 400, code: 'NOT_AVAILABLE' },
+    );
+
     const lab = { timetableEntryId: ids.labEntry, substituteId: null };
     assert.equal((await assign(hod, lab)).status, 400, 'needs a note');
     const selfStudy = await assign(hod, {
@@ -340,9 +366,12 @@ describe('substitution (PostgreSQL)', () => {
       (await t.request('GET', '/substitution/mine', ravi.token)).data.length,
       0,
     );
+    const [note] = (await t.request('GET', '/notifications', ravi.token)).data;
+    assert.equal(note.kind, 'substitution.removed');
+    assert.ok(note.body.includes(DATE));
   });
 
-  test('a long leave skips Sundays and holidays, college-wide entries first', async () => {
+  test('a long leave skips Sundays and the holidays that apply to the teacher', async () => {
     // 2034-06-05 is a Monday.
     const year = await t.prisma.academicYear.create({
       data: {
@@ -355,6 +384,7 @@ describe('substitution (PostgreSQL)', () => {
       date: string,
       dayType: 'PUBLIC_HOLIDAY' | 'WORKING_DAY' | 'SPECIAL_WORKING_DAY',
       departmentId: number | null = null,
+      appliesToEmployeeType: 'ALL' | 'NON_TEACHING' = 'ALL',
     ) =>
       t.prisma.calendarDay.create({
         data: {
@@ -363,14 +393,19 @@ describe('substitution (PostgreSQL)', () => {
           dayType,
           isWorkingDay: dayType !== 'PUBLIC_HOLIDAY',
           departmentId,
+          appliesToEmployeeType,
         },
       });
     const cse = await t.department('CSE');
     await entry('2034-06-05', 'PUBLIC_HOLIDAY');
-    // The college-wide entry decides when a department has its own as well.
+    // The department's own entry decides over the college-wide one, as it does
+    // for leave and attendance.
     await entry('2034-06-06', 'PUBLIC_HOLIDAY', cse);
     await entry('2034-06-06', 'WORKING_DAY');
     await entry('2034-06-11', 'SPECIAL_WORKING_DAY'); // a Sunday
+    // Classes run on days off that are only for others.
+    await entry('2034-06-12', 'PUBLIC_HOLIDAY', null, 'NON_TEACHING');
+    await entry('2034-06-13', 'PUBLIC_HOLIDAY', await t.department('ECE'));
     const type = await t.prisma.leaveType.findUniqueOrThrow({
       where: { code: 'SBL' },
     });
@@ -397,7 +432,6 @@ describe('substitution (PostgreSQL)', () => {
       assert.deepEqual(
         detail.data.classes.map((c: { date: string }) => c.date),
         [
-          '2034-06-06',
           '2034-06-12',
           '2034-06-12',
           '2034-06-13',

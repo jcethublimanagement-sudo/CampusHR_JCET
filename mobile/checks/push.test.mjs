@@ -172,6 +172,17 @@ test('permission refusal and foreground revocation remove server registration wi
   await flush();
   assert.equal(shown.at(-1).status, 'denied');
 });
+test('push switched off on the server never asks for permission or saves the preference', async () => {
+  handler = async () =>
+    globalThis.Response.json({ data: { enabled: false, projectId: null } });
+  start();
+  await sync.enable();
+  assert.equal(shown.at(-1).status, 'unsupported');
+  assert.match(shown.at(-1).message, /not available yet/);
+  assert.equal(persisted, false);
+  assert.ok(!calls.some(([name]) => name === 'permission'));
+  assert.ok(!calls.some(([name, value]) => name === 'device' && value));
+});
 test('project mismatch refuses token registration and can be retried', async () => {
   handler = async () =>
     globalThis.Response.json({

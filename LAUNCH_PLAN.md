@@ -340,7 +340,7 @@ Expected: FAIL (`eas.build.production` undefined / Railway URL present).
 - [ ] **Step 3: Update `mobile/eas.json` and `mobile/.env.example`**
 
 - Remove `EXPO_PUBLIC_SOCKET_URL` from `mobile/.env.example` and `mobile/eas.json`.
-- Point `staging` / `staging-apk` `EXPO_PUBLIC_API_URL` to `https://campushr-jcet.vercel.app/api/v1` (or your chosen custom domain once bound in Task 9) and add `production` (AAB/Play or internal store) + `production-apk` (direct signed institutional APK, `"buildType": "apk"`, `"APP_VARIANT": "production"`).
+- Point `staging` / `staging-apk` `EXPO_PUBLIC_API_URL` to `https://campushr-jcet-rust.vercel.app/api/v1` (or your chosen custom domain once bound in Task 9) and add `production` (AAB/Play or internal store) + `production-apk` (direct signed institutional APK, `"buildType": "apk"`, `"APP_VARIANT": "production"`).
 
 - [ ] **Step 4: Run mobile test suite to verify it passes**
 
@@ -445,7 +445,7 @@ gh pr create --base main --title "release: close post-Vercel regressions, test g
   Configure all of the following for the **`Production`** environment (`vercel env add <NAME> production`):
   - `DATABASE_URL` = Railway PostgreSQL **public TCP proxy** URL (`postgresql://...proxy.rlwy.net:...`)
   - `JWT_ACCESS_SECRET` = fresh 64-hex-char secret (`node -p "require('node:crypto').randomBytes(32).toString('hex')"`)
-  - `CORS_ORIGIN` = exact production HTTPS origin (e.g., `https://campushr-jcet.vercel.app` or `https://hr.jcethbl.edu.in`, no trailing slash)
+  - `CORS_ORIGIN` = exact production HTTPS origin (e.g., `https://campushr-jcet-rust.vercel.app` or `https://hr.jcethbl.edu.in`, no trailing slash)
   - `VITE_API_URL` = `/api/v1`
   - `RESEND_API_KEY` = live Resend API key
   - `RESEND_FROM` = verified JCET sender (e.g., `CampusHR JCET <noreply@jcethbl.edu.in>`)

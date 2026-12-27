@@ -29,6 +29,7 @@ export function createTimetableRouter(
 ) {
   const canRead = requirePermission(auth, 'timetable.read');
   const canManage = requirePermission(auth, 'timetable.manage');
+  const canSwap = requirePermission(auth, 'substitution.read');
   return Router()
     .get('/periods', ...canRead, async (_req, res) => {
       res.json({ data: await timetable.periods() });
@@ -49,7 +50,12 @@ export function createTimetableRouter(
     })
     .post('/rooms', ...canManage, async (req, res) => {
       const input = parse(roomInputSchema, req.body);
-      res.status(201).json({ data: await timetable.createRoom(input) });
+      res
+        .status(201)
+        .json({ data: await timetable.createRoom(access(res), input) });
+    })
+    .get('/swap-options', ...canSwap, async (_req, res) => {
+      res.json({ data: await timetable.swapOptions(access(res)) });
     })
     .get('/entries', ...canRead, async (req, res) => {
       const query = parse(entryListSchema, req.query);

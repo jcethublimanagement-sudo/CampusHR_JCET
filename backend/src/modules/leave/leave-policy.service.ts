@@ -1,3 +1,4 @@
+import { campusDay } from '../../common/campus-time.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
 import { hasFullAccess } from '../auth/permissions.js';
@@ -242,7 +243,7 @@ export function createLeavePolicyService(
         );
       }
 
-      const year = policyYear ?? String(new Date().getUTCFullYear());
+      const year = policyYear ?? String(campusDay().getUTCFullYear());
       const policies = await policyRepo.findPolicies({
         policyYear: year,
         active: true,
@@ -509,7 +510,7 @@ export function createLeavePolicyService(
       resolvedPolicy?: LeavePolicyRecord,
     ): Promise<ComputedLeaveBalance> {
       const employee = await resolveEmployee(employeeId);
-      const year = policyYear ?? String(new Date().getUTCFullYear());
+      const year = policyYear ?? String(campusDay().getUTCFullYear());
       const numYear = parseInt(year.slice(0, 4), 10);
 
       // Find applicable policy
@@ -607,6 +608,36 @@ export function createLeavePolicyService(
         ) {
           throw policyNotApproved(
             `This person has no approved ${input.leaveCode} policy for ${input.policyYear}. Set up and approve the policy first.`,
+          );
+        }
+      }
+      if (
+        !policy &&
+        (await policyRepo.findPolicies({ policyYear: input.policyYear }))
+          .length === 0
+      ) {
+        throw invalid(`There are no leave policies for ${input.policyYear}.`);
+      }
+      if (
+        policy &&
+        (input.adjustmentType === 'DEBIT' || input.adjustmentType === 'LAPSE')
+      ) {
+        const { remaining, adjustments } = await this.calculateEmployeeBalance(
+          access,
+          employee.id,
+          input.leaveCode,
+          input.policyYear,
+          policy,
+        );
+        // A wrong credit can be taken back even after it was used.
+        if (
+          remaining !== null &&
+          input.days > Math.max(remaining, adjustments)
+        ) {
+          throw new HttpError(
+            400,
+            'INSUFFICIENT_BALANCE',
+            `Only ${Math.max(0, Math.round(remaining * 100) / 100)} days of ${input.leaveCode} are left in ${input.policyYear}.`,
           );
         }
       }

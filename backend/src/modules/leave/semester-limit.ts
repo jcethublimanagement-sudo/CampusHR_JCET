@@ -5,12 +5,62 @@ import { DEFAULT_ON_DUTY_LEAVE_MAPPING } from '../on-duty/on-duty.schema.js';
 /** JCET gives 6 OOD and 6 ODE a semester (12 a year). */
 export const SEMESTER_LIMIT: Record<string, number> = { OOD: 6, ODE: 6 };
 
+const live = {
+  leave: ['PENDING', 'APPROVED'],
+  onDuty: ['PENDING', 'RECOMMENDED', 'APPROVED'],
+} as const;
+
+/**
+ * Refuses dates one person already has on record as leave or as On Duty: a
+ * day cannot be both. On Duty takes the whole day, so a half day of leave
+ * counts too. Run inside the transaction that saves the request or approves
+ * it; `whose` starts the message, for the applicant or for the approver.
+ */
+export async function assertNoOtherRecord(
+  tx: Prisma.TransactionClient,
+  employeeId: string,
+  against: 'leave' | 'onDuty',
+  { start, end }: { start: Date; end: Date },
+  whose: 'You already have' | 'This person also has',
+) {
+  const query = {
+    where: {
+      employeeId,
+      startDate: { lte: end },
+      endDate: { gte: start },
+    },
+    select: { startDate: true, endDate: true },
+  };
+  const found =
+    against === 'leave'
+      ? await tx.leaveRequest.findFirst({
+          ...query,
+          where: { ...query.where, status: { in: [...live.leave] } },
+        })
+      : await tx.onDutyRequest.findFirst({
+          ...query,
+          where: { ...query.where, status: { in: [...live.onDuty] } },
+        });
+  if (!found) return;
+  const [from, to] = [found.startDate, found.endDate].map((date) =>
+    date.toISOString().slice(0, 10),
+  );
+  throw new HttpError(
+    409,
+    'OVERLAP',
+    `${whose} ${against === 'leave' ? 'leave' : 'an On-Duty request'} from ${from} to ${to}.${
+      whose === 'This person also has'
+        ? ' One of the two must be rejected or cancelled first.'
+        : ''
+    }`,
+  );
+}
+
 /**
  * Refuses days that would pass the semester limit. Leave requests and On Duty
- * requests record the same duty, so both count, and a date can only be used
- * once. A date belongs to the latest semester starting on or before it. Run
- * inside the transaction that saves the request, so two at once cannot both
- * pass.
+ * requests record the same duty, so both count. A date belongs to the latest
+ * semester starting on or before it. Run inside the transaction that saves the
+ * request, so two at once cannot both pass.
  */
 export async function assertSemesterLimit(
   tx: Prisma.TransactionClient,
@@ -57,35 +107,6 @@ export async function assertSemesterLimit(
       `${next.name} starts on ${next.startDate.toISOString().slice(0, 10)}. Send one request for each semester.`,
     );
   }
-  const sameDates = {
-    employeeId,
-    startDate: { lte: end },
-    endDate: { gte: start },
-  };
-  // One query at a time: a transaction has a single connection.
-  const recorded =
-    (await tx.onDutyRequest.findFirst({
-      where: {
-        ...sameDates,
-        status: { in: ['PENDING', 'RECOMMENDED', 'APPROVED'] },
-      },
-      select: { id: true },
-    })) ??
-    (await tx.leaveRequest.findFirst({
-      where: {
-        ...sameDates,
-        status: { in: ['PENDING', 'APPROVED'] },
-        leaveType: { code: { in: Object.keys(SEMESTER_LIMIT) } },
-      },
-      select: { id: true },
-    }));
-  if (recorded) {
-    throw new HttpError(
-      409,
-      'OVERLAP',
-      'You already have a leave or On Duty request for official duty on these dates.',
-    );
-  }
   const startDate = {
     gte: semester.startDate,
     ...(next ? { lt: next.startDate } : {}),
@@ -97,7 +118,7 @@ export async function assertSemesterLimit(
     where: {
       employeeId,
       startDate,
-      status: { in: ['PENDING', 'APPROVED'] },
+      status: { in: [...live.leave] },
       leaveType: { code },
     },
     _sum: { days: true },
@@ -106,7 +127,7 @@ export async function assertSemesterLimit(
     where: {
       employeeId,
       startDate,
-      status: { in: ['PENDING', 'RECOMMENDED', 'APPROVED'] },
+      status: { in: [...live.onDuty] },
       category: { in: categories },
     },
     _sum: { totalDays: true },

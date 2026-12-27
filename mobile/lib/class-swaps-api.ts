@@ -53,7 +53,7 @@ export interface DepartmentSlotOption {
 
 export const CLASS_SWAP_STATUS_LABELS: Record<ClassSwapStatus, string> = {
   PENDING_PEER: 'Awaiting Colleague',
-  PENDING_HOD: 'Awaiting HOD',
+  PENDING_HOD: 'Awaiting Approval',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
   CANCELLED: 'Cancelled',
@@ -78,11 +78,10 @@ export async function listClassSwaps(): Promise<ClassSwapItem[]> {
   );
 }
 
-export async function listDepartmentTimetableSlots(
-  departmentId?: number | null,
-): Promise<DepartmentSlotOption[]> {
-  const qs = departmentId ? `?departmentId=${departmentId}` : '';
-  const res = await apiFetch(`/timetable/entries${qs}`);
+export async function listDepartmentTimetableSlots(): Promise<
+  DepartmentSlotOption[]
+> {
+  const res = await apiFetch('/timetable/swap-options');
   return (
     (await parseJson<DepartmentSlotOption[]>(
       res,

@@ -103,7 +103,7 @@ function createMemoryHelpdeskRepo(): HelpdeskRepository {
       return { ...updated, comments: [...list], commentCount: list.length };
     },
 
-    async addComment(data) {
+    async addComment(data, { reopen }) {
       const list = comments.get(data.ticketId) ?? [];
       const comment: HelpdeskCommentRecord = {
         id: `comment-${list.length + 1}`,
@@ -116,7 +116,11 @@ function createMemoryHelpdeskRepo(): HelpdeskRepository {
       };
       list.push(comment);
       comments.set(data.ticketId, list);
-      return comment;
+      const ticket = tickets.get(data.ticketId)!;
+      const isReopened = reopen && ticket.status === 'RESOLVED';
+      if (isReopened)
+        tickets.set(ticket.id, { ...ticket, status: 'OPEN', resolvedAt: null });
+      return { comment, isReopened };
     },
 
     async userExists(userId) {

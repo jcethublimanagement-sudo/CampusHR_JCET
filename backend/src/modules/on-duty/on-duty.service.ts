@@ -1,5 +1,6 @@
 import { HttpError } from '../../common/http-error.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { hasHodReviewer } from '../departments/acting-hod.js';
 import type { Access } from '../auth/auth.service.js';
 import type { Notifier } from '../notifications/notifications.service.js';
 import {
@@ -21,7 +22,10 @@ import type {
   OnDutyRepository,
 } from './on-duty.repository.js';
 import { isWriteConflict } from '../../common/write-conflict.js';
-import { assertSemesterLimit } from '../leave/semester-limit.js';
+import {
+  assertNoOtherRecord,
+  assertSemesterLimit,
+} from '../leave/semester-limit.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ON_DUTY_SPAN_DAYS = 366;
@@ -58,12 +62,16 @@ export function calculateWorkingDays(
   return { totalDays: dates.length, dates };
 }
 
+/** How the reader may decide a request now; null when it is not their turn. */
+export type ReviewAs = 'RECOMMEND' | 'APPROVE' | null;
+type ReviewableRecord = OnDutyRecord & { reviewAs: ReviewAs };
+
 export interface OnDutyService {
   list(
     access: Access,
     rawQuery: QueryOnDutyInput,
   ): Promise<{
-    data: OnDutyRecord[];
+    data: ReviewableRecord[];
     metrics: OnDutyMetrics;
     meta: {
       page: number;
@@ -71,19 +79,20 @@ export interface OnDutyService {
       total: number;
     };
   }>;
-  getById(access: Access, id: string): Promise<OnDutyRecord>;
+  getById(access: Access, id: string): Promise<ReviewableRecord>;
   apply(access: Access, rawInput: CreateOnDutyInput): Promise<OnDutyRecord>;
   review(
     access: Access,
     id: string,
     rawInput: ReviewOnDutyInput,
+    ip?: string,
   ): Promise<OnDutyRecord>;
   uploadCertificate(
     access: Access,
     id: string,
     rawInput: UploadCertificateInput,
   ): Promise<OnDutyRecord>;
-  cancel(access: Access, id: string): Promise<OnDutyRecord>;
+  cancel(access: Access, id: string, ip?: string): Promise<OnDutyRecord>;
 }
 
 export interface OnDutyCalendarChecker {
@@ -123,16 +132,125 @@ export function createOnDutyService(
     );
     return { totalDays: dates.length, dates };
   }
+  /** Who takes the HOD step, and the HODs whose own requests skip it. */
+  const loadHods = async (departmentId?: number) => {
+    const [reviewers, heads] = await Promise.all([
+      repo.hodReviewers(departmentId),
+      repo.headIds(departmentId),
+    ]);
+    return { reviewers, heads };
+  };
+  type Hods = Awaited<ReturnType<typeof loadHods>>;
+
+  /** An Acting HOD must not decide for the HOD who appointed them. */
+  const hasHodStep = (
+    { reviewers, heads }: Hods,
+    departmentId: number,
+    employeeId: string,
+  ) =>
+    !heads.includes(employeeId) &&
+    hasHodReviewer(reviewers, departmentId, employeeId);
+
+  /**
+   * After the HOD step, which only the Principal may skip, unless the
+   * department has nobody to take it.
+   */
+  const awaitsHod = (access: Access, request: OnDutyRecord, hods: Hods) =>
+    request.status === 'PENDING' &&
+    access.role !== 'Principal' &&
+    !(
+      access.actingHod && access.departmentId === request.employee.departmentId
+    ) &&
+    hasHodStep(hods, request.employee.departmentId, request.employeeId);
+
+  /** Adds `reviewAs`, so the apps show only decisions the server accepts. */
+  async function withReviewAs(
+    access: Access,
+    rows: OnDutyRecord[],
+  ): Promise<ReviewableRecord[]> {
+    const canDecide = access.scope === 'all' || access.scope === 'department';
+    const hods =
+      canDecide && rows.some(({ status }) => status === 'PENDING')
+        ? await loadHods()
+        : { reviewers: [], heads: [] };
+    const reviewAs = (request: OnDutyRecord): ReviewAs => {
+      if (
+        !canDecide ||
+        request.employeeId === access.employeeId ||
+        !['PENDING', 'RECOMMENDED'].includes(request.status)
+      )
+        return null;
+      if (access.scope === 'department')
+        return request.status === 'PENDING' &&
+          !hods.heads.includes(request.employeeId)
+          ? 'RECOMMEND'
+          : null;
+      return awaitsHod(access, request, hods) ? null : 'APPROVE';
+    };
+    return rows.map((row) => ({ ...row, reviewAs: reviewAs(row) }));
+  }
+
+  /**
+   * What waits for this reviewer. The Principal may also decide before the
+   * HOD does, but those requests are not waiting for them.
+   */
+  async function queueWhere(
+    access: Access,
+  ): Promise<Prisma.OnDutyRequestWhereInput> {
+    const notOwn = access.employeeId
+      ? { NOT: { employeeId: access.employeeId } }
+      : {};
+    const { reviewers, heads } = await loadHods();
+    if (access.scope !== 'all')
+      return { ...notOwn, status: 'PENDING', employeeId: { notIn: heads } };
+    const applicants: Prisma.EmployeeWhereInput[] = [
+      { departmentId: { notIn: reviewers.map((r) => r.departmentId) } },
+      { id: { in: heads } },
+      // The only reviewer cannot decide their own request.
+      {
+        id: {
+          in: reviewers
+            .filter(
+              (r) => !hasHodReviewer(reviewers, r.departmentId, r.employeeId),
+            )
+            .map((r) => r.employeeId),
+        },
+      },
+    ];
+    return {
+      ...notOwn,
+      OR: [
+        { status: 'RECOMMENDED' },
+        { status: 'PENDING', employee: { OR: applicants } },
+      ],
+    };
+  }
+
   async function transition(
     request: OnDutyRecord,
     data: Parameters<OnDutyRepository['transition']>[2],
-    attendance?: Parameters<OnDutyRepository['transition']>[3],
+    audit: Parameters<OnDutyRepository['transition']>[3],
+    attendance?: Parameters<OnDutyRepository['transition']>[4],
   ) {
     const updated = await repo.transition(
       request.id,
       request.status,
       data,
+      audit,
       attendance,
+      data.status === 'RECOMMENDED' || data.status === 'APPROVED'
+        ? {
+            employeeId: request.employeeId,
+            run: (tx) =>
+              assertNoOtherRecord(
+                tx,
+                request.employeeId,
+                'leave',
+                { start: request.startDate, end: request.endDate },
+                'This person also has',
+              ),
+          }
+        : undefined,
     );
     if (!updated) {
       throw new HttpError(
@@ -213,6 +331,7 @@ export function createOnDutyService(
       const where: Prisma.OnDutyRequestWhereInput = {
         AND: [
           scopedWhere,
+          query.view === 'approvals-queue' ? await queueWhere(access) : {},
           query.status ? { status: query.status } : {},
           query.category ? { category: query.category } : {},
           query.startDate
@@ -233,7 +352,7 @@ export function createOnDutyService(
       ]);
 
       return {
-        data: paged.rows,
+        data: await withReviewAs(access, paged.rows),
         metrics,
         meta: {
           page: query.page,
@@ -268,7 +387,7 @@ export function createOnDutyService(
         );
       }
 
-      return request;
+      return (await withReviewAs(access, [request]))[0]!;
     },
 
     async apply(access, rawInput) {
@@ -310,12 +429,17 @@ export function createOnDutyService(
         );
       }
 
-      // A request with no HOD above it (the HOD's own, or a department
-      // without one) goes straight to the Principal instead of waiting forever;
+      // A request with no HOD above it (the HOD's or Acting HOD's own, or a
+      // department without one) goes straight to the Principal instead of waiting forever;
       // the Principal's own goes to the Super Admin.
       const needsHod =
         access.role !== 'Principal' &&
-        (await repo.hasHodReviewer(employee.departmentId, employee.id));
+        !access.actingHod &&
+        hasHodStep(
+          await loadHods(employee.departmentId),
+          employee.departmentId,
+          employee.id,
+        );
       const startDate = new Date(`${input.startDate}T00:00:00Z`);
       const data = {
         employee: { connect: { id: access.employeeId } },
@@ -331,14 +455,24 @@ export function createOnDutyService(
         attachmentName: input.attachmentName,
       } satisfies Parameters<typeof repo.create>[0];
       const created = await repo
-        .create(data, (tx) =>
-          assertSemesterLimit(
+        .create(data, async (tx) => {
+          const dates = { start: startDate, end: data.endDate };
+          for (const kind of ['onDuty', 'leave'] as const) {
+            await assertNoOtherRecord(
+              tx,
+              employee.id,
+              kind,
+              dates,
+              'You already have',
+            );
+          }
+          await assertSemesterLimit(
             tx,
             employee.id,
             { category: input.category },
-            { start: startDate, end: data.endDate, days: totalDays },
-          ),
-        )
+            { ...dates, days: totalDays },
+          );
+        })
         .catch((error: unknown) => {
           if (!isWriteConflict(error)) throw error;
           throw new HttpError(
@@ -350,29 +484,32 @@ export function createOnDutyService(
 
       // Notify leadership of application
       if (notifier) {
-        notifier
-          .notifyRole(
-            needsHod
-              ? 'HOD'
-              : access.role === 'Principal'
-                ? 'Super Admin'
-                : 'Principal',
-            needsHod ? employee.departmentId : null,
-            {
-              kind: 'on_duty_applied',
-              title: 'New On-Duty Application',
-              body: `${employee.firstName} ${employee.lastName} applied for On-Duty: ${input.title} (${totalDays} ${totalDays === 1 ? 'day' : 'days'}).`,
-              link: `/on-duty?request=${created.id}`,
-            },
-            access.employeeId,
-          )
-          .catch(() => {});
+        await notifier.notifyRole(
+          needsHod
+            ? 'HOD'
+            : access.role === 'Principal'
+              ? 'Super Admin'
+              : 'Principal',
+          needsHod ? employee.departmentId : null,
+          {
+            kind: 'on_duty_applied',
+            title: 'New On-Duty Application',
+            body: `${employee.firstName} ${employee.lastName} applied for On-Duty: ${input.title} (${totalDays} ${totalDays === 1 ? 'day' : 'days'}).`,
+            link: `/on-duty?request=${created.id}`,
+          },
+          access.employeeId,
+        );
       }
 
       return created;
     },
 
-    async review(access, id, rawInput) {
+    async review(access, id, rawInput, ip) {
+      const auditAs = (action: string) => ({
+        actorUserId: access.userId,
+        action: `on_duty.${action}`,
+        ip,
+      });
       const input = reviewOnDutySchema.parse(rawInput);
       const request = await repo.findById(id);
       if (!request) {
@@ -404,6 +541,14 @@ export function createOnDutyService(
           'Cannot review requests from another department.',
         );
       }
+      const hods = await loadHods(request.employee.departmentId);
+      if (isHod && hods.heads.includes(request.employeeId)) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'The Principal decides an HOD’s On-Duty request.',
+        );
+      }
 
       if (request.status !== 'PENDING' && request.status !== 'RECOMMENDED') {
         throw new HttpError(
@@ -423,44 +568,48 @@ export function createOnDutyService(
               'The department has already recommended this On-Duty request.',
             );
           }
-          const updated = await transition(request, {
-            status: 'RECOMMENDED',
-            hodReviewedById: access.userId,
-            hodReviewedAt: new Date(),
-            hodNote: input.note,
-          });
+          const updated = await transition(
+            request,
+            {
+              status: 'RECOMMENDED',
+              hodReviewedById: access.userId,
+              hodReviewedAt: new Date(),
+              hodNote: input.note,
+            },
+            auditAs('recommend'),
+          );
 
           if (notifier) {
-            notifier
-              .notifyRole('Principal', null, {
-                kind: 'on_duty_recommended',
-                title: 'On-Duty Recommended by HOD',
-                body: `HOD recommended On-Duty for ${request.employee.firstName} ${request.employee.lastName} (${request.title}) for approval.`,
-                link: `/on-duty?request=${id}`,
-              })
-              .catch(() => {});
+            await notifier.notifyRole('Principal', null, {
+              kind: 'on_duty_recommended',
+              title: 'On-Duty Recommended by HOD',
+              body: `HOD recommended On-Duty for ${request.employee.firstName} ${request.employee.lastName} (${request.title}) for approval.`,
+              link: `/on-duty?request=${id}`,
+            });
           }
 
           return updated;
         }
 
         if (input.decision === 'REJECT') {
-          const updated = await transition(request, {
-            status: 'REJECTED',
-            hodReviewedById: access.userId,
-            hodReviewedAt: new Date(),
-            hodNote: input.note,
-          });
+          const updated = await transition(
+            request,
+            {
+              status: 'REJECTED',
+              hodReviewedById: access.userId,
+              hodReviewedAt: new Date(),
+              hodNote: input.note,
+            },
+            auditAs('reject'),
+          );
 
           if (notifier) {
-            notifier
-              .notifyEmployee(request.employeeId, {
-                kind: 'on_duty_rejected',
-                title: 'On-Duty Request Rejected',
-                body: `Your On-Duty request for "${request.title}" was not recommended by HOD. Reason: ${input.note || 'None specified'}.`,
-                link: `/on-duty?request=${id}`,
-              })
-              .catch(() => {});
+            await notifier.notifyEmployee(request.employeeId, {
+              kind: 'on_duty_rejected',
+              title: 'On-Duty Request Rejected',
+              body: `Your On-Duty request for "${request.title}" was not recommended by HOD. Reason: ${input.note || 'None specified'}.`,
+              link: `/on-duty?request=${id}`,
+            });
           }
 
           return updated;
@@ -473,8 +622,8 @@ export function createOnDutyService(
         );
       }
 
-      // College-wide action: after the HOD step, which only the Principal may skip.
-      if (request.status !== 'RECOMMENDED' && access.role !== 'Principal') {
+      // College-wide action.
+      if (awaitsHod(access, request, hods)) {
         throw new HttpError(
           409,
           'CONFLICT',
@@ -497,40 +646,41 @@ export function createOnDutyService(
             finalApprovedAt: new Date(),
             finalNote: input.note,
           },
+          auditAs('approve'),
           { employeeId: request.employeeId, dates, dutyTitle: request.title },
         );
 
         if (notifier) {
-          notifier
-            .notifyEmployee(request.employeeId, {
-              kind: 'on_duty_approved',
-              title: 'On-Duty Approved & Attendance Credited!',
-              body: `Your On-Duty request for "${request.title}" (${request.totalDays} ${request.totalDays === 1 ? 'day' : 'days'}) has been approved. Attendance has been credited.`,
-              link: `/on-duty?request=${id}`,
-            })
-            .catch(() => {});
+          await notifier.notifyEmployee(request.employeeId, {
+            kind: 'on_duty_approved',
+            title: 'On-Duty Approved & Attendance Credited!',
+            body: `Your On-Duty request for "${request.title}" (${request.totalDays} ${request.totalDays === 1 ? 'day' : 'days'}) has been approved. Attendance has been credited.`,
+            link: `/on-duty?request=${id}`,
+          });
         }
 
         return updated;
       }
 
       if (input.decision === 'REJECT') {
-        const updated = await transition(request, {
-          status: 'REJECTED',
-          finalApprovedById: access.userId,
-          finalApprovedAt: new Date(),
-          finalNote: input.note,
-        });
+        const updated = await transition(
+          request,
+          {
+            status: 'REJECTED',
+            finalApprovedById: access.userId,
+            finalApprovedAt: new Date(),
+            finalNote: input.note,
+          },
+          auditAs('reject'),
+        );
 
         if (notifier) {
-          notifier
-            .notifyEmployee(request.employeeId, {
-              kind: 'on_duty_rejected',
-              title: 'On-Duty Request Rejected',
-              body: `Your On-Duty request for "${request.title}" was rejected by Principal. Reason: ${input.note || 'None specified'}.`,
-              link: `/on-duty?request=${id}`,
-            })
-            .catch(() => {});
+          await notifier.notifyEmployee(request.employeeId, {
+            kind: 'on_duty_rejected',
+            title: 'On-Duty Request Rejected',
+            body: `Your On-Duty request for "${request.title}" was rejected by Principal. Reason: ${input.note || 'None specified'}.`,
+            link: `/on-duty?request=${id}`,
+          });
         }
 
         return updated;
@@ -561,7 +711,7 @@ export function createOnDutyService(
       return updated;
     },
 
-    async cancel(access, id) {
+    async cancel(access, id, ip) {
       const request = await repo.findById(id);
       if (!request) {
         throw new HttpError(404, 'NOT_FOUND', 'On-Duty request not found.');
@@ -585,7 +735,11 @@ export function createOnDutyService(
         );
       }
 
-      return transition(request, { status: 'CANCELLED' });
+      return transition(
+        request,
+        { status: 'CANCELLED' },
+        { actorUserId: access.userId, action: 'on_duty.cancel', ip },
+      );
     },
   };
 }

@@ -40,6 +40,8 @@ export interface MobileOnDutyRequest {
   endDate: string;
   totalDays: number;
   status: OnDutyStatus;
+  /** The decision the server accepts from the signed-in user now. */
+  reviewAs?: 'RECOMMEND' | 'APPROVE' | null;
   attachmentUrl: string | null;
   attachmentName: string | null;
   attendanceCertificateUrl: string | null;
@@ -173,7 +175,7 @@ export async function uploadOnDutyCertificate(
   if (!res.ok) {
     const errorJson = await res.json().catch(() => ({}));
     throw new Error(
-      errorJson?.error?.message || 'Failed to upload attendance certificate',
+      errorJson?.error?.message || 'Certificate link not saved. Try again.',
     );
   }
   const json = await res.json();

@@ -9,7 +9,7 @@ import {
   staffDatesError,
   toStaffDateColumns,
 } from './employee.schema.js';
-import { TRANSACTION_TIMEOUT_MS } from './personal-details-import.js';
+import { TRANSACTION_TIMEOUT_MS } from '../../common/transaction.js';
 import { joinedEvent } from './service-history.js';
 
 // An empty cell means there is no date.
@@ -28,9 +28,11 @@ const bulkRowSchema = z.object({
   departmentCode: z.string().trim().min(1).max(30),
   designationName: z.string().trim().min(1).max(120),
   employmentType: z
-    .enum(['PERMANENT', 'CONTRACT', 'VISITING', 'PROBATIONARY'])
+    .enum(['PERMANENT', 'CONTRACT', 'VISITING', 'PROBATIONARY'], {
+      error: 'Use PERMANENT, CONTRACT, VISITING or PROBATIONARY.',
+    })
     .default('PERMANENT'),
-  joiningDate: z.iso.date(),
+  joiningDate: z.iso.date('Write the date as YYYY-MM-DD.'),
   probationEndDate: dateCell,
   contractEndDate: dateCell,
   retirementDate: dateCell,

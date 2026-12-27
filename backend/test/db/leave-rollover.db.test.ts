@@ -1,7 +1,7 @@
 // Runs only through `npm run test:db` (see test/db/run.ts).
 // The year-end rollover against the balances each person sees one by one.
 import assert from 'node:assert/strict';
-import { after, before, describe, test } from 'node:test';
+import { after, before, describe, mock, test } from 'node:test';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   PrismaClient,
@@ -66,6 +66,8 @@ describe('year-end rollover (PostgreSQL)', () => {
   });
 
   before(async () => {
+    // A year can be rolled over only after it has ended.
+    mock.timers.enable({ apis: ['Date'], now: new Date(`${NEXT}-01-05Z`) });
     t = await startTestApp();
     hr = await t.person({
       key: 'ro-hr',
@@ -289,6 +291,7 @@ describe('year-end rollover (PostgreSQL)', () => {
     await t.prisma.employee.delete({ where: { id: hr.id } });
     await second.$disconnect();
     await t.stop();
+    mock.timers.reset();
   });
 
   const preview = (departmentId?: number) =>

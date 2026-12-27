@@ -144,6 +144,7 @@ export default function LeavePage() {
         <LeaveRolloverModal
           open={rolloverOpen}
           onOpenChange={setRolloverOpen}
+          canFinalize={scopeOf('leave_type.manage') === 'all'}
         />
       )}
     </PageTransition>

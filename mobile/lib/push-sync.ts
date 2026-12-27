@@ -131,12 +131,31 @@ export function startPushSync(
         enabled = await readPushEnabled();
         loaded = true;
       }
+      if (closed || ownGeneration !== generation || !active) return;
+      // Ask the server first: no permission prompt for alerts it cannot send.
+      const configResponse = await apiFetch('/notifications/push');
+      const config = z
+        .object({
+          data: z.object({
+            enabled: z.boolean(),
+            projectId: z.uuid().nullable(),
+          }),
+        })
+        .parse(await configResponse.json()).data;
+      if (closed || ownGeneration !== generation) return;
+      if (!config.enabled) {
+        emit({
+          status: 'unsupported',
+          message:
+            'Phone alerts are not available yet. Check the inbox in the app.',
+        });
+        return;
+      }
+      emit({ status: 'busy', message: 'Checking remote alert settings…' });
       if (ask) {
         await writePushEnabled(true);
         enabled = true;
       }
-      if (closed || ownGeneration !== generation || !active) return;
-      emit({ status: 'busy', message: 'Checking remote alert settings…' });
       const permitted = await adapter.permission(ask);
       if (closed || ownGeneration !== generation) return;
       if (!enabled || !permitted.granted) {
@@ -150,16 +169,7 @@ export function startPushSync(
         });
         return;
       }
-      const configResponse = await apiFetch('/notifications/push');
-      const config = z
-        .object({
-          data: z.object({
-            enabled: z.boolean(),
-            projectId: z.uuid().nullable(),
-          }),
-        })
-        .parse(await configResponse.json()).data;
-      if (!config.enabled || config.projectId !== adapter.projectId)
+      if (config.projectId !== adapter.projectId)
         throw new Error('App/server push configuration mismatch.');
       const token = await adapter.token();
       if (

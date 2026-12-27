@@ -39,6 +39,7 @@ export function createAcademicCalendarRouter(
       const patterns = await service.updateWeeklyWorkingPatterns(
         access(res),
         req.body,
+        req.ip,
       );
       res.json(patterns);
     } catch (err) {
@@ -120,7 +121,11 @@ export function createAcademicCalendarRouter(
 
   router.post('/', ...canManage, async (req, res, next) => {
     try {
-      const created = await service.createCalendarDay(access(res), req.body);
+      const created = await service.createCalendarDay(
+        access(res),
+        req.body,
+        req.ip,
+      );
       res.status(201).json(created);
     } catch (err) {
       next(err);
@@ -129,11 +134,29 @@ export function createAcademicCalendarRouter(
 
   router.post('/range', ...canManage, async (req, res, next) => {
     try {
-      const result = await service.createCalendarRange(access(res), req.body);
+      const result = await service.createCalendarRange(
+        access(res),
+        req.body,
+        req.ip,
+      );
       res.status(201).json(result);
     } catch (err) {
       next(err);
     }
+  });
+
+  router.post('/holidays/bulk', ...canManage, async (req, res) => {
+    res.json(await service.importHolidays(access(res), req.body, req.ip));
+  });
+
+  router.delete('/:id/period', ...canManage, async (req, res) => {
+    res.json(
+      await service.deleteCalendarPeriod(
+        access(res),
+        String(req.params.id),
+        req.ip,
+      ),
+    );
   });
 
   router.get('/:id', ...canRead, async (req, res, next) => {
@@ -154,6 +177,7 @@ export function createAcademicCalendarRouter(
         access(res),
         String(req.params.id),
         req.body,
+        req.ip,
       );
       res.json(updated);
     } catch (err) {
@@ -166,6 +190,7 @@ export function createAcademicCalendarRouter(
       const deleted = await service.deleteCalendarDay(
         access(res),
         String(req.params.id),
+        req.ip,
       );
       res.json(deleted);
     } catch (err) {
@@ -216,7 +241,11 @@ export function createAcademicYearsRouter(
 
   router.post('/', ...canManage, async (req, res, next) => {
     try {
-      const created = await service.createAcademicYear(access(res), req.body);
+      const created = await service.createAcademicYear(
+        access(res),
+        req.body,
+        req.ip,
+      );
       res.status(201).json(created);
     } catch (err) {
       next(err);
@@ -229,6 +258,7 @@ export function createAcademicYearsRouter(
         access(res),
         String(req.params.id),
         req.body,
+        req.ip,
       );
       res.json(updated);
     } catch (err) {
@@ -236,11 +266,21 @@ export function createAcademicYearsRouter(
     }
   });
 
+  router.delete('/:id', ...canManage, async (req, res) => {
+    await service.deleteAcademicYear(
+      access(res),
+      String(req.params.id),
+      req.ip,
+    );
+    res.status(204).end();
+  });
+
   router.post('/:id/set-current', ...canManage, async (req, res, next) => {
     try {
       const updated = await service.setCurrentAcademicYear(
         access(res),
         String(req.params.id),
+        req.ip,
       );
       res.json(updated);
     } catch (err) {
@@ -297,7 +337,11 @@ export function createSemestersRouter(
 
   router.post('/', ...canManage, async (req, res, next) => {
     try {
-      const created = await service.createSemester(access(res), req.body);
+      const created = await service.createSemester(
+        access(res),
+        req.body,
+        req.ip,
+      );
       res.status(201).json(created);
     } catch (err) {
       next(err);
@@ -310,6 +354,7 @@ export function createSemestersRouter(
         access(res),
         String(req.params.id),
         req.body,
+        req.ip,
       );
       res.json(updated);
     } catch (err) {
@@ -317,11 +362,17 @@ export function createSemestersRouter(
     }
   });
 
+  router.delete('/:id', ...canManage, async (req, res) => {
+    await service.deleteSemester(access(res), String(req.params.id), req.ip);
+    res.status(204).end();
+  });
+
   router.post('/:id/set-current', ...canManage, async (req, res, next) => {
     try {
       const updated = await service.setCurrentSemester(
         access(res),
         String(req.params.id),
+        req.ip,
       );
       res.json(updated);
     } catch (err) {
@@ -382,6 +433,7 @@ export function createRestrictedHolidaysRouter(
       const created = await service.createRestrictedHoliday(
         access(res),
         req.body,
+        req.ip,
       );
       res.status(201).json(created);
     } catch (err) {
@@ -395,6 +447,7 @@ export function createRestrictedHolidaysRouter(
         access(res),
         String(req.params.id),
         req.body,
+        req.ip,
       );
       res.json(updated);
     } catch (err) {

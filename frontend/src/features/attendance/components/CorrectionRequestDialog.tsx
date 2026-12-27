@@ -20,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { campusDateTime, campusToday } from '../api/attendance-summary';
 import {
   requestAttendanceCorrection,
   type AttendanceStatusKey,
@@ -35,9 +36,7 @@ export function CorrectionRequestDialog({
   defaultDate?: string;
 }) {
   const queryClient = useQueryClient();
-  const [date, setDate] = useState(
-    defaultDate || new Date().toISOString().split('T')[0],
-  );
+  const [date, setDate] = useState(defaultDate || campusToday());
   const [checkIn, setCheckIn] = useState('09:00');
   const [checkOut, setCheckOut] = useState('17:00');
   const [status, setStatus] = useState<AttendanceStatusKey>('PRESENT');
@@ -48,7 +47,7 @@ export function CorrectionRequestDialog({
     mutationFn: requestAttendanceCorrection,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['attendance'] });
-      toast.success('Correction request submitted to your HOD.');
+      toast.success('Correction request submitted for approval.');
       onOpenChange(false);
       setReason('');
     },
@@ -70,14 +69,18 @@ export function CorrectionRequestDialog({
       toast.error('Please pick a date.');
       return;
     }
+    if (checkIn && checkOut && checkOut <= checkIn) {
+      toast.error('Check-out must be later than check-in.');
+      return;
+    }
     if (!reason.trim()) {
       toast.error('Please provide a reason for the correction.');
       return;
     }
 
     setIsSubmitting(true);
-    const inDateTime = checkIn ? `${date}T${checkIn}:00.000Z` : null;
-    const outDateTime = checkOut ? `${date}T${checkOut}:00.000Z` : null;
+    const inDateTime = checkIn ? campusDateTime(date, checkIn) : null;
+    const outDateTime = checkOut ? campusDateTime(date, checkOut) : null;
 
     mutation.mutate({
       date,
@@ -90,7 +93,10 @@ export function CorrectionRequestDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[460px]">
+      <DialogContent
+        className="sm:max-w-[460px]"
+        onInteractOutside={(event) => event.preventDefault()}
+      >
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>Request Attendance Correction</DialogTitle>
@@ -107,7 +113,7 @@ export function CorrectionRequestDialog({
                 id="corr-date"
                 type="date"
                 value={date}
-                max={new Date().toISOString().split('T')[0]}
+                max={campusToday()}
                 onChange={(e) => setDate(e.target.value)}
                 required
               />

@@ -26,6 +26,8 @@ const coverageSchema = z.object({
   substitute: personSchema.nullable(),
   note: z.string().nullable(),
   assignedAt: z.string(),
+  /** Covered by an approved class swap, which is not undone here. */
+  swap: z.boolean().optional(),
 });
 export type Coverage = z.infer<typeof coverageSchema>;
 

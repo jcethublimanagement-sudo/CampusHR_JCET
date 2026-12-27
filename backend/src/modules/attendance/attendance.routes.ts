@@ -21,14 +21,26 @@ import {
   punchSchema,
   reviewCorrectionSchema,
 } from './attendance.schema.js';
+import type { AttendanceDay } from './attendance.repository.js';
 import type { AttendanceService } from './attendance.service.js';
+import { parseAllowedSerials } from './essl-adms.routes.js';
 
 const access = (res: Response) => res.locals.access as Access;
+
+/**
+ * The mobile app installed before `workedOut` cannot read ON_DUTY and shows
+ * nothing at all if it gets one, so it is told PRESENT: duty is attended.
+ */
+const forClient = <T extends AttendanceDay | null>(req: Request, day: T): T =>
+  day?.status === 'ON_DUTY' && req.query.workedOut !== 'true'
+    ? { ...day, status: 'PRESENT' }
+    : day;
 
 export function createAttendanceRouter(
   auth: AuthService,
   attendance: AttendanceService,
   biometricSyncSecret?: string,
+  allowedSerials?: string,
 ) {
   const canRead = requirePermission(auth, 'attendance.read');
   const canCheckIn = requirePermission(auth, 'attendance.check_in');
@@ -41,7 +53,10 @@ export function createAttendanceRouter(
     auth,
     'attendance_correction.approve',
   );
-  const canManageSettings = requirePermission(auth, 'settings.manage');
+  const canManageSettings = requirePermission(
+    auth,
+    'attendance_settings.manage',
+  );
 
   const terminalKeyDigest = biometricSyncSecret
     ? createHash('sha256').update(biometricSyncSecret).digest()
@@ -98,26 +113,33 @@ export function createAttendanceRouter(
       .post('/punch', ...canCheckIn, async (req, res) => {
         const input = parse(punchSchema, req.body);
         const record = await attendance.punch(access(res), input);
-        res.status(200).json({ data: record });
+        res.status(200).json({ data: forClient(req, record) });
       })
 
       // 2. Today's attendance for the logged-in user
-      .get('/today', ...canRead, async (_req, res) => {
+      .get('/today', ...canRead, async (req, res) => {
         const record = await attendance.today(access(res));
-        res.json({ data: record });
+        res.json({ data: forClient(req, record) });
       })
 
       // 3. List attendance records (daily, date range, department, status)
       .get('/', ...canRead, async (req, res) => {
         const query = parse(listAttendanceQuerySchema, req.query);
         const result = await attendance.list(access(res), query);
-        res.json(result);
+        res.json({
+          ...result,
+          data: result.data.map((day) => forClient(req, day)),
+        });
       })
 
       // 4. Manual record entry (Super Admin / HR)
       .post('/record', ...canRecord, async (req, res) => {
         const input = parse(manualRecordSchema, req.body);
-        const record = await attendance.manualRecord(access(res), input);
+        const record = await attendance.manualRecord(
+          access(res),
+          input,
+          req.ip,
+        );
         res.status(201).json({ data: record });
       })
 
@@ -134,7 +156,16 @@ export function createAttendanceRouter(
       // 6. Corrections - List
       .get('/corrections', ...canRead, async (req, res) => {
         const query = parse(listCorrectionsQuerySchema, req.query);
-        const result = await attendance.listCorrections(access(res), query);
+        const actor = access(res);
+        const decides = await auth
+          .authorize(actor.userId, 'attendance_correction.approve')
+          .then(({ scope }) => scope)
+          .catch((error: unknown) => {
+            if (error instanceof HttpError && error.status === 403)
+              return undefined;
+            throw error;
+          });
+        const result = await attendance.listCorrections(actor, query, decides);
         res.json(result);
       })
 
@@ -153,6 +184,7 @@ export function createAttendanceRouter(
           access(res),
           id.data,
           input,
+          req.ip,
         );
         res.json({ data: updated });
       })
@@ -184,7 +216,11 @@ export function createAttendanceRouter(
       })
       .put('/settings', ...canManageSettings, async (req, res) => {
         const input = parse(attendanceSettingsSchema, req.body);
-        const updated = await attendance.updateSettings(access(res), input);
+        const updated = await attendance.updateSettings(
+          access(res),
+          input,
+          req.ip,
+        );
         res.json({ data: updated });
       })
 
@@ -194,6 +230,8 @@ export function createAttendanceRouter(
         const result = await attendance.syncBiometricPunches(
           input,
           req.get('x-device-id') || input.deviceId,
+          // Set only for a signed-in person, whose punches are audited.
+          res.locals.auth ? { access: access(res), ip: req.ip } : undefined,
         );
         res.status(200).json({ data: result });
       })
@@ -201,19 +239,25 @@ export function createAttendanceRouter(
       // 10. Biometric CSV / Log File Import (eSSL, ZKTeco logs)
       .post('/biometric/import', ...canRecord, async (req, res) => {
         const input = parse(biometricImportPayloadSchema, req.body);
-        const result = await attendance.importBiometricRows(input);
+        const result = await attendance.importBiometricRows(
+          access(res),
+          input,
+          req.ip,
+        );
         res.status(200).json({ data: result });
       })
 
       // 11. Biometric Sync Statistics
-      .get('/biometric/stats', ...canRead, async (_req, res) => {
+      .get('/biometric/stats', ...canRecord, async (_req, res) => {
         const stats = await attendance.getBiometricStats();
         res.json({ data: stats });
       })
 
-      // 12. Biometric Registered Campus Terminals
-      .get('/biometric/devices', ...canRead, async (_req, res) => {
-        const devices = await attendance.getBiometricDevices();
+      // 12. The machines this server accepts, and when each was last heard from
+      .get('/biometric/devices', ...canRecord, async (_req, res) => {
+        const devices = await attendance.getBiometricDevices([
+          ...parseAllowedSerials(allowedSerials),
+        ]);
         res.json({ data: devices });
       })
   );

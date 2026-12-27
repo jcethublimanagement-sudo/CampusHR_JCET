@@ -66,6 +66,20 @@ export function canAccessApprovals(
   return isHod(user) || isExecutiveRole(user);
 }
 
+/** Takes the HOD step on leave, on-duty and attendance corrections today. */
+export function actsAsHod(
+  user: Pick<AuthUser, 'role' | 'actingHod'> | null | undefined,
+): boolean {
+  return isHod(user) || user?.actingHod === true;
+}
+
+/** Sees the approval queues; an Acting HOD gets these and nothing else. */
+export function canDecideRequests(
+  user: Pick<AuthUser, 'role' | 'permissions' | 'actingHod'> | null | undefined,
+): boolean {
+  return canAccessApprovals(user) || actsAsHod(user);
+}
+
 /** Roles that have an academic teaching timetable in the bottom tab bar. */
 export function canSeeTimetableTab(
   user: Pick<AuthUser, 'role' | 'permissions'> | null | undefined,

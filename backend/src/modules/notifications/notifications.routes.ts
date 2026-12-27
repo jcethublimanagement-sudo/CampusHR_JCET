@@ -51,7 +51,7 @@ export function createNotificationRouter(
       await notifications.sendDirect(userId, {
         kind: 'system.test',
         title: 'CampusHR Notification Test',
-        body: 'Real-time alert delivery is active on your device.',
+        body: 'This test message was added to your CampusHR inbox.',
         link: '/notifications',
       });
       res.status(200).json({ data: { sent: true, userId } });

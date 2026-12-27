@@ -6,10 +6,110 @@ import express from 'express';
 import { envSchema } from '../src/config/env.js';
 import { errorHandler } from '../src/middleware/error.js';
 import { createAttendanceRouter } from '../src/modules/attendance/attendance.routes.js';
+import { biometricImportPayloadSchema } from '../src/modules/attendance/attendance.schema.js';
 import { createAuthService } from '../src/modules/auth/auth.service.js';
 import { createMemoryAuthRepository } from './fakes.js';
 import { createMemoryAttendanceRepository } from './attendance-memory.js';
 import { createAttendanceService } from '../src/modules/attendance/attendance.service.js';
+
+const hrAccess = {
+  userId: 'hr-1',
+  scope: 'all' as const,
+  employeeId: null,
+  departmentId: null,
+};
+const NOV_4 = new Date(Date.UTC(2026, 10, 4));
+
+/** Sends one upload of AUTO scans at campus times on 4 November. */
+function upload(
+  service: ReturnType<typeof createAttendanceService>,
+  ...times: string[]
+) {
+  return service.syncBiometricPunches({
+    deviceId: 'ESSL:SN1',
+    punches: times.map((time) => ({
+      employeeCode: 'JCET-CSE-001',
+      timestamp: `2026-11-04T${time}:00+05:30`,
+      punchType: 'AUTO' as const,
+    })),
+  });
+}
+const campusHm = (date?: Date | null) =>
+  date?.toLocaleTimeString('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+  }) ?? null;
+
+test('separate uploads make the first scan check-in and the last check-out, in any order', async () => {
+  for (const uploads of [
+    [['09:00'], ['17:00']],
+    [['17:00'], ['09:00']],
+    [['13:00'], ['17:00'], ['09:00']],
+    [['09:00', '13:00'], ['17:00']],
+  ]) {
+    const repo = createMemoryAttendanceRepository();
+    const service = createAttendanceService(repo);
+    for (const times of uploads) await upload(service, ...times);
+    const day = await repo.findByEmployeeAndDate('emp-1', NOV_4);
+    assert.equal(campusHm(day?.checkIn), '09:00', JSON.stringify(uploads));
+    assert.equal(campusHm(day?.checkOut), '17:00', JSON.stringify(uploads));
+    assert.equal(day?.status, 'PRESENT');
+  }
+});
+
+test('a morning upload alone has no check-out, and a repeat scan does not add one', async () => {
+  const repo = createMemoryAttendanceRepository();
+  const service = createAttendanceService(repo);
+  await upload(service, '09:00');
+  await upload(service, '09:02');
+  const day = await repo.findByEmployeeAndDate('emp-1', NOV_4);
+  assert.equal(campusHm(day?.checkIn), '09:00');
+  assert.equal(day?.checkOut, null);
+  assert.equal(day?.status, 'PRESENT');
+});
+
+test('sending the machine history again changes nothing', async () => {
+  const repo = createMemoryAttendanceRepository();
+  const service = createAttendanceService(repo);
+  await upload(service, '09:00', '17:00');
+  const before = {
+    ...(await repo.findByEmployeeAndDate('emp-1', NOV_4)),
+  };
+  for (const times of [['09:00', '17:00'], ['09:00'], ['17:00']]) {
+    const again = await upload(service, ...times);
+    assert.equal(again.recordsCreatedOrUpdated, 0);
+  }
+  assert.deepEqual(await repo.findByEmployeeAndDate('emp-1', NOV_4), before);
+});
+
+test('machine and file data never replace on duty, on leave or a day entered by hand', async () => {
+  for (const [status, source] of [
+    ['ON_DUTY', 'WEB'],
+    ['ON_LEAVE', 'WEB'],
+    ['ABSENT', 'MANUAL'],
+  ] as const) {
+    const repo = createMemoryAttendanceRepository();
+    const service = createAttendanceService(repo);
+    await repo.recordPunch({
+      employeeId: 'emp-1',
+      date: NOV_4,
+      status,
+      source,
+    });
+    const synced = await upload(service, '09:00', '17:00');
+    const imported = await service.importBiometricRows(hrAccess, {
+      deviceId: 'FILE',
+      rows: [{ employeeCode: 'JCET-CSE-001', date: '2026-11-04' }],
+    });
+    assert.equal(synced.skippedCount, 1);
+    assert.equal(imported.skippedCount, 1);
+    const day = await repo.findByEmployeeAndDate('emp-1', NOV_4);
+    assert.equal(day?.status, status);
+    assert.equal(day?.source, source);
+    assert.equal(day?.checkIn, null);
+  }
+});
 
 test('syncBiometricPunches processes check-in, check-out and status correctly', async () => {
   const repo = createMemoryAttendanceRepository();
@@ -135,7 +235,7 @@ test('importBiometricRows ingests batch log rows from external attendance system
   const repo = createMemoryAttendanceRepository();
   const service = createAttendanceService(repo);
 
-  const result = await service.importBiometricRows({
+  const result = await service.importBiometricRows(hrAccess, {
     deviceId: 'eTimeTrackLite_Export',
     rows: [
       {
@@ -166,19 +266,66 @@ test('importBiometricRows ingests batch log rows from external attendance system
   assert.equal(record.notes, 'Monthly batch log import');
 });
 
-test('getBiometricDevices and getBiometricStats return terminal info', async () => {
+test('an import leaves out rows with impossible times and says which', async () => {
   const repo = createMemoryAttendanceRepository();
   const service = createAttendanceService(repo);
+  const employeeCode = 'JCET-CSE-001';
+  const result = await service.importBiometricRows(hrAccess, {
+    deviceId: 'CSV_IMPORT',
+    rows: [
+      {
+        employeeCode,
+        date: '2026-11-03',
+        checkIn: '2026-11-03T17:00:00+05:30',
+        checkOut: '2026-11-03T09:00:00+05:30',
+      },
+      {
+        employeeCode,
+        date: '2026-11-04',
+        checkIn: '2026-11-03T09:00:00+05:30',
+      },
+      // Left before the college day starts: no invented check-in after it.
+      {
+        employeeCode,
+        date: '2026-11-05',
+        checkOut: '2026-11-05T07:00:00+05:30',
+      },
+    ],
+  });
+  assert.equal(result.importedCount, 1);
+  assert.deepEqual(
+    result.rejectedRows.map(({ date, problem }) => [date, problem]),
+    [
+      ['2026-11-03', 'Check-out is before check-in.'],
+      [
+        '2026-11-04',
+        'Check-in and check-out must be on the same date as the record.',
+      ],
+    ],
+  );
+  const early = await repo.findByEmployeeAndDate(
+    'emp-1',
+    new Date('2026-11-05T00:00:00Z'),
+  );
+  assert.equal(early?.checkIn ?? null, null);
+});
 
-  const devices = await service.getBiometricDevices();
-  assert.ok(devices.length >= 5);
-  assert.equal(devices[0].id, 'JCET-BIO-01');
-  assert.equal(devices[0].status, 'ONLINE');
+test('only allowed machines are listed, with no contact until one is heard', async () => {
+  const service = createAttendanceService(createMemoryAttendanceRepository());
+  assert.deepEqual(await service.getBiometricDevices([]), []);
+  assert.deepEqual(await service.getBiometricDevices(['SN1']), [
+    { serialNumber: 'SN1', lastContactAt: null },
+  ]);
+});
 
-  const stats = await service.getBiometricStats();
-  assert.ok(typeof stats.todayBiometricCount === 'number');
-  assert.ok(typeof stats.activeDevicesCount === 'number');
-  assert.ok(Array.isArray(stats.recentPunches));
+test('import times must say their time zone', () => {
+  const parse = (checkIn: string) =>
+    biometricImportPayloadSchema.safeParse({
+      rows: [{ employeeCode: 'A', date: '2026-11-04', checkIn }],
+    }).success;
+  assert.equal(parse('2026-11-04T09:00:00+05:30'), true);
+  assert.equal(parse('2026-11-04T09:00:00'), false);
+  assert.equal(parse('morning'), false);
 });
 
 test('terminal sync requires an explicitly configured credential', async () => {

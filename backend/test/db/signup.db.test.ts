@@ -33,6 +33,7 @@ describe('create account (PostgreSQL)', () => {
       notices.push({ to, title, body });
       return { id: 'x' };
     },
+    sendNotifications: async () => {},
   };
   const service = (settings: { SIGNUP_CODE?: string; limit?: number } = {}) =>
     createSignupService(
@@ -130,7 +131,7 @@ describe('create account (PostgreSQL)', () => {
     assert.equal(codes[0]?.to, 'signup-asha@jcet.test');
     assert.deepEqual(await service().list(), [], 'hidden until confirmed');
     await service().verify(requestId, codes[0]!.otp, 'ip');
-    assert.deepEqual(alerts, ['Super Admin']);
+    assert.deepEqual(alerts, ['Super Admin', 'Principal']);
     assert.equal(
       await signIn('signup-asha@jcet.test'),
       401,

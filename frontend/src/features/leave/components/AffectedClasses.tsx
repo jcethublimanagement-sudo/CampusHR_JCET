@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { TriangleAlert } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
-import { listEntries, type Day } from '@/features/timetable/api/timetable';
-import type { LeaveRequest } from '../api/leave';
+import type { Day } from '@/features/timetable/api/timetable';
+import { listApplicantClasses, type LeaveRequest } from '../api/leave';
 import { formatLeaveDate } from '../utils/leave';
 
 const WEEKDAYS: (Day | null)[] = [
@@ -18,8 +18,8 @@ const WEEKDAYS: (Day | null)[] = [
 /** Classes the applicant teaches on the days of their leave. */
 export function AffectedClasses({ request }: { request: LeaveRequest }) {
   const entries = useQuery({
-    queryKey: ['timetable', 'entries', { facultyId: request.employee.id }],
-    queryFn: () => listEntries({ facultyId: request.employee.id }),
+    queryKey: ['leave', 'request-classes', request.id],
+    queryFn: () => listApplicantClasses(request.id),
   });
   if (entries.isPending) return <Skeleton className="h-16 w-full" />;
   if (entries.isError) {

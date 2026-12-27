@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   APPROVER_CHAIN,
+  applicationDay,
   countCalendarDays,
   countLeaveDays,
   hidePrivateDetails,
-  noticeDays,
   yearBalance,
 } from '../src/modules/leave/leave.rules.js';
 
@@ -107,12 +107,11 @@ test('private leave details are hidden from everyone outside the request', () =>
   assert.equal(hidePrivateDetails(casual, null), casual);
 });
 
-test('notice closes at 5 pm campus time on the last day', () => {
-  const tomorrow = day('2027-03-02');
-  const at = (iso: string) => noticeDays(tomorrow, new Date(iso));
-  assert.equal(at('2027-03-01T16:59:00+05:30'), 1);
-  assert.equal(at('2027-03-01T17:00:00+05:30'), 0);
+test('a day takes applications until 5 pm campus time', () => {
+  const from = (iso: string) =>
+    applicationDay(new Date(iso)).toISOString().slice(0, 10);
+  assert.equal(from('2027-03-01T16:59:00+05:30'), '2027-03-01');
+  assert.equal(from('2027-03-01T17:00:00+05:30'), '2027-03-02');
   // 00:30 campus time is still the previous day in UTC.
-  assert.equal(at('2027-03-02T00:30:00+05:30'), 0);
-  assert.equal(at('2027-02-28T23:00:00+05:30'), 1);
+  assert.equal(from('2027-03-02T00:30:00+05:30'), '2027-03-02');
 });

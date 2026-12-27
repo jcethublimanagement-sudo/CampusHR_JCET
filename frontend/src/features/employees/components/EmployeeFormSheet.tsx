@@ -70,7 +70,9 @@ const formFields = z.object({
   retirementDate: z.string(),
   qualification: optional,
   specialization: optional,
-  experienceYears: z.string().regex(/^(\d{1,2})?$/, 'Enter whole years, 0–60.'),
+  experienceYears: z
+    .string()
+    .regex(/^([0-5]?\d|60)?$/, 'Enter whole years, 0–60.'),
   // Asked only when the department, designation or employment type changes.
   postChange: z.enum(['', 'posting', 'correction']),
   effectiveDate: z.string(),
@@ -339,8 +341,15 @@ export function EmployeeFormSheet({
                 type="email"
                 autoComplete="off"
                 {...described('email')}
+                aria-describedby={
+                  errors.email ? 'email-error email-hint' : 'email-hint'
+                }
                 {...register('email')}
               />
+              <FieldDescription id="email-hint">
+                If they have a login, changing this also changes their sign-in
+                email and signs them out.
+              </FieldDescription>
               {fieldError('email')}
             </Field>
             <Field data-invalid={Boolean(errors.phone)}>

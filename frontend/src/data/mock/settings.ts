@@ -11,11 +11,6 @@ export interface AppSettings {
     workloadAssistantProf: number;
     workloadAssociateProf: number;
     workloadProfessor: number;
-    leaveApprovalLevels: string;
-    workingHoursStart: string;
-    workingHoursEnd: string;
-    biometricGracePeriodMinutes: number;
-    minimumAttendanceThreshold: number;
   };
   notifications: {
     emailAlerts: boolean;
@@ -38,11 +33,6 @@ export const initialSettings: AppSettings = {
     workloadAssistantProf: 18,
     workloadAssociateProf: 16,
     workloadProfessor: 14,
-    leaveApprovalLevels: 'Single Level (HOD Approval)',
-    workingHoursStart: '08:30 AM',
-    workingHoursEnd: '04:30 PM',
-    biometricGracePeriodMinutes: 15,
-    minimumAttendanceThreshold: 75,
   },
   notifications: {
     emailAlerts: true,

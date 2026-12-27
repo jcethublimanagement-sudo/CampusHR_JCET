@@ -172,7 +172,7 @@ export function ReportPreviewModal({
         {!loading && !queryError && records?.length === 0 && (
           <p role="status">No records found for this report.</p>
         )}
-        <div className="space-y-4 py-2 text-xs">
+        <div className="min-w-0 space-y-4 py-2 text-xs">
           {/* Executive Metric Callout */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="rounded-lg border bg-muted/20 p-3 text-center">
@@ -282,9 +282,7 @@ export function ReportPreviewModal({
                   <CheckCircle2 className="h-4 w-4 text-primary" />
                   Staff Attendance & Compliance Records
                 </h4>
-                <Badge variant="secondary">
-                  Average recorded rate: {previewMetric}
-                </Badge>
+                <Badge variant="secondary">Average rate: {previewMetric}</Badge>
               </div>
 
               {loadingAttendance ? (
@@ -302,6 +300,9 @@ export function ReportPreviewModal({
                         <th className="p-2.5">Dept</th>
                         <th className="p-2.5 text-center">Present</th>
                         <th className="p-2.5 text-center">Late</th>
+                        <th className="p-2.5 text-center">Half day</th>
+                        <th className="p-2.5 text-center">On duty</th>
+                        <th className="p-2.5 text-center">On leave</th>
                         <th className="p-2.5 text-center">Absent</th>
                         <th className="p-2.5 text-right">Rate</th>
                       </tr>
@@ -313,7 +314,14 @@ export function ReportPreviewModal({
                             <td className="p-2.5 font-mono text-[11px]">
                               {row.employeeCode}
                             </td>
-                            <td className="p-2.5 font-medium">{row.name}</td>
+                            <td className="p-2.5 font-medium">
+                              {row.name}
+                              {row.status === 'ARCHIVED' && (
+                                <Badge variant="outline" className="ml-2">
+                                  Left
+                                </Badge>
+                              )}
+                            </td>
                             <td className="p-2.5 font-semibold text-primary">
                               {row.department}
                             </td>
@@ -323,6 +331,9 @@ export function ReportPreviewModal({
                             <td className="p-2.5 text-center text-amber-600">
                               {row.late}
                             </td>
+                            <td className="p-2.5 text-center">{row.halfDay}</td>
+                            <td className="p-2.5 text-center">{row.onDuty}</td>
+                            <td className="p-2.5 text-center">{row.onLeave}</td>
                             <td className="p-2.5 text-center text-rose-600">
                               {row.absent}
                             </td>
@@ -367,9 +378,15 @@ export function ReportPreviewModal({
                         <th className="p-2.5">Code</th>
                         <th className="p-2.5">Staff Name</th>
                         <th className="p-2.5">Dept</th>
-                        <th className="p-2.5 text-center">CL</th>
-                        <th className="p-2.5 text-center">ML</th>
-                        <th className="p-2.5 text-center">EL</th>
+                        {leaveData?.byType.map(({ code, name }) => (
+                          <th
+                            key={code}
+                            className="p-2.5 text-center"
+                            title={name}
+                          >
+                            {code}
+                          </th>
+                        ))}
                         <th className="p-2.5 text-right">Total Days</th>
                       </tr>
                     </thead>
@@ -380,13 +397,22 @@ export function ReportPreviewModal({
                             <td className="p-2.5 font-mono text-[11px]">
                               {row.employeeCode}
                             </td>
-                            <td className="p-2.5 font-medium">{row.name}</td>
+                            <td className="p-2.5 font-medium">
+                              {row.name}
+                              {row.status === 'ARCHIVED' && (
+                                <Badge variant="outline" className="ml-2">
+                                  Left
+                                </Badge>
+                              )}
+                            </td>
                             <td className="p-2.5 font-semibold text-primary">
                               {row.department}
                             </td>
-                            <td className="p-2.5 text-center">{row.clDays}</td>
-                            <td className="p-2.5 text-center">{row.mlDays}</td>
-                            <td className="p-2.5 text-center">{row.elDays}</td>
+                            {leaveData?.byType.map(({ code }) => (
+                              <td key={code} className="p-2.5 text-center">
+                                {row.days[code] ?? 0}
+                              </td>
+                            ))}
                             <td className="p-2.5 text-right font-bold text-rose-600">
                               {row.totalApprovedDays}
                             </td>

@@ -1,11 +1,25 @@
+import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
+import { writeAudit } from '../../common/audit.js';
 import { HttpError } from '../../common/http-error.js';
 import { parse } from '../../common/validate.js';
-import type { PrismaClient } from '../../generated/prisma/client.js';
+import type {
+  ClassSwapStatus,
+  Prisma,
+  PrismaClient,
+} from '../../generated/prisma/client.js';
 import { requirePermission } from '../../middleware/auth.js';
 import type { Access, AuthService } from '../auth/auth.service.js';
 import type { Notifier } from '../notifications/notifications.service.js';
+import type { AcademicCalendarService } from '../academic-calendar/academic-calendar.service.js';
+import { entrySelect } from '../timetable/timetable.repository.js';
+import {
+  assertSwapDates,
+  assertSwapFree,
+  swapPartiesSelect,
+} from './class-swaps.js';
+import { weekdayOf } from './substitution.rules.js';
 
 const access = (res: Response) => res.locals.access as Access;
 
@@ -92,10 +106,46 @@ const swapInclude = {
 export function createSubstitutionV2Router(
   auth: AuthService,
   prisma: PrismaClient,
+  calendar: AcademicCalendarService,
   notifier?: Notifier,
 ) {
   const canRead = requirePermission(auth, 'substitution.read');
   const canAssign = requirePermission(auth, 'substitution.assign');
+
+  /** Moves a swap on, unless its status changed after it was read. */
+  function moveSwap(
+    { id, status }: { id: string; status: ClassSwapStatus },
+    data: Prisma.ClassSwapRequestUncheckedUpdateManyInput,
+    audit: { actorUserId: string; action: string; ip?: string },
+    check?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ) {
+    return prisma.$transaction(async (tx) => {
+      await check?.(tx);
+      const { count } = await tx.classSwapRequest.updateMany({
+        where: { id, status },
+        data,
+      });
+      if (count === 0) {
+        throw new HttpError(
+          409,
+          'CONFLICT',
+          'This swap request has changed. Refresh and try again.',
+        );
+      }
+      const saved = await tx.classSwapRequest.findUniqueOrThrow({
+        where: { id },
+        include: swapInclude,
+      });
+      await writeAudit(tx, {
+        ...audit,
+        resource: 'class_swap_request',
+        resourceId: id,
+        before: { status },
+        after: { status: saved.status },
+      });
+      return saved;
+    });
+  }
 
   return Router()
     .get('/fairness', ...canRead, async (req, res) => {
@@ -249,12 +299,14 @@ export function createSubstitutionV2Router(
         );
       }
 
-      const [reqEntry, peerEntry] = await Promise.all([
-        prisma.timetableEntry.findUnique({
-          where: { id: input.requesterEntryId },
-        }),
-        prisma.timetableEntry.findUnique({ where: { id: input.peerEntryId } }),
-      ]);
+      const [reqEntry, peerEntry] = await Promise.all(
+        [input.requesterEntryId, input.peerEntryId].map((id) =>
+          prisma.timetableEntry.findUnique({
+            where: { id },
+            select: entrySelect,
+          }),
+        ),
+      );
 
       if (!reqEntry || reqEntry.facultyId !== actor.employeeId) {
         throw new HttpError(
@@ -281,18 +333,58 @@ export function createSubstitutionV2Router(
         );
       }
 
-      const created = await prisma.classSwapRequest.create({
-        data: {
-          departmentId: reqEntry.departmentId,
-          requesterEmployeeId: actor.employeeId,
-          peerEmployeeId: peerEntry.facultyId,
-          requesterEntryId: reqEntry.id,
-          peerEntryId: peerEntry.id,
-          requesterDate: new Date(`${input.requesterDate}T00:00:00.000Z`),
-          peerDate: new Date(`${input.peerDate}T00:00:00.000Z`),
-          reason: input.reason,
-        },
-        include: swapInclude,
+      const requesterDate = new Date(`${input.requesterDate}T00:00:00.000Z`);
+      const peerDate = new Date(`${input.peerDate}T00:00:00.000Z`);
+      if (weekdayOf(requesterDate) !== reqEntry.day) {
+        throw new HttpError(
+          400,
+          'VALIDATION_ERROR',
+          'Your class is not held on the date you chose.',
+        );
+      }
+      if (weekdayOf(peerDate) !== peerEntry.day) {
+        throw new HttpError(
+          400,
+          'VALIDATION_ERROR',
+          'Your colleague’s class is not held on the date you chose.',
+        );
+      }
+
+      await assertSwapDates(
+        [requesterDate, peerDate],
+        reqEntry.departmentId,
+        calendar,
+      );
+
+      const id = randomUUID();
+      const created = await prisma.$transaction(async (tx) => {
+        await assertSwapFree(
+          tx,
+          {
+            id,
+            requesterDate,
+            peerDate,
+            requesterEmployee: reqEntry.faculty,
+            peerEmployee: peerEntry.faculty,
+            requesterEntry: reqEntry,
+            peerEntry,
+          },
+          ['PENDING_PEER', 'PENDING_HOD', 'APPROVED'],
+        );
+        return tx.classSwapRequest.create({
+          data: {
+            id,
+            departmentId: reqEntry.departmentId,
+            requesterEmployeeId: reqEntry.facultyId,
+            peerEmployeeId: peerEntry.facultyId,
+            requesterEntryId: reqEntry.id,
+            peerEntryId: peerEntry.id,
+            requesterDate,
+            peerDate,
+            reason: input.reason,
+          },
+          include: swapInclude,
+        });
       });
 
       if (notifier) {
@@ -301,7 +393,7 @@ export function createSubstitutionV2Router(
             kind: 'substitution.swap_requested',
             title: 'Mutual Class Swap Request',
             body: `${created.requesterEmployee.firstName} ${created.requesterEmployee.lastName} proposed swapping ${created.requesterEntry.subject.code} (${input.requesterDate}) with your ${created.peerEntry.subject.code} (${input.peerDate}).`,
-            link: '/substitution',
+            link: '/substitution?view=swaps',
           })
           .catch(() => {});
       }
@@ -335,24 +427,45 @@ export function createSubstitutionV2Router(
         );
       }
 
-      const updated = await prisma.classSwapRequest.update({
-        where: { id },
-        data: {
+      const updated = await moveSwap(
+        existing,
+        {
           status: input.accept ? 'PENDING_HOD' : 'REJECTED',
           peerNote: input.note ?? null,
           peerRespondedAt: new Date(),
         },
-        include: swapInclude,
-      });
+        {
+          actorUserId: actor.userId,
+          action: input.accept ? 'class_swap.accept' : 'class_swap.decline',
+          ip: req.ip,
+        },
+      );
 
       if (notifier) {
         if (input.accept) {
+          // An HOD in the swap cannot decide it, so the Principal is told.
+          const otherHods = await prisma.user.count({
+            where: {
+              status: 'ACTIVE',
+              role: { name: 'HOD' },
+              employee: {
+                departmentId: existing.departmentId,
+                id: {
+                  notIn: [
+                    existing.requesterEmployeeId,
+                    existing.peerEmployeeId,
+                  ],
+                },
+              },
+            },
+          });
+          const reviewer = otherHods > 0 ? 'HOD' : 'Principal';
           await notifier
-            .notifyRole('HOD', existing.departmentId, {
+            .notifyRole(reviewer, existing.departmentId, {
               kind: 'substitution.swap_pending_hod',
-              title: 'Class Swap Awaiting HOD Approval',
+              title: `Class Swap Awaiting ${reviewer} Approval`,
               body: `${existing.requesterEmployee.firstName} and ${existing.peerEmployee.firstName} agreed to swap classes.`,
-              link: '/substitution',
+              link: '/substitution?view=swaps',
             })
             .catch(() => {});
         } else {
@@ -361,7 +474,7 @@ export function createSubstitutionV2Router(
               kind: 'substitution.swap_declined',
               title: 'Class Swap Declined',
               body: `${existing.peerEmployee.firstName} ${existing.peerEmployee.lastName} declined your class swap proposal.`,
-              link: '/substitution',
+              link: '/substitution?view=swaps',
             })
             .catch(() => {});
         }
@@ -391,6 +504,16 @@ export function createSubstitutionV2Router(
           'You can only review swaps within your own department.',
         );
       }
+      if (
+        actor.employeeId === existing.requesterEmployeeId ||
+        actor.employeeId === existing.peerEmployeeId
+      ) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'You are part of this swap. Ask the Principal to decide it.',
+        );
+      }
       if (existing.status !== 'PENDING_HOD') {
         throw new HttpError(
           409,
@@ -398,17 +521,37 @@ export function createSubstitutionV2Router(
           'This swap request is not awaiting HOD approval.',
         );
       }
+      if (input.approve) {
+        await assertSwapDates(
+          [existing.requesterDate, existing.peerDate],
+          existing.departmentId,
+          calendar,
+        );
+      }
 
-      const updated = await prisma.classSwapRequest.update({
-        where: { id },
-        data: {
+      const updated = await moveSwap(
+        existing,
+        {
           status: input.approve ? 'APPROVED' : 'REJECTED',
           hodNote: input.note ?? null,
           hodReviewedAt: new Date(),
           hodReviewedById: actor.userId,
         },
-        include: swapInclude,
-      });
+        {
+          actorUserId: actor.userId,
+          action: input.approve ? 'class_swap.approve' : 'class_swap.reject',
+          ip: req.ip,
+        },
+        input.approve
+          ? async (tx) => {
+              const swap = await tx.classSwapRequest.findUniqueOrThrow({
+                where: { id },
+                select: swapPartiesSelect,
+              });
+              await assertSwapFree(tx, swap, ['APPROVED']);
+            }
+          : undefined,
+      );
 
       if (notifier) {
         const title = input.approve
@@ -423,7 +566,7 @@ export function createSubstitutionV2Router(
               kind: 'substitution.swap_reviewed',
               title,
               body,
-              link: '/substitution',
+              link: '/substitution?view=swaps',
             })
             .catch(() => {}),
           notifier
@@ -431,7 +574,7 @@ export function createSubstitutionV2Router(
               kind: 'substitution.swap_reviewed',
               title,
               body,
-              link: '/substitution',
+              link: '/substitution?view=swaps',
             })
             .catch(() => {}),
         ]);
@@ -466,11 +609,11 @@ export function createSubstitutionV2Router(
         );
       }
 
-      const updated = await prisma.classSwapRequest.update({
-        where: { id },
-        data: { status: 'CANCELLED' },
-        include: swapInclude,
-      });
+      const updated = await moveSwap(
+        existing,
+        { status: 'CANCELLED' },
+        { actorUserId: actor.userId, action: 'class_swap.cancel', ip: req.ip },
+      );
       res.json({ data: updated });
     });
 }

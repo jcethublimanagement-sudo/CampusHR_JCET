@@ -10,8 +10,10 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DetailScreen } from '../components/ui/DetailScreen';
 import { Button } from '../components/ui/Button';
+import { DateField } from '../components/ui/DateField';
 import { Input } from '../components/ui/Input';
 import { useAuth } from '../lib/auth-context';
+import { Alert } from '../lib/dialogs';
 import { theme } from '../lib/theme';
 import {
   cancelClassSwap,
@@ -48,7 +50,7 @@ export default function ClassSwapsScreen() {
 
   const slotsQuery = useQuery({
     queryKey: ['mobile-class-swaps', 'slots', user?.departmentId],
-    queryFn: () => listDepartmentTimetableSlots(user?.departmentId),
+    queryFn: listDepartmentTimetableSlots,
     enabled: showForm && Boolean(myEmployeeId),
   });
 
@@ -85,7 +87,13 @@ export default function ClassSwapsScreen() {
     },
   });
 
+  const actionFailed = (err: Error) => {
+    void queryClient.invalidateQueries({ queryKey: ['mobile-class-swaps'] });
+    Alert.alert('Not saved', err.message || 'Something went wrong. Try again.');
+  };
+
   const respondPeer = useMutation({
+    onError: actionFailed,
     mutationFn: ({ id, accept }: { id: string; accept: boolean }) =>
       respondClassSwapPeer(id, accept),
     onSuccess: () => {
@@ -94,6 +102,7 @@ export default function ClassSwapsScreen() {
   });
 
   const reviewHod = useMutation({
+    onError: actionFailed,
     mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
       reviewClassSwapHod(id, approve),
     onSuccess: () => {
@@ -102,6 +111,7 @@ export default function ClassSwapsScreen() {
   });
 
   const cancel = useMutation({
+    onError: actionFailed,
     mutationFn: (id: string) => cancelClassSwap(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['mobile-class-swaps'] });
@@ -117,7 +127,7 @@ export default function ClassSwapsScreen() {
       !ISO_DATE_RE.test(reqDate.trim()) ||
       !ISO_DATE_RE.test(peerDate.trim())
     ) {
-      setFormError('Enter both dates in YYYY-MM-DD format.');
+      setFormError('Choose both class dates.');
       return;
     }
     if (reason.trim().length < 5) {
@@ -163,6 +173,18 @@ export default function ClassSwapsScreen() {
           <Text style={styles.sectionTitle}>New Swap Proposal</Text>
           {slotsQuery.isLoading ? (
             <ActivityIndicator color={theme.colors.primary} />
+          ) : slotsQuery.isError ? (
+            <>
+              <Text accessibilityRole="alert" style={styles.meta}>
+                Classes could not be loaded.
+              </Text>
+              <Button
+                variant="secondary"
+                onPress={() => void slotsQuery.refetch()}
+              >
+                Try again
+              </Button>
+            </>
           ) : (
             <>
               <Text style={styles.fieldLabel}>1. Select your class</Text>
@@ -198,9 +220,8 @@ export default function ClassSwapsScreen() {
                 )}
               </View>
 
-              <Input
-                label="Your Class Date (YYYY-MM-DD)"
-                placeholder="2026-12-21"
+              <DateField
+                label="Your class date"
                 value={reqDate}
                 onChangeText={setReqDate}
               />
@@ -212,7 +233,7 @@ export default function ClassSwapsScreen() {
                     No colleague classes found in your department.
                   </Text>
                 ) : (
-                  peerSlots.slice(0, 12).map((slot) => {
+                  peerSlots.map((slot) => {
                     const active = peerEntryId === slot.id;
                     return (
                       <Pressable
@@ -237,9 +258,8 @@ export default function ClassSwapsScreen() {
                 )}
               </View>
 
-              <Input
-                label="Colleague’s Class Date (YYYY-MM-DD)"
-                placeholder="2026-12-22"
+              <DateField
+                label="Colleague’s class date"
                 value={peerDate}
                 onChangeText={setPeerDate}
               />
@@ -333,27 +353,30 @@ export default function ClassSwapsScreen() {
                       </Button>
                     </>
                   )}
-                  {canReview && item.status === 'PENDING_HOD' && (
-                    <>
-                      <Button
-                        disabled={reviewHod.isPending}
-                        onPress={() =>
-                          reviewHod.mutate({ id: item.id, approve: true })
-                        }
-                      >
-                        Approve
-                      </Button>
-                      <Button
-                        variant="outline"
-                        disabled={reviewHod.isPending}
-                        onPress={() =>
-                          reviewHod.mutate({ id: item.id, approve: false })
-                        }
-                      >
-                        Reject
-                      </Button>
-                    </>
-                  )}
+                  {canReview &&
+                    !isPeer &&
+                    !isRequester &&
+                    item.status === 'PENDING_HOD' && (
+                      <>
+                        <Button
+                          disabled={reviewHod.isPending}
+                          onPress={() =>
+                            reviewHod.mutate({ id: item.id, approve: true })
+                          }
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          variant="outline"
+                          disabled={reviewHod.isPending}
+                          onPress={() =>
+                            reviewHod.mutate({ id: item.id, approve: false })
+                          }
+                        >
+                          Reject
+                        </Button>
+                      </>
+                    )}
                   {isRequester &&
                     (item.status === 'PENDING_PEER' ||
                       item.status === 'PENDING_HOD') && (

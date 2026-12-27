@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { ApiError, apiFetch, type AuthUser } from './session';
+import { actsAsHod } from './roles';
 import { attendanceSchema, homeUnavailable, canReadHome } from './home-api';
 
-export const statuses = [
+/** What staff may ask for. On duty has its own request and approval. */
+export const requestableStatuses = [
   'PRESENT',
   'ABSENT',
   'HALF_DAY',
@@ -11,8 +13,9 @@ export const statuses = [
 ] as const;
 const timestamp = z.iso.datetime({ offset: true });
 export const recordSchema = attendanceSchema.extend({
-  id: z.uuid(),
-  source: z.enum(['WEB', 'MOBILE', 'BIOMETRIC', 'MANUAL']),
+  // Null for a working day without a record: absent, on leave or not punched.
+  id: z.uuid().nullable(),
+  source: z.enum(['WEB', 'MOBILE', 'BIOMETRIC', 'MANUAL']).nullable(),
   notes: z.string().nullable(),
 });
 const employeeSummarySchema = z.object({
@@ -31,7 +34,7 @@ export const correctionSchema = z.object({
   date: timestamp,
   requestedCheckIn: timestamp.nullable(),
   requestedCheckOut: timestamp.nullable(),
-  requestedStatus: z.enum(statuses),
+  requestedStatus: attendanceSchema.shape.status,
   reason: z.string(),
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']),
   reviewNote: z.string().nullable().optional(),
@@ -85,13 +88,15 @@ function checkOwner<T extends { employeeId: string }>(
     throw new Error('Attendance response belongs to another employee.');
   return record;
 }
+// `workedOut` asks for every status, and for the days nobody recorded. Without
+// it the server answers as older installed apps need.
 export async function getAttendanceToday(
   user: AuthUser | null,
   token: string | null,
   date = attendanceDay(),
 ) {
   const employeeId = own(user, token);
-  const response = await apiFetch('/attendance/today');
+  const response = await apiFetch('/attendance/today?workedOut=true');
   const { data } = z
     .object({ data: recordSchema.nullable() })
     .parse(await response.json());
@@ -107,7 +112,7 @@ export async function getAttendanceHistory(
   const employeeId = own(user, token);
   const range = monthRange(month);
   const response = await apiFetch(
-    `/attendance?${new URLSearchParams({ ...range, employeeId, page: '1', limit: '50' })}`,
+    `/attendance?${new URLSearchParams({ ...range, employeeId, page: '1', limit: '50', workedOut: 'true' })}`,
   );
   const result = z
     .object({ data: z.array(recordSchema), meta: metaSchema })
@@ -169,7 +174,7 @@ export const correctionInputSchema = z
       .string()
       .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
       .or(z.literal('')),
-    requestedStatus: z.enum(statuses),
+    requestedStatus: z.enum(requestableStatuses),
     reason: z
       .string()
       .trim()
@@ -233,7 +238,7 @@ export async function punchAttendance(
   const employeeId = own(user, token, 'attendance.check_in');
   z.enum(['CHECK_IN', 'CHECK_OUT']).parse(action);
   z.iso.date().parse(date);
-  const raw = await write('/attendance/punch', {
+  const raw = await write('/attendance/punch?workedOut=true', {
     source: 'MOBILE',
     action,
     date,
@@ -386,16 +391,42 @@ const departmentCorrectionSchema = correctionSchema.extend({
     departmentId: z.number(),
     department: z.object({ name: z.string() }),
   }),
+  // Sent by newer servers; older ones leave it out.
+  canDecide: z.boolean().optional(),
+  // The day as stored now, sent with pending requests by newer servers.
+  attendance: attendanceSchema
+    .pick({ status: true, checkIn: true, checkOut: true })
+    .nullable()
+    .optional(),
 });
 
 export type DepartmentCorrection = z.infer<typeof departmentCorrectionSchema>;
+
+/** Nobody decides their own request, and the server may rule out others. */
+export const canDecideCorrection = (
+  correction: DepartmentCorrection,
+  user: AuthUser,
+) =>
+  correction.canDecide !== false && correction.employeeId !== user.employeeId;
+
+const reviewsEveryDepartment = (user: AuthUser) =>
+  user.permissions.includes('attendance_correction.approve.all');
 
 export function canReviewDepartmentCorrections(
   user: AuthUser | null,
   token: string | null,
 ) {
+  // HR and the Principal review everyone, with or without a staff record.
+  if (
+    user &&
+    token &&
+    !token.startsWith('demo-') &&
+    reviewsEveryDepartment(user)
+  )
+    return true;
   return Boolean(
-    user?.role === 'HOD' &&
+    user &&
+    actsAsHod(user) &&
     user.departmentId !== null &&
     !homeUnavailable(user, token, 'attendance.read') &&
     user.permissions.some((permission) =>
@@ -411,7 +442,8 @@ export function canReviewDepartmentCorrections(
 function checkDepartmentCorrection(raw: unknown, user: AuthUser) {
   const correction = departmentCorrectionSchema.parse(raw);
   if (
-    correction.employee.departmentId !== user.departmentId ||
+    (!reviewsEveryDepartment(user) &&
+      correction.employee.departmentId !== user.departmentId) ||
     correction.employeeId !== correction.employee.id
   )
     throw new Error('Attendance correction is outside your department.');
@@ -459,6 +491,8 @@ export async function decideDepartmentCorrection(
   if (!canReviewDepartmentCorrections(user, token))
     throw new Error('Attendance review is unavailable for your account.');
   checkDepartmentCorrection(correction, user);
+  if (!canDecideCorrection(correction, user))
+    throw new Error('Someone else must decide this request.');
   const response = await apiFetch(`/attendance/corrections/${correction.id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -479,11 +513,13 @@ export async function getCorrectionAttendance(
   if (!canReviewDepartmentCorrections(user, token))
     throw new Error('Attendance review is unavailable for your account.');
   checkDepartmentCorrection(correction, user);
+  if (correction.attendance !== undefined) return correction.attendance;
   const date = correction.date.slice(0, 10);
   const query = new URLSearchParams({
     employeeId: correction.employeeId,
     date,
     limit: '1',
+    workedOut: 'true',
   });
   const response = await apiFetch(`/attendance?${query}`);
   const { data } = z

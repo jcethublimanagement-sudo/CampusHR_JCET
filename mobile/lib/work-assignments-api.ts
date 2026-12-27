@@ -140,7 +140,7 @@ export async function createWorkAssignments(data: {
 export async function updateWorkStatus(
   id: string,
   data: {
-    status: 'IN_PROGRESS' | 'SUBMITTED' | 'CANCELLED';
+    status: 'IN_PROGRESS' | 'SUBMITTED';
     submissionNotes?: string;
     submissionAttachmentUrl?: string;
   },
@@ -168,7 +168,10 @@ export async function reviewWorkAssignment(
   const response = await apiFetch(`/work-assignments/${id}/review`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
+    body: JSON.stringify({
+      decision: data.status === 'COMPLETED' ? 'APPROVE' : 'REQUEST_REVISION',
+      feedback: data.reviewFeedback,
+    }),
   });
   if (!response.ok) {
     const errorText = await response.text();
@@ -180,18 +183,30 @@ export async function reviewWorkAssignment(
   return result.data;
 }
 
+export interface AssignableEmployee {
+  id: string;
+  employeeCode: string;
+  firstName: string;
+  lastName: string;
+  department?: { id: number; code: string; name: string };
+  designation?: { id: number; name: string };
+}
+
+/** Everyone the user may assign work to; the server sends at most 100 a page. */
 export async function fetchAssignableEmployees(): Promise<
-  Array<{
-    id: string;
-    employeeCode: string;
-    firstName: string;
-    lastName: string;
-    department?: { id: number; code: string; name: string };
-    designation?: { id: number; name: string };
-  }>
+  AssignableEmployee[]
 > {
-  const response = await apiFetch('/employees?status=ACTIVE&pageSize=100');
-  if (!response.ok) return [];
-  const result = await response.json();
-  return result.data || [];
+  const people = new Map<string, AssignableEmployee>();
+  for (let page = 1; ; page += 1) {
+    const response = await apiFetch(
+      `/employees?status=ACTIVE&pageSize=100&page=${page}`,
+    );
+    const { data, meta } = (await response.json()) as {
+      data: AssignableEmployee[];
+      meta: { total: number };
+    };
+    for (const person of data) people.set(person.id, person);
+    if (data.length === 0 || page * 100 >= meta.total)
+      return [...people.values()];
+  }
 }

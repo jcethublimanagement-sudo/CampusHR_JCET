@@ -15,9 +15,10 @@ import {
 } from 'react-native';
 import { DetailScreen } from '../components/ui/DetailScreen';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
+import { attendanceDay } from '../lib/attendance-api';
 import { useAuth } from '../lib/auth-context';
 import { Alert, confirmAction } from '../lib/dialogs';
-import { canAccessApprovals, isExecutiveRole } from '../lib/roles';
+import { canDecideRequests } from '../lib/roles';
 import {
   applyOnDuty,
   cancelOnDuty,
@@ -30,7 +31,12 @@ import {
   type OnDutyCategory,
   type OnDutyStatus,
 } from '../lib/on-duty-api';
-import { canReadHome, UUID_PARAM_RE as UUID_RE } from '../lib/home-api';
+import { DateField } from '../components/ui/DateField';
+import {
+  campusClock,
+  canReadHome,
+  UUID_PARAM_RE as UUID_RE,
+} from '../lib/home-api';
 import { Icon } from '../components/ui/Icon';
 import { Skeleton } from '../components/ui/Skeleton';
 import { getAppearance, subscribeAppearance, theme } from '../lib/theme';
@@ -76,10 +82,8 @@ export default function OnDutyScreen() {
   // user asks for the full list.
   const focusId =
     linkedRequestId && UUID_RE.test(linkedRequestId) ? linkedRequestId : null;
-  const canApprove = canReadHome(user, 'on_duty.approve');
   const canApply = canReadHome(user, 'on_duty.apply');
-  const isApprover = canAccessApprovals(user);
-  const isPrincipal = isExecutiveRole(user);
+  const isApprover = canDecideRequests(user);
 
   const [activeTab, setActiveTab] = useState<ViewFilter>(
     isApprover ? 'pending' : 'my',
@@ -97,13 +101,7 @@ export default function OnDutyScreen() {
             ? 'APPROVED'
             : activeTab === 'rejected'
               ? 'REJECTED'
-              : activeTab !== 'pending'
-                ? undefined
-                : isPrincipal
-                  ? 'RECOMMENDED'
-                  : user?.role === 'HOD'
-                    ? 'PENDING'
-                    : undefined,
+              : undefined,
         pageSize: 50,
       }),
     retry: false,
@@ -139,12 +137,8 @@ export default function OnDutyScreen() {
   );
   const [title, setTitle] = useState('');
   const [venue, setVenue] = useState('');
-  const [startDate, setStartDate] = useState(
-    new Date().toISOString().split('T')[0]!,
-  );
-  const [endDate, setEndDate] = useState(
-    new Date().toISOString().split('T')[0]!,
-  );
+  const [startDate, setStartDate] = useState(campusClock().date);
+  const [endDate, setEndDate] = useState(campusClock().date);
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const submitLock = useRef(false);
@@ -258,7 +252,7 @@ export default function OnDutyScreen() {
       alert(
         error instanceof Error
           ? error.message
-          : 'Failed to upload certificate.',
+          : 'Certificate link not saved. Try again.',
       );
     } finally {
       submitLock.current = false;
@@ -340,8 +334,8 @@ export default function OnDutyScreen() {
         { value: 'pending', label: 'Pending' },
         { value: 'approved', label: 'Approved' },
         { value: 'rejected', label: 'Rejected' },
-        { value: 'my', label: 'My Applications' },
-        { value: 'all', label: 'All Records' },
+        { value: 'my', label: 'Mine' },
+        { value: 'all', label: 'All' },
       ] as const)
     : ([
         { value: 'my', label: 'My Applications' },
@@ -451,15 +445,6 @@ export default function OnDutyScreen() {
                   ? 'Awaiting Principal'
                   : statusCfg.label;
               const isOwn = r.employeeId === user?.employeeId;
-              const canReviewThis =
-                canApprove &&
-                !isOwn &&
-                ((user?.role === 'HOD' && r.status === 'PENDING') ||
-                  // The server sanctions only after the HOD step.
-                  (isPrincipal && r.status === 'RECOMMENDED') ||
-                  // Only the Principal may decide before the HOD does.
-                  (user?.role === 'Principal' && r.status === 'PENDING'));
-
               return (
                 <View key={r.id} style={styles.card}>
                   <View style={styles.cardHeader}>
@@ -531,13 +516,15 @@ export default function OnDutyScreen() {
                   )}
                   {!!r.hodReviewedAt && (
                     <Text style={styles.facultySub}>
-                      Department review · {r.hodReviewedAt.slice(0, 10)}
+                      Department review ·{' '}
+                      {attendanceDay(new Date(r.hodReviewedAt))}
                       {r.hodNote ? ` · ${r.hodNote}` : ''}
                     </Text>
                   )}
                   {!!r.finalApprovedAt && (
                     <Text style={styles.facultySub}>
-                      Final decision · {r.finalApprovedAt.slice(0, 10)}
+                      Final decision ·{' '}
+                      {attendanceDay(new Date(r.finalApprovedAt))}
                       {r.finalNote ? ` · ${r.finalNote}` : ''}
                     </Text>
                   )}
@@ -546,27 +533,25 @@ export default function OnDutyScreen() {
                   {r.attendanceCertificateUrl ? (
                     <View style={styles.certBadge}>
                       <Text style={styles.certBadgeText}>
-                        ✓ Valuation Certificate Uploaded
+                        ✓ Certificate link added
                       </Text>
                     </View>
                   ) : null}
 
                   {/* Actions Bar */}
                   <View style={styles.cardActions}>
-                    {canReviewThis && (
+                    {r.reviewAs && (
                       <Pressable
                         style={styles.reviewBtn}
                         accessibilityRole="button"
                         onPress={() => {
                           setSelectedRequest(r);
-                          setDecision(
-                            user?.role === 'HOD' ? 'RECOMMEND' : 'APPROVE',
-                          );
+                          setDecision(r.reviewAs!);
                           setShowReviewModal(true);
                         }}
                       >
                         <Text style={styles.reviewBtnText}>
-                          {user?.role === 'HOD'
+                          {r.reviewAs === 'RECOMMEND'
                             ? 'Recommend / Review'
                             : 'Final Approval'}
                         </Text>
@@ -601,7 +586,7 @@ export default function OnDutyScreen() {
                           }}
                         >
                           <Text style={styles.certBtnText}>
-                            + Upload Certificate
+                            + Add certificate link
                           </Text>
                         </Pressable>
                       )}
@@ -641,31 +626,29 @@ export default function OnDutyScreen() {
             >
               <Text style={styles.inputLabel}>Duty Category</Text>
               <View style={styles.pickerRow}>
-                {(
-                  [
-                    'UNIVERSITY_VALUATION',
-                    'EXTERNAL_EXAMINER',
-                    'CONFERENCE_SEMINAR',
-                    'BOS_BOE_MEETING',
-                  ] as OnDutyCategory[]
-                ).map((cat) => (
-                  <Pressable
-                    key={cat}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: category === cat }}
-                    style={[styles.chip, category === cat && styles.chipActive]}
-                    onPress={() => setCategory(cat)}
-                  >
-                    <Text
+                {(Object.keys(CATEGORY_LABELS) as OnDutyCategory[]).map(
+                  (cat) => (
+                    <Pressable
+                      key={cat}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: category === cat }}
                       style={[
-                        styles.chipText,
-                        category === cat && styles.chipTextActive,
+                        styles.chip,
+                        category === cat && styles.chipActive,
                       ]}
+                      onPress={() => setCategory(cat)}
                     >
-                      {CATEGORY_LABELS[cat]}
-                    </Text>
-                  </Pressable>
-                ))}
+                      <Text
+                        style={[
+                          styles.chipText,
+                          category === cat && styles.chipTextActive,
+                        ]}
+                      >
+                        {CATEGORY_LABELS[cat]}
+                      </Text>
+                    </Pressable>
+                  ),
+                )}
               </View>
 
               <Text style={styles.inputLabel}>Duty Title / Assignment *</Text>
@@ -690,25 +673,19 @@ export default function OnDutyScreen() {
 
               <View style={styles.twoCol}>
                 <View style={styles.col}>
-                  <Text style={styles.inputLabel}>
-                    Start Date (YYYY-MM-DD) *
-                  </Text>
-                  <TextInput
-                    accessibilityLabel="Start date"
-                    style={styles.input}
+                  <DateField
+                    label="Start date"
                     value={startDate}
                     onChangeText={setStartDate}
-                    placeholder="YYYY-MM-DD"
+                    disabled={submitting}
                   />
                 </View>
                 <View style={styles.col}>
-                  <Text style={styles.inputLabel}>End Date (YYYY-MM-DD) *</Text>
-                  <TextInput
-                    accessibilityLabel="End date"
-                    style={styles.input}
+                  <DateField
+                    label="End date"
                     value={endDate}
                     onChangeText={setEndDate}
-                    placeholder="YYYY-MM-DD"
+                    disabled={submitting}
                   />
                 </View>
               </View>
@@ -763,9 +740,9 @@ export default function OnDutyScreen() {
         >
           <View style={styles.modalCard} accessibilityViewIsModal>
             <Text accessibilityRole="header" style={styles.modalTitle}>
-              {user?.role === 'HOD'
+              {selectedRequest?.reviewAs === 'RECOMMEND'
                 ? 'HOD Recommendation'
-                : 'Principal Final Approval'}
+                : 'Final Approval'}
             </Text>
             <Text style={styles.modalSubtitle}>
               {selectedRequest?.title} · {selectedRequest?.totalDays} working
@@ -773,7 +750,7 @@ export default function OnDutyScreen() {
             </Text>
 
             <View style={styles.decisionRow}>
-              {user?.role === 'HOD' ? (
+              {selectedRequest?.reviewAs === 'RECOMMEND' ? (
                 <>
                   <Pressable
                     style={[
@@ -881,7 +858,7 @@ export default function OnDutyScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* MODAL: UPLOAD ATTENDANCE CERTIFICATE */}
+      {/* MODAL: CERTIFICATE LINK */}
       <Modal
         visible={showCertModal}
         animationType="slide"
@@ -896,19 +873,19 @@ export default function OnDutyScreen() {
         >
           <View style={styles.modalCard} accessibilityViewIsModal>
             <Text accessibilityRole="header" style={styles.modalTitle}>
-              Upload Attendance Certificate
+              Add certificate link
             </Text>
             <Text style={styles.modalSubtitle}>
-              Attach verification certificate issued by evaluation center.
+              Paste a link to the attendance certificate.
             </Text>
 
             <Text style={[styles.inputLabel, { marginTop: theme.spacing.md }]}>
-              Certificate Document URL *
+              Certificate link *
             </Text>
             <TextInput
               accessibilityLabel="Certificate link"
               style={styles.input}
-              placeholder="e.g. https://campushr-docs.jcet.edu/certificates/od-valuation-01.pdf"
+              placeholder="https://"
               placeholderTextColor={theme.colors.mutedForeground}
               value={certificateUrl}
               onChangeText={setCertificateUrl}
@@ -928,7 +905,7 @@ export default function OnDutyScreen() {
                 disabled={submitting}
               >
                 <Text style={styles.modalSubmitText}>
-                  {submitting ? 'Uploading...' : 'Save Certificate'}
+                  {submitting ? 'Saving...' : 'Add certificate link'}
                 </Text>
               </Pressable>
             </View>

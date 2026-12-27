@@ -6,6 +6,8 @@ import { requirePermission } from '../../middleware/auth.js';
 import type { Access, AuthService } from '../auth/auth.service.js';
 import type { DepartmentService } from './department.service.js';
 
+const singleSpaced = (text: string) => text.replace(/\s+/g, ' ');
+
 const createSchema = z.object({
   code: z
     .string()
@@ -21,10 +23,19 @@ const updateSchema = z
   })
   .strict();
 
-const idParam = (req: Request) => {
+const designationSchema = z
+  .object({
+    // Bulk import matches the whole name, so stray double spaces are removed.
+    name: z.string().trim().min(2).max(120).transform(singleSpaced),
+    category: z.enum(['TEACHING', 'NON_TEACHING']),
+    // 1 is the most senior.
+    level: z.number().int().min(1).max(10),
+  })
+  .strict();
+
+const idParam = (req: Request, what = 'Department') => {
   const id = z.coerce.number().int().positive().safeParse(req.params.id);
-  if (!id.success)
-    throw new HttpError(404, 'NOT_FOUND', 'Department not found.');
+  if (!id.success) throw new HttpError(404, 'NOT_FOUND', `${what} not found.`);
   return id.data;
 };
 const access = (res: Response) => res.locals.access as Access;
@@ -66,11 +77,27 @@ export function createDesignationRouter(
   auth: AuthService,
   departments: DepartmentService,
 ) {
-  return Router().get(
-    '/',
-    ...requirePermission(auth, 'department.read'),
-    async (_req, res) => {
+  const canRead = requirePermission(auth, 'department.read');
+  const canManage = requirePermission(auth, 'department.manage');
+  return Router()
+    .get('/', ...canRead, async (_req, res) => {
       res.json({ data: await departments.designations() });
-    },
-  );
+    })
+    .post('/', ...canManage, async (req, res) => {
+      const input = parse(designationSchema, req.body);
+      res.status(201).json({
+        data: await departments.createDesignation(access(res), input, req.ip),
+      });
+    })
+    .patch('/:id', ...canManage, async (req, res) => {
+      const input = parse(designationSchema.partial(), req.body);
+      res.json({
+        data: await departments.updateDesignation(
+          access(res),
+          idParam(req, 'Job title'),
+          input,
+          req.ip,
+        ),
+      });
+    });
 }

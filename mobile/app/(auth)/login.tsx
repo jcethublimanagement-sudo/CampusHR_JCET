@@ -15,7 +15,6 @@ import { Input } from '../../components/ui/Input';
 import { Icon } from '../../components/ui/Icon';
 import { ScreenContainer } from '../../components/ui/ScreenContainer';
 import { PasswordResetSheet } from '../../components/profile/PasswordResetSheet';
-import { ProfileListRow } from '../../components/profile/ProfileListRow';
 import { useAuth } from '../../lib/auth-context';
 import { theme } from '../../lib/theme';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -37,8 +36,6 @@ export default function LoginScreen() {
     [remember, setRemember] = useState(false),
     [loading, setLoading] = useState(false),
     [help, setHelp] = useState(false),
-    [showDemos, setShowDemos] = useState(false),
-    [demoNotice, setDemoNotice] = useState(''),
     [error, setError] = useState('');
   const [focused, setFocused] = useState<string | null>(null);
   const helpRef = useRef<ViewInstance>(null);
@@ -73,15 +70,6 @@ export default function LoginScreen() {
       submitBusy.current = false;
       setLoading(false);
     }
-  }
-  function selectDemo(role: 'Faculty' | 'HOD') {
-    setIdentifier(
-      role === 'Faculty' ? 'JCET-CSE-021' : 'hod.cse@jcethbl.edu.in',
-    );
-    setPassword('CampusHR@2026');
-    setInvalid({});
-    setError('');
-    setDemoNotice(`${role} demo selected. Tap Sign in to continue.`);
   }
 
   return (
@@ -223,54 +211,6 @@ export default function LoginScreen() {
       <Text style={styles.footer}>
         Jain College of Engineering and Technology, Hubballi · CampusHR
       </Text>
-      {__DEV__ && (
-        <View style={styles.demos}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Explore demo accounts"
-            accessibilityState={{ expanded: showDemos, disabled: loading }}
-            disabled={loading}
-            onPress={() => setShowDemos(!showDemos)}
-            onFocus={() => setFocused('demos')}
-            onBlur={() => setFocused(null)}
-            style={({ pressed }) => [
-              styles.demoToggle,
-              focused === 'demos' && styles.focused,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text style={styles.secondary}>Explore demo accounts</Text>
-            <Icon
-              name={showDemos ? 'close' : 'next'}
-              size={theme.spacing.section}
-            />
-          </Pressable>
-          {showDemos && (
-            <View style={styles.demoList}>
-              <ProfileListRow
-                disabled={loading}
-                label="Faculty demo"
-                detail="Prof. Asha Patil"
-                icon="profile"
-                onPress={() => selectDemo('Faculty')}
-              />
-              <ProfileListRow
-                disabled={loading}
-                label="HOD demo"
-                detail="Dr. Ramesh K"
-                icon="school"
-                last
-                onPress={() => selectDemo('HOD')}
-              />
-            </View>
-          )}
-          {!!demoNotice && (
-            <Text accessibilityLiveRegion="polite" style={styles.secondary}>
-              {demoNotice}
-            </Text>
-          )}
-        </View>
-      )}
       <PasswordResetSheet
         visible={help}
         onClose={() => setHelp(false)}
@@ -408,16 +348,4 @@ const styles = StyleSheet.create({
     color: theme.colors.mutedForeground,
     textAlign: 'center',
   },
-  demos: { gap: theme.spacing.sm, marginTop: theme.spacing.sm },
-  demoToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: theme.spacing.sm,
-    minHeight: theme.sizes.tapTarget,
-    borderWidth: 2,
-    borderColor: theme.colors.background,
-    borderRadius: theme.radius.control,
-  },
-  demoList: { borderRadius: theme.radius.card, overflow: 'hidden' },
 });

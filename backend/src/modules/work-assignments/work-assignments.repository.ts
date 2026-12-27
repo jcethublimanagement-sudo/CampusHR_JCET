@@ -1,3 +1,4 @@
+import { writeAudit, type AuditEntry } from '../../common/audit.js';
 import type {
   Prisma,
   PrismaClient,
@@ -50,6 +51,8 @@ export interface WorkAssignmentRecord {
   updatedAt: Date;
 }
 
+type Audit = Pick<AuditEntry, 'actorUserId' | 'action' | 'ip'>;
+
 export interface WorkAssignmentRepository {
   findAssignmentById(id: string): Promise<WorkAssignmentRecord | null>;
   listAssignments(filters: {
@@ -63,19 +66,24 @@ export interface WorkAssignmentRepository {
     page?: number;
     pageSize?: number;
   }): Promise<{ items: WorkAssignmentRecord[]; total: number }>;
-  createAssignment(data: {
-    title: string;
-    description: string;
-    category: WorkCategory;
-    priority: WorkPriority;
-    assignedById: string;
-    assignedToId: string;
-    dueDate: Date;
-    attachmentUrl?: string | null;
-    attachmentName?: string | null;
-  }): Promise<WorkAssignmentRecord>;
+  /** Gives the same work to each person: everyone gets it, or nobody. */
+  createAssignments(
+    data: {
+      title: string;
+      description: string;
+      category: WorkCategory;
+      priority: WorkPriority;
+      assignedById: string;
+      dueDate: Date;
+      attachmentUrl?: string | null;
+      attachmentName?: string | null;
+    },
+    assignedToIds: string[],
+  ): Promise<WorkAssignmentRecord[]>;
+  /** Changes the work only while its status is still `from`; null if not. */
   updateAssignment(
     id: string,
+    from: WorkStatus,
     data: Partial<{
       status: WorkStatus;
       submissionNotes: string | null;
@@ -85,7 +93,8 @@ export interface WorkAssignmentRepository {
       reviewFeedback: string | null;
       completedAt: Date | null;
     }>,
-  ): Promise<WorkAssignmentRecord>;
+    audit?: Audit,
+  ): Promise<WorkAssignmentRecord | null>;
   findEmployeeById(id: string): Promise<{
     id: string;
     employeeCode: string;
@@ -202,29 +211,38 @@ export function createWorkAssignmentRepository(
       return { items, total };
     },
 
-    async createAssignment(data) {
-      return prisma.workAssignment.create({
-        data: {
-          title: data.title,
-          description: data.description,
-          category: data.category,
-          priority: data.priority,
-          status: 'ASSIGNED',
-          assignedById: data.assignedById,
-          assignedToId: data.assignedToId,
-          dueDate: data.dueDate,
-          attachmentUrl: data.attachmentUrl ?? null,
-          attachmentName: data.attachmentName ?? null,
-        },
-        select: workSelect,
-      });
+    async createAssignments(data, assignedToIds) {
+      return prisma.$transaction(
+        assignedToIds.map((assignedToId) =>
+          prisma.workAssignment.create({
+            data: { ...data, assignedToId, status: 'ASSIGNED' },
+            select: workSelect,
+          }),
+        ),
+      );
     },
 
-    async updateAssignment(id, data) {
-      return prisma.workAssignment.update({
-        where: { id },
-        data,
-        select: workSelect,
+    async updateAssignment(id, from, data, audit) {
+      return prisma.$transaction(async (tx) => {
+        const { count } = await tx.workAssignment.updateMany({
+          where: { id, status: from },
+          data,
+        });
+        if (count === 0) return null;
+        const saved = await tx.workAssignment.findUniqueOrThrow({
+          where: { id },
+          select: workSelect,
+        });
+        if (audit) {
+          await writeAudit(tx, {
+            ...audit,
+            resource: 'work_assignment',
+            resourceId: id,
+            before: { status: from },
+            after: { status: saved.status, assignedToId: saved.assignedToId },
+          });
+        }
+        return saved;
       });
     },
 

@@ -13,6 +13,7 @@ import {
   OfficialDutyBadge,
   leaveDates,
 } from '../../components/leave/LeavePresentation';
+import { actsAsHod } from '../../lib/roles';
 import { useAuth } from '../../lib/auth-context';
 import { getLeaveRequest } from '../../lib/leave-api';
 import { coverageUnavailable } from '../../lib/substitution-api';
@@ -47,12 +48,7 @@ export default function LeaveDetail() {
   });
   const request = query.data;
   const canReview =
-    request?.status === 'PENDING' &&
-    request.pendingRole === 'HOD' &&
-    user?.role === 'HOD' &&
-    user.departmentId === request.department.id &&
-    user.employeeId !== request.employee.id &&
-    canReadHome(user, 'leave.approve');
+    request?.canDecide === true && canReadHome(user, 'leave.approve');
   return (
     <DetailScreen title="Leave details">
       {query.isPending && <Text style={styles.detail}>Loading request…</Text>}
@@ -152,7 +148,11 @@ export default function LeaveDetail() {
           </View>
           {canReview && (
             <View style={styles.decisionActions}>
-              <Button onPress={() => setDecision('APPROVE')}>Recommend</Button>
+              <Button onPress={() => setDecision('APPROVE')}>
+                {request.pendingRole === 'HOD' && actsAsHod(user)
+                  ? 'Recommend'
+                  : 'Approve'}
+              </Button>
               <Button variant="outline" onPress={() => setDecision('REJECT')}>
                 Reject
               </Button>

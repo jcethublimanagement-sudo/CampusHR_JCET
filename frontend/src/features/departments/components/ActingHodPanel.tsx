@@ -25,8 +25,10 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
-import { useCan } from '@/features/auth/hooks/useCan';
+import { useScope } from '@/features/auth/hooks/useCan';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { listEmployees } from '@/features/employees/api/employees';
+import { campusDayFromNow } from '@/lib/campusDate';
 import { ApiError, apiRequest } from '@/services/api';
 import type { Department } from '../api/departments';
 
@@ -36,19 +38,36 @@ interface DelegationRow {
   startDate: string;
   endDate: string;
   reason: string | null;
-  status: 'ACTIVE' | 'REVOKED' | 'EXPIRED';
+  status: 'ACTIVE' | 'UPCOMING' | 'REVOKED' | 'EXPIRED';
   department: { id: number; code: string; name: string };
   hodEmployee: { firstName: string; lastName: string };
   actingEmployee: { firstName: string; lastName: string; employeeCode: string };
 }
 
+const STATUS_LABELS: Record<DelegationRow['status'], string> = {
+  ACTIVE: 'Active',
+  UPCOMING: 'Upcoming',
+  REVOKED: 'Revoked',
+  EXPIRED: 'Ended',
+};
+
 export function ActingHodPanel({ departments }: { departments: Department[] }) {
-  const can = useCan();
-  const canDelegate = can('substitution.assign');
+  const session = useSession();
+  const delegateScope = useScope()('substitution.assign');
+  const canDelegate = delegateScope !== undefined;
+  const ownDepartmentId =
+    session.status === 'signedIn' ? session.user.departmentId : null;
+  // A department head can only delegate their own department.
+  const choices =
+    delegateScope === 'all'
+      ? departments
+      : departments.filter(({ id }) => id === ownDepartmentId);
   const queryClient = useQueryClient();
 
   const [open, setOpen] = useState(false);
-  const [departmentId, setDepartmentId] = useState('');
+  const [chosenDepartmentId, setDepartmentId] = useState('');
+  const departmentId =
+    delegateScope === 'all' ? chosenDepartmentId : String(choices[0]?.id ?? '');
   const [actingEmployeeId, setActingEmployeeId] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -112,6 +131,14 @@ export function ActingHodPanel({ departments }: { departments: Department[] }) {
       void queryClient.invalidateQueries({ queryKey: ['acting-hod'] });
       toast.success('Acting HOD delegation ended.');
     },
+    onError: (err) => {
+      void queryClient.invalidateQueries({ queryKey: ['acting-hod'] });
+      toast.error(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not end the delegation. Try again.',
+      );
+    },
   });
 
   function handleSubmit(e: FormEvent) {
@@ -146,6 +173,20 @@ export function ActingHodPanel({ departments }: { departments: Department[] }) {
 
       {query.isLoading ? (
         <Skeleton className="h-20 w-full rounded-lg" />
+      ) : query.isError && !query.data ? (
+        <Card
+          role="alert"
+          className="flex-row flex-wrap items-center gap-3 p-4 text-sm"
+        >
+          Couldn’t load Acting HOD delegations.
+          <Button
+            variant="outline"
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            Try again
+          </Button>
+        </Card>
       ) : rows.length === 0 ? (
         <Card className="p-4 text-sm text-muted-foreground">
           No Acting HOD delegations recorded.
@@ -161,13 +202,7 @@ export function ActingHodPanel({ departments }: { departments: Department[] }) {
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge
                     status={row.status === 'ACTIVE' ? 'Active' : 'Inactive'}
-                    label={
-                      row.status === 'ACTIVE'
-                        ? 'Active'
-                        : row.status === 'REVOKED'
-                          ? 'Revoked'
-                          : 'Expired'
-                    }
+                    label={STATUS_LABELS[row.status]}
                   />
                   <span className="font-medium text-foreground">
                     {row.department.code} · {row.actingEmployee.firstName}{' '}
@@ -183,22 +218,26 @@ export function ActingHodPanel({ departments }: { departments: Department[] }) {
                   </p>
                 )}
               </div>
-              {canDelegate && row.status === 'ACTIVE' && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => revoke.mutate(row.id)}
-                >
-                  Revoke
-                </Button>
-              )}
+              {canDelegate &&
+                (row.status === 'ACTIVE' || row.status === 'UPCOMING') && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => revoke.mutate(row.id)}
+                  >
+                    Revoke
+                  </Button>
+                )}
             </div>
           ))}
         </Card>
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent
+          className="sm:max-w-md"
+          onInteractOutside={(event) => event.preventDefault()}
+        >
           <DialogHeader>
             <DialogTitle>Designate Acting HOD</DialogTitle>
             <DialogDescription>
@@ -220,7 +259,7 @@ export function ActingHodPanel({ departments }: { departments: Department[] }) {
                   <SelectValue placeholder="Choose department" />
                 </SelectTrigger>
                 <SelectContent>
-                  {departments.map((d) => (
+                  {choices.map((d) => (
                     <SelectItem key={d.id} value={String(d.id)}>
                       {d.code} — {d.name}
                     </SelectItem>
@@ -262,6 +301,11 @@ export function ActingHodPanel({ departments }: { departments: Department[] }) {
                 <Input
                   id="ahod-end"
                   type="date"
+                  min={
+                    startDate > campusDayFromNow()
+                      ? startDate
+                      : campusDayFromNow()
+                  }
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
                 />

@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { apiFetch, type AuthUser } from './session';
 import {
+  actsAsHod,
   canAccessApprovals,
+  canDecideRequests,
   canSeePersonalAttendanceAndLeaveTabs,
   canSeeTimetableTab,
   isNonTeachingStaff,
@@ -50,7 +52,16 @@ export const attendanceSchema = z.object({
   date: timestamp,
   checkIn: timestamp.nullable(),
   checkOut: timestamp.nullable(),
-  status: z.enum(['PRESENT', 'ABSENT', 'HALF_DAY', 'ON_LEAVE', 'LATE']),
+  status: z.enum([
+    'PRESENT',
+    'ABSENT',
+    'HALF_DAY',
+    'ON_LEAVE',
+    'LATE',
+    'ON_DUTY',
+    // Worked out for today by the attendance list; never a stored record.
+    'NOT_PUNCHED',
+  ]),
 });
 const balanceSchema = z.object({
   leaveType: z.object({
@@ -85,7 +96,7 @@ export async function getHomeAttendance(
   date: string,
 ) {
   const own = requireHome(user, token, 'attendance.read');
-  const response = await apiFetch('/attendance/today');
+  const response = await apiFetch('/attendance/today?workedOut=true');
   const { data } = z
     .object({ data: attendanceSchema.nullable() })
     .parse(await response.json());
@@ -190,7 +201,8 @@ export type NotificationRoute =
   | `/leave/${string}`
   | '/calendar'
   | '/circulars'
-  | '/helpdesk';
+  | '/helpdesk'
+  | '/class-swaps';
 
 export const UUID_PARAM_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -215,6 +227,11 @@ export function homeNotificationRoute(
     return '/(tabs)';
   }
   if (path === '/substitution') {
+    if (
+      params.get('view') === 'swaps' &&
+      canReadHome(user, 'substitution.read')
+    )
+      return '/class-swaps';
     if (canReadHome(user, 'substitution.assign') && canAccessApprovals(user)) {
       return '/leave/coverage';
     }
@@ -239,7 +256,7 @@ export function homeNotificationRoute(
     }
     if (
       params.get('tab') !== 'mine' &&
-      canAccessApprovals(user) &&
+      canDecideRequests(user) &&
       canReadHome(user, 'leave.approve')
     ) {
       return '/(tabs)/approvals';
@@ -251,7 +268,9 @@ export function homeNotificationRoute(
   }
   if (path === '/attendance') {
     if (
-      canAccessApprovals(user) &&
+      // An Acting HOD also has attendance of their own to open.
+      (canAccessApprovals(user) ||
+        (actsAsHod(user) && params.get('view') === 'corrections')) &&
       canReadHome(user, 'attendance_correction.approve')
     ) {
       return '/(tabs)/approvals?category=ATTENDANCE';

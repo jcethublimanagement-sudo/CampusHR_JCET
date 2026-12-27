@@ -1,11 +1,13 @@
 import { usePendingAction } from '@/lib/usePendingAction';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
+import { Pager } from '@/components/shared/Pager';
 import { WorkflowDialog } from '@/components/shared/WorkflowDialog';
 import { Button } from '@/components/ui/button';
 import { DialogTitle } from '@/components/ui/dialog';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Briefcase,
   Plus,
@@ -23,10 +25,13 @@ import {
 } from 'lucide-react';
 import { useCan, useScope } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
+import { campusDayFromNow } from '@/lib/campusDate';
+import { cn } from '@/lib/utils';
 import {
   applyOnDuty,
   cancelOnDuty,
   fetchOnDutyRequests,
+  getOnDutyRequest,
   reviewOnDuty,
   uploadOnDutyCertificate,
   type OnDutyCategory,
@@ -109,42 +114,95 @@ const EMPTY_METRICS: OnDutyMetrics = {
   rejected: 0,
 };
 
+const PAGE_SIZE = 50;
+const TABS = {
+  'my-requests': 'My On-Duty Applications',
+  'approvals-queue': 'Approvals & Scrutiny Queue',
+  all: 'All requests',
+} as const;
+type Tab = keyof typeof TABS;
+
 export default function OnDutyPage() {
   const { pending: actionPending, run: runAction } = usePendingAction();
   const can = useCan();
   const canApprove = can('on_duty.approve');
-  // The HOD recommends pending requests; the Principal sanctions recommended ones.
-  const approveScope = useScope()('on_duty.approve');
-  const reviewableStatus =
-    approveScope === 'all'
-      ? 'RECOMMENDED'
-      : approveScope === 'department'
-        ? 'PENDING'
-        : null;
-  const session = useSession();
-  // The Principal may also decide before the HOD does.
-  const user = session.status === 'signedIn' ? session.user : null;
-  const isPrincipal = user?.role === 'Principal';
   const canApply = can('on_duty.apply');
 
-  const [activeTab, setActiveTab] = useState<'my-requests' | 'approvals-queue'>(
-    canApprove ? 'approvals-queue' : 'my-requests',
-  );
+  // Cancelling and adding a certificate are checked under `on_duty.apply`, as
+  // the server does.
+  const actsForAnyone = useScope()('on_duty.apply') === 'all';
+  const session = useSession();
+  const myEmployeeId =
+    session.status === 'signedIn' ? session.user.employeeId : null;
+  // The server refuses On-Duty for non-teaching staff; they use comp off.
+  const canStart =
+    canApply &&
+    !(
+      session.status === 'signedIn' &&
+      session.user.role === 'Non-Teaching Staff'
+    );
+  const canActFor = (request: OnDutyRequest) =>
+    canApply && (actsForAnyone || request.employeeId === myEmployeeId);
+  const queryClient = useQueryClient();
+  const tabs: Tab[] = [
+    ...(canApply ? (['my-requests'] as const) : []),
+    ...(canApprove ? (['approvals-queue', 'all'] as const) : []),
+  ];
+
+  // Notifications link to /on-duty?request=<id>.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedId = searchParams.get('request');
+  const linked = useQuery({
+    queryKey: ['on-duty', 'request', linkedId],
+    queryFn: async () => (await getOnDutyRequest(linkedId!)).data,
+    enabled: Boolean(linkedId),
+  });
+  const linkedTab: Tab | undefined =
+    linkedId && linked.data
+      ? linked.data.employeeId === myEmployeeId
+        ? 'my-requests'
+        : linked.data.reviewAs
+          ? 'approvals-queue'
+          : 'all'
+      : undefined;
+  const activeTab: Tab =
+    tabs.find((tab) => tab === (searchParams.get('tab') ?? linkedTab)) ??
+    (canApprove ? 'approvals-queue' : 'my-requests');
+  // A new link starts again from the first page, where its request is shown.
+  const [paging, setPaging] = useState({ page: 1, linkedId });
+  const page = paging.linkedId === linkedId ? paging.page : 1;
+  const setPage = (next: number) => setPaging({ page: next, linkedId });
+  // Also lets go of the linked request, so tabs and filters show only matches.
+  const setActiveTab = (tab: Tab) => {
+    setSearchParams({ tab }, { replace: true });
+    setPaging({ page: 1, linkedId: null });
+  };
 
   // Filters
   const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<string>('');
   const filters: Parameters<typeof fetchOnDutyRequests>[0] = {
-    view: activeTab === 'my-requests' ? activeTab : undefined,
+    view: activeTab,
     category: selectedCategory || undefined,
     status: selectedStatus || undefined,
-    pageSize: 50,
+    page,
+    pageSize: PAGE_SIZE,
   };
   const onDuty = useQuery({
     queryKey: ['on-duty', 'requests', filters],
     queryFn: () => fetchOnDutyRequests(filters),
+    // The linked request decides the tab.
+    enabled: !linkedId || !linked.isPending,
   });
-  const requests = onDuty.data?.data ?? [];
+  const listed = onDuty.data?.data ?? [];
+  // The linked request is always shown, even when it is on another page.
+  const requests =
+    linkedId && linked.data && page === 1
+      ? [linked.data, ...listed.filter(({ id }) => id !== linkedId)]
+      : listed;
+  const total = onDuty.data?.meta.total ?? 0;
+  const refresh = () =>
+    void queryClient.invalidateQueries({ queryKey: ['on-duty'] });
   const metrics = onDuty.data?.metrics ?? EMPTY_METRICS;
   const loading = onDuty.isPending;
 
@@ -162,8 +220,8 @@ export default function OnDutyPage() {
     title: '',
     description: '',
     venue: '',
-    startDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
-    endDate: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
+    startDate: campusDayFromNow(1),
+    endDate: campusDayFromNow(3),
     attachmentUrl: '',
     attachmentName: '',
   }));
@@ -205,7 +263,12 @@ export default function OnDutyPage() {
     applyForm.endDate,
   );
 
-  const pageError = actionError ?? onDuty.error?.message;
+  const pageError =
+    actionError ??
+    onDuty.error?.message ??
+    (linkedId && linked.isError
+      ? `The linked request could not be opened. ${linked.error.message}`
+      : undefined);
 
   const handleApply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -222,9 +285,9 @@ export default function OnDutyPage() {
       });
       setShowApplyModal(false);
       setActionSuccess(
-        'On-Duty application submitted! HOD has been notified for scrutiny.',
+        'On-Duty application submitted! Your reviewer has been notified.',
       );
-      void onDuty.refetch();
+      refresh();
     } catch (error) {
       setActionError(
         error instanceof Error
@@ -236,9 +299,8 @@ export default function OnDutyPage() {
 
   const openReviewModal = (req: OnDutyRequest) => {
     setSelectedRequest(req);
-    // If HOD, default to RECOMMEND; if Principal/Admin, default to APPROVE
     setReviewForm({
-      decision: approveScope === 'department' ? 'RECOMMEND' : 'APPROVE',
+      decision: req.reviewAs ?? 'APPROVE',
       note: '',
     });
     setShowReviewModal(true);
@@ -261,7 +323,9 @@ export default function OnDutyPage() {
             ? 'On-Duty recommended to Principal for final sign-off.'
             : 'On-Duty request rejected.',
       );
-      void onDuty.refetch();
+      // Stay on this tab: a decided link would otherwise move to another.
+      if (linkedId) setActiveTab(activeTab);
+      refresh();
     } catch (error) {
       setActionError(
         error instanceof Error ? error.message : 'Failed to process review.',
@@ -280,11 +344,12 @@ export default function OnDutyPage() {
   const handleSaveCert = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedRequest) return;
+    setActionError(null);
     try {
       await uploadOnDutyCertificate(selectedRequest.id, certForm);
       setShowCertModal(false);
       setActionSuccess('Attendance proof certificate submitted successfully!');
-      void onDuty.refetch();
+      refresh();
     } catch (error) {
       setActionError(
         error instanceof Error
@@ -297,10 +362,11 @@ export default function OnDutyPage() {
   const handleCancel = async (id: string) => {
     if (!confirm('Are you sure you want to cancel this On-Duty request?'))
       return;
+    setActionError(null);
     try {
       await cancelOnDuty(id);
       setActionSuccess('On-Duty request cancelled.');
-      void onDuty.refetch();
+      refresh();
     } catch (error) {
       setActionError(
         error instanceof Error ? error.message : 'Failed to cancel request.',
@@ -315,7 +381,7 @@ export default function OnDutyPage() {
           title="Official On-Duty (OD) & Valuation Management"
           description="VTU Central Valuation, External Lab Examiner duties, conferences, and automated attendance credits."
           action={
-            canApply ? (
+            canStart ? (
               <Button onClick={() => setShowApplyModal(true)}>
                 <Plus className="size-4" />
                 Apply for On-Duty
@@ -417,30 +483,22 @@ export default function OnDutyPage() {
         {/* Tabs & Filters */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex rounded-lg border border-border bg-muted/80 p-1">
-            {canApply && (
+            {tabs.map((tab) => (
               <button
-                onClick={() => setActiveTab('my-requests')}
-                className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                  activeTab === 'my-requests'
+                key={tab}
+                type="button"
+                aria-pressed={activeTab === tab}
+                onClick={() => setActiveTab(tab)}
+                className={cn(
+                  'rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors',
+                  activeTab === tab
                     ? 'bg-card text-interactive shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
               >
-                My On-Duty Applications
+                {TABS[tab]}
               </button>
-            )}
-            {canApprove && (
-              <button
-                onClick={() => setActiveTab('approvals-queue')}
-                className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                  activeTab === 'approvals-queue'
-                    ? 'bg-card text-interactive shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                Approvals & Scrutiny Queue
-              </button>
-            )}
+            ))}
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -450,7 +508,10 @@ export default function OnDutyPage() {
             <select
               id="onduty-category-filter"
               value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value);
+                setActiveTab(activeTab);
+              }}
               className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground"
             >
               <option value="">All Categories</option>
@@ -467,7 +528,10 @@ export default function OnDutyPage() {
             <select
               id="onduty-status-filter"
               value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
+              onChange={(e) => {
+                setSelectedStatus(e.target.value);
+                setActiveTab(activeTab);
+              }}
               className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground"
             >
               <option value="">All Statuses</option>
@@ -498,7 +562,9 @@ export default function OnDutyPage() {
               <p className="text-xs text-muted-foreground">
                 {activeTab === 'my-requests'
                   ? 'You have not submitted any On-Duty requests yet.'
-                  : 'No pending requests requiring review.'}
+                  : activeTab === 'approvals-queue'
+                    ? 'No requests are waiting for you.'
+                    : 'No requests match these filters.'}
               </p>
             </div>
           ) : (
@@ -515,7 +581,7 @@ export default function OnDutyPage() {
                     <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-border">
                   {requests.map((r) => {
                     const badge = STATUS_BADGES[r.status];
                     const cat = CATEGORY_MAP[r.category];
@@ -523,7 +589,11 @@ export default function OnDutyPage() {
                     return (
                       <tr
                         key={r.id}
-                        className="transition-colors hover:bg-muted/60"
+                        aria-current={r.id === linkedId || undefined}
+                        className={cn(
+                          'transition-colors hover:bg-muted/60',
+                          r.id === linkedId && 'bg-interactive-surface/50',
+                        )}
                       >
                         <td className="px-4 py-3.5">
                           <div className="font-semibold text-foreground">
@@ -617,7 +687,7 @@ export default function OnDutyPage() {
 
                             {r.status === 'APPROVED' && (
                               <div>
-                                {r.attendanceCertificateUrl ? (
+                                {r.attendanceCertificateUrl && (
                                   <a
                                     href={r.attendanceCertificateUrl}
                                     target="_blank"
@@ -627,13 +697,18 @@ export default function OnDutyPage() {
                                     <Check className="h-3 w-3" />
                                     <span>Attendance Proof</span>
                                   </a>
-                                ) : (
+                                )}
+                                {canActFor(r) && (
                                   <button
                                     onClick={() => openCertModal(r)}
                                     className="inline-flex items-center gap-1 text-[11px] font-medium text-warning-ink hover:text-warning-ink"
                                   >
                                     <Upload className="h-3 w-3" />
-                                    <span>Upload Certificate</span>
+                                    <span>
+                                      {r.attendanceCertificateUrl
+                                        ? 'Change link'
+                                        : 'Upload Certificate'}
+                                    </span>
                                   </button>
                                 )}
                               </div>
@@ -643,27 +718,27 @@ export default function OnDutyPage() {
 
                         <td className="px-4 py-3.5 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            {r.employeeId !== user?.employeeId &&
-                              (r.status === reviewableStatus ||
-                                (isPrincipal && r.status === 'PENDING')) && (
-                                <button
-                                  onClick={() => openReviewModal(r)}
-                                  className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
-                                >
-                                  <span>Scrutinize</span>
-                                </button>
-                              )}
-
-                            {r.status === 'PENDING' && (
+                            {r.reviewAs && (
                               <button
-                                aria-label="Cancel request"
-                                onClick={() => handleCancel(r.id)}
-                                className="rounded p-1 text-muted-foreground hover:text-negative-ink"
-                                title="Cancel Request"
+                                onClick={() => openReviewModal(r)}
+                                className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
                               >
-                                <X className="h-4 w-4" />
+                                <span>Scrutinize</span>
                               </button>
                             )}
+
+                            {(r.status === 'PENDING' ||
+                              r.status === 'RECOMMENDED') &&
+                              canActFor(r) && (
+                                <button
+                                  aria-label="Cancel request"
+                                  onClick={() => handleCancel(r.id)}
+                                  className="rounded p-1 text-muted-foreground hover:text-negative-ink"
+                                  title="Cancel Request"
+                                >
+                                  <X className="h-4 w-4" />
+                                </button>
+                              )}
                           </div>
                         </td>
                       </tr>
@@ -674,6 +749,14 @@ export default function OnDutyPage() {
             </div>
           )}
         </div>
+
+        <Pager
+          page={page}
+          totalPages={Math.ceil(total / PAGE_SIZE)}
+          total={total}
+          noun="requests"
+          onPageChange={setPage}
+        />
 
         {/* Modal 1: Apply for On-Duty */}
         {showApplyModal && (
@@ -820,8 +903,11 @@ export default function OnDutyPage() {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-interactive/25 bg-interactive-surface/50 p-2.5 text-xs text-indigo-900 flex items-center justify-between">
-                <span>Working Days (excluding Sundays):</span>
+              <div className="rounded-lg border border-interactive/25 bg-interactive-surface/50 p-2.5 text-xs text-interactive flex items-center justify-between gap-3">
+                <span>
+                  Working days, without Sundays. Public holidays are also left
+                  out when you submit.
+                </span>
                 <span className="font-bold text-sm">
                   {liveWorkingDays} {liveWorkingDays === 1 ? 'Day' : 'Days'}
                 </span>
@@ -996,7 +1082,7 @@ export default function OnDutyPage() {
                   Decision *
                 </label>
                 <div className="mt-2 grid grid-cols-2 gap-2">
-                  {approveScope === 'department' ? (
+                  {selectedRequest.reviewAs === 'RECOMMEND' ? (
                     <label
                       className={`flex cursor-pointer items-center justify-center rounded-lg border p-2 text-xs font-semibold ${
                         reviewForm.decision === 'RECOMMEND'

@@ -11,7 +11,7 @@ import { Icon, type IconName } from '../../components/ui/Icon';
 import { selectionFeedback } from '../../lib/feedback';
 import { useAuth } from '../../lib/auth-context';
 import {
-  canAccessApprovals,
+  canDecideRequests,
   canSeePersonalAttendanceAndLeaveTabs,
   canSeeTimetableTab,
   isHod,
@@ -23,7 +23,7 @@ export default function TabsLayout() {
   const { user } = useAuth();
   const { fontScale } = useWindowDimensions();
   const hod = isHod(user);
-  const showApprovals = canAccessApprovals(user);
+  const showApprovals = canDecideRequests(user);
   const showTimetable = canSeeTimetableTab(user);
   const showPersonalTabs = canSeePersonalAttendanceAndLeaveTabs(user);
   const insets = useSafeAreaInsets();

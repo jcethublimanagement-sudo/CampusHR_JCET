@@ -84,6 +84,13 @@ export async function fetchWorkAssignments(params?: {
   };
 }
 
+export async function getWorkAssignment(id: string): Promise<WorkAssignment> {
+  const res = (await apiRequest(`/work-assignments/${id}`)) as {
+    data: WorkAssignment;
+  };
+  return res.data;
+}
+
 export async function createWorkAssignments(data: {
   title: string;
   description: string;
@@ -126,6 +133,15 @@ export async function reviewWorkAssignment(
   const res = (await apiRequest(`/work-assignments/${id}/review`, {
     method: 'POST',
     body: data,
+  })) as { data: WorkAssignment };
+  return res.data;
+}
+
+export async function cancelWorkAssignment(
+  id: string,
+): Promise<WorkAssignment> {
+  const res = (await apiRequest(`/work-assignments/${id}/cancel`, {
+    method: 'POST',
   })) as { data: WorkAssignment };
   return res.data;
 }

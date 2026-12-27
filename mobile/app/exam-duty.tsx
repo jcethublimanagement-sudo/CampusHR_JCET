@@ -21,13 +21,15 @@ import { Skeleton } from '../components/ui/Skeleton';
 import { Alert } from '../lib/dialogs';
 import { useAuth } from '../lib/auth-context';
 import { canAccessApprovals } from '../lib/roles';
+import { useSheetTopInset } from '../components/ui/useSheetTopInset';
 import { theme } from '../lib/theme';
 import {
   decideDutySwap,
   fetchExamDuties,
   fetchExamSessions,
-  fetchFacultyList,
+  fetchSwapColleagues,
   requestDutySwap,
+  roomLabel,
   type ExamDutyRole,
   type ExamDutyStatus,
   type MobileExamDuty,
@@ -40,6 +42,7 @@ const DUTY_TABS = [
 ] as const;
 
 export default function ExamDutyScreen() {
+  const sheetTop = useSheetTopInset();
   const router = useRouter();
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -67,8 +70,8 @@ export default function ExamDutyScreen() {
   });
 
   const facultyQuery = useQuery({
-    queryKey: ['exam-eligible-faculty'],
-    queryFn: fetchFacultyList,
+    queryKey: ['exam-swap-colleagues', user?.id],
+    queryFn: fetchSwapColleagues,
     enabled: showSwapModal,
   });
 
@@ -87,11 +90,7 @@ export default function ExamDutyScreen() {
   });
 
   const myDuties = duties.filter(
-    (d) =>
-      d.facultyId === user?.id ||
-      d.faculty?.employeeCode === user?.employeeCode ||
-      (d.faculty?.email &&
-        d.faculty.email.toLowerCase() === user?.email?.toLowerCase()),
+    (d) => Boolean(user?.employeeId) && d.facultyId === user?.employeeId,
   );
 
   const swapRequests = duties.filter((d) => d.status === 'SWAP_REQUESTED');
@@ -357,7 +356,7 @@ export default function ExamDutyScreen() {
               : 'Assigned Faculty';
 
             const roomText = duty.room
-              ? `Room ${duty.room.name}`
+              ? roomLabel(duty.room.name)
               : 'Main Exam Hall';
 
             return (
@@ -456,17 +455,20 @@ export default function ExamDutyScreen() {
                     </Button>
                   )}
 
-                  {duty.status === 'SWAP_REQUESTED' && isManagement && (
-                    <Button
-                      variant="accent"
-                      onPress={() => {
-                        setActiveDuty(duty);
-                        setShowReviewModal(true);
-                      }}
-                    >
-                      Review Swap Decision
-                    </Button>
-                  )}
+                  {duty.status === 'SWAP_REQUESTED' &&
+                    isManagement &&
+                    duty.facultyId !== user?.employeeId &&
+                    duty.swapWithFacultyId !== user?.employeeId && (
+                      <Button
+                        variant="accent"
+                        onPress={() => {
+                          setActiveDuty(duty);
+                          setShowReviewModal(true);
+                        }}
+                      >
+                        Review Swap Decision
+                      </Button>
+                    )}
                 </View>
               </View>
             );
@@ -487,7 +489,7 @@ export default function ExamDutyScreen() {
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             accessibilityViewIsModal
           >
-            <View style={styles.modalHeader}>
+            <View style={[styles.modalHeader, { paddingTop: 16 + sheetTop }]}>
               <View style={styles.grow}>
                 <Text accessibilityRole="header" style={styles.modalTitle}>
                   Request Duty Swap
@@ -503,6 +505,9 @@ export default function ExamDutyScreen() {
               </View>
               <Pressable
                 onPress={() => setShowSwapModal(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                hitSlop={6}
                 style={styles.modalCloseButton}
               >
                 <Icon name="close" color={theme.colors.foreground} size={20} />
@@ -516,6 +521,22 @@ export default function ExamDutyScreen() {
               <Text style={styles.formLabel}>Select Substitute Faculty *</Text>
               {facultyQuery.isLoading ? (
                 <Skeleton label="Loading eligible faculty..." />
+              ) : facultyQuery.isError ? (
+                <View style={styles.pickerNotice}>
+                  <Text accessibilityRole="alert" style={styles.modalRefText}>
+                    Could not load your colleagues.
+                  </Text>
+                  <Button
+                    variant="secondary"
+                    onPress={() => void facultyQuery.refetch()}
+                  >
+                    Try again
+                  </Button>
+                </View>
+              ) : facultyQuery.data?.length === 0 ? (
+                <Text style={styles.modalRefText}>
+                  There are no colleagues to swap with.
+                </Text>
               ) : (
                 <ScrollView style={{ maxHeight: 180 }} nestedScrollEnabled>
                   <View style={styles.chipRow}>
@@ -524,6 +545,8 @@ export default function ExamDutyScreen() {
                       return (
                         <Pressable
                           key={f.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
                           onPress={() => setSelectedSwapFacultyId(f.id)}
                           style={[
                             styles.formChip,
@@ -536,8 +559,7 @@ export default function ExamDutyScreen() {
                               selected && styles.formChipTextActive,
                             ]}
                           >
-                            {f.firstName} {f.lastName} (
-                            {f.department?.code || ''})
+                            {f.name} ({f.department.code})
                           </Text>
                         </Pressable>
                       );
@@ -562,10 +584,10 @@ export default function ExamDutyScreen() {
                 style={{ marginTop: 20 }}
                 loading={swapRequestMutation.isPending}
                 onPress={() => {
-                  if (!selectedSwapFacultyId || !swapReason.trim()) {
+                  if (!selectedSwapFacultyId || swapReason.trim().length < 5) {
                     Alert.alert(
                       'Incomplete Form',
-                      'Please choose a faculty colleague and provide a reason.',
+                      'Choose a colleague and give a reason of at least 5 characters.',
                     );
                     return;
                   }
@@ -596,7 +618,7 @@ export default function ExamDutyScreen() {
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             accessibilityViewIsModal
           >
-            <View style={styles.modalHeader}>
+            <View style={[styles.modalHeader, { paddingTop: 16 + sheetTop }]}>
               <View style={styles.grow}>
                 <Text accessibilityRole="header" style={styles.modalTitle}>
                   Review Duty Swap
@@ -612,6 +634,9 @@ export default function ExamDutyScreen() {
               </View>
               <Pressable
                 onPress={() => setShowReviewModal(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                hitSlop={6}
                 style={styles.modalCloseButton}
               >
                 <Icon name="close" color={theme.colors.foreground} size={20} />
@@ -693,6 +718,7 @@ export default function ExamDutyScreen() {
 }
 
 const styles = StyleSheet.create({
+  pickerNotice: { gap: 8, alignItems: 'flex-start' },
   header: {
     marginBottom: 16,
   },

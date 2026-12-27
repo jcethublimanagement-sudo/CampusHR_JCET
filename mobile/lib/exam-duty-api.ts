@@ -14,6 +14,10 @@ export interface MobileExamSession {
   _count?: { duties: number };
 }
 
+/** Room names are typed by HR as "301" or as "Room 301". */
+export const roomLabel = (name: string) =>
+  /^room\b/i.test(name) ? name : `Room ${name}`;
+
 export type ExamDutyRole =
   | 'CHIEF_SUPERINTENDENT'
   | 'DEPUTY_CHIEF'
@@ -135,17 +139,16 @@ export async function decideDutySwap(
   return result.data;
 }
 
-export async function fetchFacultyList(): Promise<
-  Array<{
-    id: string;
-    employeeCode: string;
-    firstName: string;
-    lastName: string;
-    department?: { id: number; code: string; name: string };
-  }>
-> {
-  const response = await apiFetch('/employees?status=ACTIVE&pageSize=100');
-  if (!response.ok) return [];
-  const result = await response.json();
-  return result.data || [];
+export interface SwapColleague {
+  id: string;
+  employeeCode: string;
+  name: string;
+  department: { code: string };
+}
+
+/** Active teaching staff the signed-in person can swap a duty with. */
+export async function fetchSwapColleagues(): Promise<SwapColleague[]> {
+  const response = await apiFetch('/exam-duty/swap-colleagues');
+  const { data } = (await response.json()) as { data: SwapColleague[] };
+  return data;
 }

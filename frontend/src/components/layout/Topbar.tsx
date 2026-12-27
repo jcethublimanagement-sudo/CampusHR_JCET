@@ -9,6 +9,8 @@ import {
   Settings,
   UserRound,
   KeyRound,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -40,7 +42,9 @@ import {
 } from '@/components/ui/dialog';
 import { navigation } from '@/data/navigation';
 import type { SessionUser } from '@/features/auth/api/auth';
+import { useCan } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
+import { applyColorScheme, currentColorScheme } from '@/lib/colorScheme';
 import { GlobalSearch } from './GlobalSearch';
 
 // "hod.cse@…" → "HC"; "admin@…" → "AD".
@@ -64,6 +68,9 @@ export function Topbar({
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const session = useSession();
+  const can = useCan();
+  const [scheme, setScheme] = useState(currentColorScheme);
+  const otherScheme = scheme === 'dark' ? 'light' : 'dark';
   useLiveNotifications();
   const notifications = useNotificationActions();
   const unread = useQuery({
@@ -180,7 +187,8 @@ export function Topbar({
             </DropdownMenuContent>
           </DropdownMenu>
           <div className="topbar-divider" />
-          <DropdownMenu>
+          {/* The Settings page can change the theme too. */}
+          <DropdownMenu onOpenChange={() => setScheme(currentColorScheme())}>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
@@ -214,20 +222,35 @@ export function Topbar({
                   <KeyRound />
                   Change password
                 </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link to="/settings">
-                    <Settings />
-                    Settings
-                  </Link>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    applyColorScheme(otherScheme);
+                    setScheme(otherScheme);
+                  }}
+                >
+                  {otherScheme === 'dark' ? <Moon /> : <Sun />}
+                  Use {otherScheme} theme
                 </DropdownMenuItem>
+                {can('settings.manage') && (
+                  <DropdownMenuItem asChild>
+                    <Link to="/settings">
+                      <Settings />
+                      Settings
+                    </Link>
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
                 <DropdownMenuItem
                   variant="destructive"
                   onSelect={async () => {
-                    await session.logout();
-                    toast.success('Signed out.');
+                    if (await session.logout()) toast.success('Signed out.');
+                    else
+                      toast.warning(
+                        'You are signed out here, but the server could not be reached. Open CampusHR on this device when you are back online to finish signing out.',
+                        { duration: 30_000 },
+                      );
                   }}
                 >
                   <LogOut />

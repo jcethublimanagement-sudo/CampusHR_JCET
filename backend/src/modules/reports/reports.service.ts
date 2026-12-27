@@ -1,3 +1,4 @@
+import { campusDay } from '../../common/campus-time.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
 import type { ReportsRepository } from './reports.repository.js';
@@ -24,7 +25,7 @@ function resolveBoundedAttendanceRange(
   from?: string,
   to?: string,
 ): { from: string; to: string } {
-  const today = formatUtcDate(new Date());
+  const today = formatUtcDate(campusDay());
   if (!from && !to) {
     return {
       from: shiftUtcDate(today, -(DEFAULT_ATTENDANCE_REPORT_DAYS - 1)),
@@ -163,11 +164,13 @@ export function createReportsService(repo: ReportsRepository): ReportsService {
           'Name',
           'Department',
           'Designation',
+          'Status',
           'Days Present',
           'Days Late',
           'Days Half-Day',
           'Days Absent',
           'Days On Leave',
+          'Days On Duty',
           'Total Recorded',
           'Attendance Rate (%)',
         ];
@@ -176,11 +179,13 @@ export function createReportsService(repo: ReportsRepository): ReportsService {
           r.name,
           r.department,
           r.designation,
+          r.status === 'ACTIVE' ? 'Active' : 'Left',
           r.present,
           r.late,
           r.halfDay,
           r.absent,
           r.onLeave,
+          r.onDuty,
           r.totalRecorded,
           r.totalRecorded ? r.attendanceRate : null,
         ]);
@@ -204,24 +209,20 @@ export function createReportsService(repo: ReportsRepository): ReportsService {
           'Name',
           'Department',
           'Designation',
+          'Status',
           'Total Requests',
           'Total Approved Days',
-          'Casual Leave (CL)',
-          'Medical Leave (ML)',
-          'Earned Leave (EL)',
-          'Other Leaves',
+          ...data.byType.map((type) => `${type.name} (${type.code})`),
         ];
         const rows = data.records.map((r) => [
           r.employeeCode,
           r.name,
           r.department,
           r.designation,
+          r.status === 'ACTIVE' ? 'Active' : 'Left',
           r.totalRequests,
           r.totalApprovedDays,
-          r.clDays,
-          r.mlDays,
-          r.elDays,
-          r.otherDays,
+          ...data.byType.map((type) => r.days[type.code] ?? 0),
         ]);
         return { data, csv: toCsv(headers, rows) };
       }

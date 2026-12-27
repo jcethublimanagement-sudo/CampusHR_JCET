@@ -1,29 +1,32 @@
 import { z } from 'zod';
+import { weeklyHoursSchema } from '../workload/workload.schema.js';
+
+const text = (label: string, min: number, max: number) => {
+  const message = `${label} must be ${min} to ${max} characters.`;
+  return z.string().trim().min(min, message).max(max, message);
+};
 
 export const institutionSettingsSchema = z
   .object({
     general: z
       .object({
-        collegeName: z.string().trim().min(2).max(200),
-        campusLocation: z.string().trim().min(2).max(200),
-        affiliation: z.string().trim().min(2).max(200),
-        academicYear: z.string().trim().min(4).max(40),
-        currentSemester: z.string().trim().min(2).max(120),
-        collegeCode: z.string().trim().min(2).max(40),
+        collegeName: text('College name', 2, 200),
+        campusLocation: text('Campus location', 2, 200),
+        affiliation: text('Affiliation', 2, 200),
+        academicYear: text('Academic year', 4, 40),
+        currentSemester: text('Current semester', 2, 120),
+        collegeCode: text('College code', 2, 40),
       })
       .strict(),
     hrRules: z
       .object({
-        workloadAssistantProf: z.number().int().min(4).max(40),
-        workloadAssociateProf: z.number().int().min(4).max(40),
-        workloadProfessor: z.number().int().min(4).max(40),
-        leaveApprovalLevels: z.string().trim().min(2).max(120),
-        workingHoursStart: z.string().trim().min(2).max(30),
-        workingHoursEnd: z.string().trim().min(2).max(30),
-        biometricGracePeriodMinutes: z.number().int().min(0).max(120),
-        minimumAttendanceThreshold: z.number().int().min(0).max(100),
+        workloadAssistantProf: weeklyHoursSchema,
+        workloadAssociateProf: weeklyHoursSchema,
+        workloadProfessor: weeklyHoursSchema,
       })
-      .strict(),
+      // Settings saved before these rules were removed still hold extra keys;
+      // drop them instead of refusing the whole document.
+      .strip(),
     notifications: z
       .object({
         emailAlerts: z.boolean(),
@@ -50,11 +53,6 @@ export const DEFAULT_INSTITUTION_SETTINGS: InstitutionSettings = {
     workloadAssistantProf: 18,
     workloadAssociateProf: 16,
     workloadProfessor: 14,
-    leaveApprovalLevels: 'Two-Level (HOD → HR Admin)',
-    workingHoursStart: '08:30 AM',
-    workingHoursEnd: '04:30 PM',
-    biometricGracePeriodMinutes: 15,
-    minimumAttendanceThreshold: 75,
   },
   notifications: {
     emailAlerts: true,

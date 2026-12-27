@@ -18,6 +18,12 @@ export type ExamSessionStatus = z.infer<typeof examSessionStatusSchema>;
 export const examDutySessionSchema = z.enum(['MORNING', 'AFTERNOON']);
 export type ExamDutySession = z.infer<typeof examDutySessionSchema>;
 
+/** Half an hour before the session starts. */
+export const REPORTING_TIME: Record<ExamDutySession, string> = {
+  MORNING: '09:00 AM',
+  AFTERNOON: '01:30 PM',
+};
+
 export const examDutyRoleSchema = z.enum([
   'CHIEF_SUPERINTENDENT',
   'DEPUTY_CHIEF',
@@ -44,18 +50,23 @@ export const examDutySwapStatusSchema = z.enum([
 ]);
 export type ExamDutySwapStatus = z.infer<typeof examDutySwapStatusSchema>;
 
-export const createSessionSchema = z.object({
-  name: z.string().trim().min(3).max(120),
-  academicYear: z
-    .string()
-    .trim()
-    .regex(/^\d{4}-\d{2,4}$/, 'Format as YYYY-YY (e.g. 2026-27)'),
-  examType: examTypeSchema.default('VTU_SEMESTER'),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format as YYYY-MM-DD'),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format as YYYY-MM-DD'),
-  status: examSessionStatusSchema.default('ACTIVE'),
-  notes: z.string().trim().max(500).optional(),
-});
+export const createSessionSchema = z
+  .object({
+    name: z.string().trim().min(3).max(120),
+    academicYear: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2,4}$/, 'Format as YYYY-YY (e.g. 2026-27)'),
+    examType: examTypeSchema.default('VTU_SEMESTER'),
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format as YYYY-MM-DD'),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format as YYYY-MM-DD'),
+    status: examSessionStatusSchema.default('ACTIVE'),
+    notes: z.string().trim().max(500).optional(),
+  })
+  .refine((exam) => exam.startDate <= exam.endDate, {
+    path: ['endDate'],
+    message: 'End date must be on or after start date.',
+  });
 export type CreateSessionInput = z.input<typeof createSessionSchema>;
 export type CreateSessionData = z.infer<typeof createSessionSchema>;
 
@@ -63,7 +74,8 @@ export const createDutySchema = z.object({
   sessionId: z.string().uuid(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format as YYYY-MM-DD'),
   sessionTime: examDutySessionSchema.default('MORNING'),
-  reportingTime: z.string().trim().max(20).default('09:00 AM'),
+  // Left out, it follows the session: see REPORTING_TIME.
+  reportingTime: z.string().trim().max(20).optional(),
   roomId: z.number().int().positive().optional().nullable(),
   facultyId: z.string().uuid(),
   role: examDutyRoleSchema.default('INVIGILATOR'),
@@ -76,8 +88,12 @@ export const autoAllotSchema = z.object({
   sessionId: z.string().uuid(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format as YYYY-MM-DD'),
   sessionTime: examDutySessionSchema.default('MORNING'),
-  reportingTime: z.string().trim().max(20).default('09:00 AM'),
-  roomIds: z.array(z.number().int().positive()).min(1),
+  // Left out, it follows the session: see REPORTING_TIME.
+  reportingTime: z.string().trim().max(20).optional(),
+  roomIds: z
+    .array(z.number().int().positive())
+    .min(1)
+    .transform((ids) => [...new Set(ids)]),
   departmentIds: z.array(z.number().int().positive()).optional(),
   excludeFacultyIds: z.array(z.string().uuid()).optional(),
 });

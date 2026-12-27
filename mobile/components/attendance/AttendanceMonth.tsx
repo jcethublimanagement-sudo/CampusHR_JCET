@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -36,19 +36,31 @@ export const attendanceStatus = {
     ink: theme.colors.coralInk,
     fill: theme.colors.coralContainer,
   },
+  ON_DUTY: {
+    label: 'On duty',
+    ink: theme.colors.mintInk,
+    fill: theme.colors.mintContainer,
+  },
+  NOT_PUNCHED: {
+    label: 'Not punched yet',
+    ink: theme.colors.mutedForeground,
+    fill: theme.colors.background,
+  },
 } satisfies Record<
   AttendanceStatus,
   { label: string; ink: string; fill: string }
 >;
 const order: AttendanceStatus[] = [
   'PRESENT',
+  'ON_DUTY',
   'ON_LEAVE',
   'LATE',
   'HALF_DAY',
   'ABSENT',
+  'NOT_PUNCHED',
 ];
 
-/** Displays only recorded statuses; an unrecorded calendar day never implies absence. */
+/** Shows the days the server returns; it decides which days count as absent. */
 export function AttendanceMonth({
   month,
   records,
@@ -58,9 +70,10 @@ export function AttendanceMonth({
   records: AttendanceRecord[];
   today: string;
 }) {
-  const { width, fontScale } = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
+  const [available, setAvailable] = useState(0);
   const calendarWidth = Math.max(
-    Math.min(width, theme.sizes.contentMax) - theme.spacing.page * 2,
+    available,
     (theme.spacing.xl + theme.spacing.sm) * 7 * Math.max(fontScale, 1),
   );
   const first = new Date(`${month}-01T12:00:00Z`);
@@ -70,7 +83,10 @@ export function AttendanceMonth({
   const leading = (first.getUTCDay() + 6) % 7;
   const cells = Math.ceil((count + leading) / 7) * 7;
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onLayout={(event) => setAvailable(event.nativeEvent.layout.width)}
+    >
       <ScrollView horizontal>
         <View style={[styles.grid, { width: calendarWidth }]}>
           {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((weekday) => (
@@ -118,7 +134,7 @@ export function AttendanceMonth({
             <View
               key={status}
               accessible
-              accessibilityLabel={`${count} ${attendanceStatus[status].label} records`}
+              accessibilityLabel={`${count} ${attendanceStatus[status].label} days`}
               style={styles.legendItem}
             >
               <View
@@ -134,36 +150,9 @@ export function AttendanceMonth({
             </View>
           );
         })}
-        <View
-          accessible
-          accessibilityLabel="0 Official Duty records"
-          style={styles.legendItem}
-        >
-          <View
-            style={[styles.dot, { backgroundColor: theme.colors.mintInk }]}
-          />
-          <Text style={styles.legendText}>
-            <Text style={styles.count}>0</Text> Official Duty
-          </Text>
-        </View>
-        <View
-          accessible
-          accessibilityLabel="0 Missing records"
-          style={styles.legendItem}
-        >
-          <View
-            style={[
-              styles.dot,
-              { backgroundColor: theme.colors.mutedForeground },
-            ]}
-          />
-          <Text style={styles.legendText}>
-            <Text style={styles.count}>0</Text> Missing
-          </Text>
-        </View>
       </View>
       <Text style={styles.note}>
-        Recorded days only. Missing records are not counted as absence.
+        A past working day with no punch or approved leave counts as absent.
       </Text>
     </View>
   );

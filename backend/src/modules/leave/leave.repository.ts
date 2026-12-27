@@ -1,5 +1,8 @@
+import { findHodReviewers } from '../departments/acting-hod.js';
 import { writeAudit, type AuditEntry } from '../../common/audit.js';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
+import { lockAttendance } from '../attendance/attendance-days.js';
+import { entrySelect } from '../timetable/timetable.repository.js';
 import { hidePrivateDetails } from './leave.rules.js';
 import type { LeaveTypeInput, LeaveTypeUpdate } from './leave.schema.js';
 
@@ -85,6 +88,9 @@ type Audit = Omit<AuditEntry, 'resource' | 'resourceId' | 'before' | 'after'>;
 
 export function createLeaveRepository(prisma: PrismaClient) {
   return {
+    /** HODs and Acting HODs who can take the HOD step today. */
+    hodReviewers: (departmentId?: number) =>
+      findHodReviewers(prisma, departmentId),
     types() {
       return prisma.leaveType.findMany({ orderBy: { code: 'asc' } });
     },
@@ -254,8 +260,14 @@ export function createLeaveRepository(prisma: PrismaClient) {
         decision?: Omit<Prisma.LeaveDecisionUncheckedCreateInput, 'requestId'>;
       },
       audit: Audit,
+      check?: (tx: Prisma.TransactionClient) => Promise<void>,
     ) {
       return prisma.$transaction(async (tx) => {
+        if (check) {
+          // On Duty is approved under the same lock, so not both at once.
+          await lockAttendance(tx, [before.employeeId]);
+          await check(tx);
+        }
         const { count } = await tx.leaveRequest.updateMany({
           where: {
             id: before.id,
@@ -282,6 +294,13 @@ export function createLeaveRepository(prisma: PrismaClient) {
           after: hidePrivateDetails(after, null),
         });
         return after;
+      });
+    },
+    classesOf(facultyId: string) {
+      return prisma.timetableEntry.findMany({
+        where: { facultyId },
+        select: entrySelect,
+        orderBy: { startPeriod: 'asc' },
       });
     },
     activeEmployees(departmentId?: number) {

@@ -13,6 +13,9 @@ export function createPrismaClient(
       connectionString: databaseUrl,
       max,
       idleTimeoutMillis: 10_000,
+      // Answer with an error before Vercel stops the function at 30 seconds.
+      // This also covers waiting for a free connection behind a long import.
+      connectionTimeoutMillis: 10_000,
     }),
   });
 }

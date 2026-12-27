@@ -181,6 +181,7 @@ test('the migrations grant exactly what the permission matrix says', () =>
       await runInserts(tx, '20261225110000_employee_exits');
       await runInserts(tx, '20261225140000_appraisals');
       await runInserts(tx, '20261226200000_principal_full_access');
+      await runInserts(tx, '20261227120000_attendance_timings_permission');
       for (const name of ROLES) {
         const role = await tx.role.findUniqueOrThrow({
           where: { name },

@@ -64,6 +64,8 @@ export function createHelpdeskService(
       const restrictToSelf = !isManager || Boolean(query.mineOnly);
       return repo.list({
         createdById: restrictToSelf ? access.userId : undefined,
+        // A count that includes hidden notes would give them away.
+        publicCommentsOnly: !isManager,
         status: query.status,
         category: query.category,
         priority: query.priority,
@@ -208,12 +210,16 @@ export function createHelpdeskService(
       }
 
       const isInternal = isManager ? Boolean(input.isInternal) : false;
-      const comment = await repo.addComment({
-        ticketId: id,
-        authorId: access.userId,
-        body: input.body,
-        isInternal,
-      });
+      const { comment, isReopened } = await repo.addComment(
+        {
+          ticketId: id,
+          authorId: access.userId,
+          body: input.body,
+          isInternal,
+        },
+        // The requester replying to a resolved ticket still needs help.
+        { reopen: !isInternal && ticket.createdById === access.userId },
+      );
 
       if (notifier && !isInternal) {
         if (ticket.createdById === access.userId) {
@@ -224,7 +230,7 @@ export function createHelpdeskService(
               {
                 kind: 'helpdesk.comment',
                 title: `Reply on ${ticket.ticketNumber}`,
-                body: `${ticket.createdBy.name} replied on "${ticket.subject}".`,
+                body: `${ticket.createdBy.name} replied on "${ticket.subject}".${isReopened ? ' The ticket is open again.' : ''}`,
                 link: '/helpdesk',
               },
               access.employeeId ?? undefined,

@@ -3,7 +3,7 @@ import { HttpError } from '../common/http-error.js';
 
 export const errorHandler: ErrorRequestHandler = (
   error: unknown,
-  _req,
+  req,
   res,
   _next,
 ) => {
@@ -28,7 +28,12 @@ export const errorHandler: ErrorRequestHandler = (
     status <= 599
       ? status
       : 500;
-  if (statusCode >= 500) console.error('API request failed', error);
+  if (statusCode >= 500)
+    // Never the query string or body: they can hold personal details.
+    console.error(
+      `API request failed: ${req.method} ${req.originalUrl.split('?')[0]}`,
+      error,
+    );
   res.status(statusCode).json({
     error: {
       code: statusCode >= 500 ? 'INTERNAL_ERROR' : 'INVALID_REQUEST',

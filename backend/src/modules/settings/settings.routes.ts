@@ -1,4 +1,5 @@
 import { Router, type Response } from 'express';
+import { writeAudit } from '../../common/audit.js';
 import { parse } from '../../common/validate.js';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { requireAuth, requirePermission } from '../../middleware/auth.js';
@@ -100,71 +101,68 @@ export function createSettingsRouter(auth: AuthService, prisma: PrismaClient) {
       const input = parse(institutionSettingsSchema, req.body);
       const actor = access(res);
 
-      const saved = await prisma.institutionConfig.upsert({
-        where: { id: 'default' },
-        create: {
-          id: 'default',
-          settings: input,
-          updatedById: actor.userId,
-        },
-        update: {
-          settings: input,
-          updatedById: actor.userId,
-        },
-      });
-
-      const designations = await prisma.designation
-        .findMany({
-          where: { category: 'TEACHING' },
-          select: {
-            id: true,
-            name: true,
-            workload: { select: { minHours: true, maxHours: true } },
-          },
-        })
-        .catch(() => []);
-
       const targetCaps: Record<string, number> = {
         'assistant professor': input.hrRules.workloadAssistantProf,
         'associate professor': input.hrRules.workloadAssociateProf,
         professor: input.hrRules.workloadProfessor,
       };
 
-      for (const d of designations) {
-        const nextMax = targetCaps[d.name.toLowerCase()];
-        // Untouched caps keep whatever band the Workload page set.
-        if (nextMax === undefined || nextMax === d.workload?.maxHours) continue;
-        const nextMin = Math.min(
-          d.workload?.minHours ?? Math.max(4, nextMax - 4),
-          nextMax,
-        );
-        await prisma.workloadThreshold.upsert({
-          where: { designationId: d.id },
-          update: { minHours: nextMin, maxHours: nextMax },
-          create: { designationId: d.id, minHours: nextMin, maxHours: nextMax },
+      const saved = await prisma.$transaction(async (tx) => {
+        const before = await tx.institutionConfig.findUnique({
+          where: { id: 'default' },
         });
-      }
-
-      await prisma.auditLog
-        .create({
-          data: {
-            actorUserId: actor.userId,
-            action: 'settings.update',
-            resource: 'InstitutionConfig',
-            resourceId: 'default',
-            ip: req.ip ?? null,
-            afterJson: {
-              collegeName: input.general.collegeName,
-              academicYear: input.general.academicYear,
-              workloadCaps: {
-                assistant: input.hrRules.workloadAssistantProf,
-                associate: input.hrRules.workloadAssociateProf,
-                professor: input.hrRules.workloadProfessor,
-              },
-            },
+        const config = await tx.institutionConfig.upsert({
+          where: { id: 'default' },
+          create: {
+            id: 'default',
+            settings: input,
+            updatedById: actor.userId,
           },
-        })
-        .catch(() => {});
+          update: {
+            settings: input,
+            updatedById: actor.userId,
+          },
+        });
+
+        const designations = await tx.designation.findMany({
+          where: { category: 'TEACHING' },
+          select: {
+            id: true,
+            name: true,
+            workload: { select: { minHours: true, maxHours: true } },
+          },
+        });
+        const oldLimits: Record<string, unknown> = {};
+        const newLimits: Record<string, unknown> = {};
+        for (const { id, name, workload } of designations) {
+          const maxHours = targetCaps[name.toLowerCase()];
+          // Untouched caps keep whatever band the Workload page set.
+          if (maxHours === undefined || maxHours === workload?.maxHours)
+            continue;
+          const minHours = Math.min(
+            workload?.minHours ?? Math.max(4, maxHours - 4),
+            maxHours,
+          );
+          await tx.workloadThreshold.upsert({
+            where: { designationId: id },
+            update: { minHours, maxHours },
+            create: { designationId: id, minHours, maxHours },
+          });
+          oldLimits[name] = workload;
+          newLimits[name] = { minHours, maxHours };
+        }
+
+        await writeAudit(tx, {
+          actorUserId: actor.userId,
+          action: 'settings.update',
+          resource: 'InstitutionConfig',
+          resourceId: 'default',
+          ip: req.ip,
+          before: { settings: before?.settings ?? null, limits: oldLimits },
+          after: { settings: input, limits: newLimits },
+        });
+        return config;
+      });
 
       res.json({
         data: input,

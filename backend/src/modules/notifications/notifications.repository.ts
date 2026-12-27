@@ -1,5 +1,6 @@
 import { writeAudit, type AuditEntry } from '../../common/audit.js';
-import type { PrismaClient } from '../../generated/prisma/client.js';
+import { findHodReviewers } from '../departments/acting-hod.js';
+import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 
 export const notificationSelect = {
   id: true,
@@ -62,10 +63,17 @@ export function createNotificationRepository(
         data: { readAt: new Date() },
       });
     },
-    async create(userIds: string[], notification: NewNotification) {
+    create(userIds: string[], notification: NewNotification) {
+      return this.createEach(
+        userIds.map((userId) => ({ userId, ...notification })),
+      );
+    },
+    /** Saves many alerts in one insert; each may have its own text or link. */
+    async createEach(alerts: Array<NewNotification & { userId: string }>) {
+      const userIds = [...new Set(alerts.map(({ userId }) => userId))];
       await prisma.$transaction(async (tx) => {
         const rows = await tx.notification.createManyAndReturn({
-          data: userIds.map((userId) => ({ userId, ...notification })),
+          data: alerts,
           select: { id: true, userId: true },
         });
         if (!pushEnabled) return;
@@ -101,12 +109,28 @@ export function createNotificationRepository(
       });
       return users;
     },
+    /** The department's HOD and Acting HOD logins. */
+    async hodReviewers(departmentId: number) {
+      return (await findHodReviewers(prisma, departmentId)).map(
+        ({ userId, employeeId }) => ({ id: userId, employeeId }),
+      );
+    },
     async userOfEmployee(employeeId: string) {
       const user = await prisma.user.findFirst({
         where: { employeeId, status: 'ACTIVE' },
         select: { id: true },
       });
       return user?.id ?? null;
+    },
+    async usersOfEmployees(employeeIds: string[]) {
+      return prisma.user.findMany({
+        where: { employeeId: { in: employeeIds }, status: 'ACTIVE' },
+        select: { id: true, employeeId: true },
+      });
+    },
+    async userIdsWhere(where: Prisma.UserWhereInput) {
+      const users = await prisma.user.findMany({ where, select: { id: true } });
+      return users.map((user) => user.id);
     },
     async emailsOfUsers(userIds: string[]) {
       return prisma.user.findMany({

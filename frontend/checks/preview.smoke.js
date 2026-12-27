@@ -428,7 +428,7 @@ try {
 
   // Leave calendar: Asha's two pending days in November; month navigation.
   await page.goto(`${base}/leave?tab=calendar&month=2026-11`);
-  await page.getByRole('heading', { name: 'November 2026' }).waitFor();
+  await page.getByRole('heading', { name: 'November 2026', exact: true }).waitFor();
   const ashaChip = page.getByRole('button', {
     name: 'Prof. Asha Patil, Casual Leave, waiting for approval',
   });
@@ -439,7 +439,7 @@ try {
     'Asha is on leave on 2 and 3 November',
   );
   await page.getByRole('button', { name: 'Previous month' }).click();
-  await page.getByRole('heading', { name: 'October 2026' }).waitFor();
+  await page.getByRole('heading', { name: 'October 2026', exact: true }).waitFor();
   await page
     .getByRole('button', { name: /Asha Patil, On Official Duty/ })
     .first()
@@ -496,7 +496,7 @@ try {
   await page.waitForURL('**/dashboard');
   await page.locator('main h1').first().waitFor();
   const facultyNav = await page.locator('nav a.sidebar-link').allTextContents();
-  assert.equal(facultyNav.length, 7, `Faculty sidebar: ${facultyNav}`);
+  assert.equal(facultyNav.length, 8, `Faculty sidebar: ${facultyNav}`);
   assert.ok(!facultyNav.some((label) => /Reports|Settings/.test(label)));
   await page.goto(`${base}/reports`);
   await page.getByText('You don’t have access to this page').waitFor();

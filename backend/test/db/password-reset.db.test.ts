@@ -3,7 +3,10 @@ import { createPrismaAuthRepository } from '../../src/modules/auth/auth.reposito
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { startTestApp, password } from './helpers.js';
-import { deliverResetMail } from '../../src/modules/auth/password-reset.service.js';
+import {
+  createPasswordResetService,
+  deliverResetMail,
+} from '../../src/modules/auth/password-reset.service.js';
 import type { ResetMail } from '../../src/modules/auth/password-reset.crypto.js';
 
 const secret = 'test-only-reset-secret-with-at-least-32-characters';
@@ -329,5 +332,157 @@ describe('password recovery (PostgreSQL)', () => {
       200,
     );
     assert.ok(person.id);
+  });
+  test('outsiders cannot cancel a code or use up the day for everyone', async () => {
+    await cooldown();
+    await t.prisma.passwordResetThrottle.deleteMany();
+    const victim = await t.person({
+      key: 'resetvictim',
+      role: 'Faculty',
+      code: 'RESET-CSE-022',
+      department: 'CSE',
+    });
+    const told: string[] = [];
+    const service = createPasswordResetService(
+      t.prisma,
+      { ...config, PASSWORD_RESET_DAILY_LIMIT: 2 },
+      undefined,
+      (to) => void told.push(to),
+    );
+    const email = 'resetvictim@jcet.test';
+    const mails: ResetMail[] = [];
+    const deliver = () =>
+      deliverResetMail(t.prisma, config, async (mail) => {
+        mails.push(mail);
+      });
+    // Clears what earlier tests left waiting.
+    while (await deliver());
+    mails.length = 0;
+
+    // Made-up emails do not count towards the college's limit.
+    for (const name of ['a', 'b', 'c'])
+      await service.request(`made-up-${name}@jcet.test`, 'outsider');
+    const mine = await service.request(email, 'mine');
+    assert.equal(await deliver(), true);
+    const retry = () =>
+      t.prisma.passwordResetThrottle.updateMany({
+        where: { key: { startsWith: 'account:' } },
+        data: { lastAttempt: new Date(0) },
+      });
+    await retry();
+    const theirs = await service.request(email, 'outsider');
+    assert.equal(await deliver(), true);
+
+    // The limit is now spent: the same reply, and no email.
+    await retry();
+    const full = await service.request(email, 'mine');
+    assert.equal(full.message, mine.message);
+    assert.equal(await deliver(), false);
+    assert.equal(mails.length, 2);
+
+    await service.confirm(
+      mine.challengeId,
+      mails[0]!.otp,
+      'VictimPassword2026!',
+      'mine',
+    );
+    assert.deepEqual(told, [email]);
+    await assert.rejects(
+      service.confirm(
+        theirs.challengeId,
+        mails[1]!.otp,
+        'OutsiderPassword2026!',
+        'outsider',
+      ),
+      /invalid, expired or already used/,
+    );
+    assert.equal(
+      await t.prisma.passwordResetChallenge.count({
+        where: { user: { email }, consumedAt: null },
+      }),
+      0,
+    );
+
+    // A code for an address the login no longer has is worthless.
+    await t.prisma.passwordResetThrottle.deleteMany();
+    const old = await service.request(email, 'mine');
+    await deliver();
+    await t.prisma.user.update({
+      where: { employeeId: victim.id },
+      data: { email: 'resetvictim2@jcet.test' },
+    });
+    await assert.rejects(
+      service.confirm(
+        old.challengeId,
+        mails[2]!.otp,
+        'OutsiderPassword2026!',
+        'outsider',
+      ),
+      /invalid, expired or already used/,
+    );
+    await t.prisma.user.update({
+      where: { employeeId: victim.id },
+      data: { status: 'INACTIVE' },
+    });
+    await t.prisma.employee.update({
+      where: { id: victim.id },
+      data: { status: 'ARCHIVED' },
+    });
+  });
+
+  test('a request runs the same queries with or without an account, and a code locks the login first', async () => {
+    await t.prisma.passwordResetThrottle.deleteMany();
+    const { id } = await t.person({
+      key: 'resetqueries',
+      role: 'Faculty',
+      code: 'RESET-CSE-023',
+      department: 'CSE',
+    });
+    let queries: string[] = [];
+    const recorded = t.prisma.$extends({
+      query: {
+        $allOperations({ model, operation, args, query }) {
+          queries.push(`${model ?? ''}.${operation}`);
+          return query(args);
+        },
+      },
+    }) as unknown as typeof t.prisma;
+    const service = createPasswordResetService(recorded, {
+      ...config,
+      PASSWORD_RESET_DAILY_LIMIT: 1,
+    });
+    const ask = async (name: string) => {
+      queries = [];
+      const { challengeId } = await service.request(`${name}@jcet.test`, 'ip');
+      return { challengeId, queries };
+    };
+    const known = await ask('resetqueries');
+    const unknown = await ask('made-up-d');
+    assert.ok(known.queries.length > 0);
+    assert.deepEqual(unknown.queries, known.queries);
+    // A third made-up email is past the college's limit of one, and no warning.
+    assert.deepEqual((await ask('made-up-e')).queries, known.queries);
+
+    // Changing the login's email locks the login and then its codes.
+    for (const { challengeId } of [known, unknown]) {
+      queries = [];
+      await assert.rejects(
+        service.confirm(challengeId, 'wrong', 'QueriesPassword2026!', 'ip'),
+      );
+      const lock = queries.indexOf('.$queryRaw');
+      assert.ok(lock >= 0);
+      assert.ok(
+        lock < queries.indexOf('PasswordResetChallenge.updateMany'),
+        queries.join(),
+      );
+    }
+    await t.prisma.user.update({
+      where: { employeeId: id },
+      data: { status: 'INACTIVE' },
+    });
+    await t.prisma.employee.update({
+      where: { id },
+      data: { status: 'ARCHIVED' },
+    });
   });
 });

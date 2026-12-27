@@ -1,11 +1,12 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
 import { MetricCard } from '@/components/shared/MetricCard';
-import { StatusBadge, type Status } from '@/components/shared/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
   Select,
@@ -27,6 +28,7 @@ import {
 import { Download, FilterX, Building, Inbox, Fingerprint } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCan, useScope } from '@/features/auth/hooks/useCan';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { listDepartments } from '@/features/departments/api/departments';
 import {
   ATTENDANCE_STATUS_MAP,
@@ -35,12 +37,21 @@ import {
   type AttendanceRecord,
 } from '../api/attendance';
 import {
+  attendanceDayKey,
   attendanceWeek,
+  campusClock,
+  campusToday,
   collectAttendancePages,
   summarizeAttendance,
 } from '../api/attendance-summary';
+import { AttendanceStatusBadge } from '../components/AttendanceStatusBadge';
 import { PunchCard } from '../components/PunchCard';
+import { MyCorrections } from '../components/MyCorrections';
 import { CorrectionsQueueDrawer } from '../components/CorrectionsQueueDrawer';
+import {
+  AttendanceTimingsForm,
+  StartDateHint,
+} from '../components/AttendanceTimingsForm';
 import { BiometricSyncModal } from '../components/BiometricSyncModal';
 
 export default function AttendancePage() {
@@ -50,9 +61,25 @@ export default function AttendancePage() {
   const canRecord = can('attendance.record');
   const [departmentFilter, setSelectedDeptFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const [search, setSearch] = useState('');
+  const todayIso = campusToday();
   const [selectedDate, setSelectedDate] = useState(todayIso);
-  const [queueOpen, setQueueOpen] = useState(false);
+  const session = useSession();
+  const myEmployeeId =
+    session.status === 'signedIn' ? session.user.employeeId : null;
+  // Notifications link to /attendance?view=corrections.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const queueOpen = searchParams.get('view') === 'corrections';
+  const setQueueOpen = (open: boolean) =>
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (open) next.set('view', 'corrections');
+        else next.delete('view');
+        return next;
+      },
+      { replace: true },
+    );
   const [biometricModalOpen, setBiometricModalOpen] = useState(false);
 
   const departments = useQuery({
@@ -95,17 +122,20 @@ export default function AttendancePage() {
       ),
   });
   const corrections = useQuery({
-    queryKey: ['attendance', 'corrections', 'pending'],
+    queryKey: ['attendance', 'corrections', 'pending', 'count'],
     queryFn: () => listAttendanceCorrections({ status: 'PENDING', limit: 1 }),
     enabled: canApprove,
   });
   const pendingCount = corrections.data?.meta.total ?? 0;
 
   const rawRecords = day.data ?? [];
+  const wanted = search.trim().toLowerCase();
   const filteredRecords = rawRecords.filter(
-    (row) =>
-      statusFilter === 'ALL' ||
-      ATTENDANCE_STATUS_MAP[row.status] === statusFilter,
+    ({ status, employee }) =>
+      (statusFilter === 'ALL' || status === statusFilter) &&
+      `${employee.firstName} ${employee.lastName} ${employee.employeeCode}`
+        .toLowerCase()
+        .includes(wanted),
   );
   const metrics = day.data ? summarizeAttendance(rawRecords) : undefined;
   const trendRows = new Map<string, AttendanceRecord[]>();
@@ -121,6 +151,7 @@ export default function AttendancePage() {
     return {
       date: date.slice(5),
       Present: summary?.present ?? null,
+      'On duty': summary?.onDuty ?? null,
       Leave: summary?.onLeave ?? null,
       Absent: summary?.absent ?? null,
     };
@@ -132,14 +163,6 @@ export default function AttendancePage() {
     if (records) records.push(row);
     else departmentRecords.set(code, [row]);
   }
-
-  const formatTime = (iso?: string | null) => {
-    if (!iso) return '—';
-    return new Date(iso).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
 
   const calculateHours = (
     checkIn?: string | null,
@@ -171,10 +194,10 @@ export default function AttendancePage() {
       `${r.employee.firstName} ${r.employee.lastName}`,
       r.employee.department.code,
       r.date.split('T')[0],
-      r.checkIn ? new Date(r.checkIn).toLocaleTimeString() : 'N/A',
-      r.checkOut ? new Date(r.checkOut).toLocaleTimeString() : 'N/A',
-      r.status,
-      r.source,
+      r.checkIn ? campusClock(r.checkIn) : 'N/A',
+      r.checkOut ? campusClock(r.checkOut) : 'N/A',
+      ATTENDANCE_STATUS_MAP[r.status],
+      r.source ?? '',
     ]);
     const csv = [headers, ...rows]
       .map((row) =>
@@ -245,10 +268,16 @@ export default function AttendancePage() {
         }
       />
 
+      {can('attendance_settings.manage') && <StartDateHint />}
+
       {/* Self Punch Card Component */}
       <div className="mb-6">
         <PunchCard />
       </div>
+
+      {can('attendance_correction.request') && myEmployeeId && (
+        <MyCorrections employeeId={myEmployeeId} />
+      )}
 
       {day.isPending && (
         <p role="status">Loading attendance for {selectedDate}…</p>
@@ -272,7 +301,7 @@ export default function AttendancePage() {
       {/* Summary Cards */}
       <section
         aria-label="Attendance key metrics"
-        className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5"
+        className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7"
       >
         <MetricCard
           label="Present"
@@ -282,12 +311,22 @@ export default function AttendancePage() {
         <MetricCard
           label="Absent"
           value={metrics?.absent ?? '—'}
-          detail="Recorded as absent"
+          detail="Working day with no punch or leave"
         />
         <MetricCard
           label="On Leave"
           value={metrics?.onLeave ?? '—'}
-          detail="Recorded as on leave"
+          detail="Approved leave"
+        />
+        <MetricCard
+          label="On duty"
+          value={metrics?.onDuty ?? '—'}
+          detail="Counted as attended"
+        />
+        <MetricCard
+          label="Not punched yet"
+          value={metrics?.notPunched ?? '—'}
+          detail="Today only, not in the rate"
         />
         <MetricCard
           label="Late Arrivals"
@@ -297,7 +336,7 @@ export default function AttendancePage() {
         <MetricCard
           label="Attendance Rate"
           value={metrics?.rate == null ? '—' : `${metrics.rate}%`}
-          detail="From records for the selected day and department"
+          detail="For the selected day and department"
         />
       </section>
 
@@ -311,7 +350,7 @@ export default function AttendancePage() {
                 Weekly Attendance Pattern
               </h3>
               <p className="text-xs text-muted-foreground">
-                Recorded attendance in the selected week
+                Working days in the selected week
               </p>
             </div>
             <Badge variant="outline">
@@ -372,6 +411,11 @@ export default function AttendancePage() {
                       radius={[4, 4, 0, 0]}
                     />
                     <Bar
+                      dataKey="On duty"
+                      fill="var(--success)"
+                      radius={[4, 4, 0, 0]}
+                    />
+                    <Bar
                       dataKey="Leave"
                       fill="var(--warning)"
                       radius={[4, 4, 0, 0]}
@@ -397,17 +441,21 @@ export default function AttendancePage() {
             <Building className="h-4 w-4 text-muted-foreground" />
           </div>
           <p className="mb-4 text-xs text-muted-foreground">
-            Rates over records for the selected date
+            Rates for the selected date
           </p>
           <div className="space-y-3.5">
-            {Array.from(departmentRecords).map(([code, rows]) => (
+            {Array.from(departmentRecords, ([code, rows]) => ({
+              code,
+              rows,
+              rate: summarizeAttendance(rows).rate,
+            })).map(({ code, rows, rate }) => (
               <div
                 key={code}
                 className="flex items-center justify-between gap-2 text-sm"
               >
                 <span>{rows[0].employee.department.name}</span>
                 <strong className="tabular-nums">
-                  {summarizeAttendance(rows).rate}%
+                  {rate == null ? '—' : `${rate}%`}
                 </strong>
               </div>
             ))}
@@ -451,20 +499,29 @@ export default function AttendancePage() {
               </Select>
             )}
 
+            <Input
+              type="search"
+              aria-label="Search by name or employee code"
+              placeholder="Name or code"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-[160px] max-w-full text-xs"
+            />
+
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger
-                className="w-[130px] max-w-full text-xs"
+                className="w-[160px] max-w-full text-xs"
                 aria-label="Attendance status"
               >
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">All Statuses</SelectItem>
-                <SelectItem value="Present">Present</SelectItem>
-                <SelectItem value="Late">Late</SelectItem>
-                <SelectItem value="On Leave">On Leave</SelectItem>
-                <SelectItem value="Half Day">Half Day</SelectItem>
-                <SelectItem value="Absent">Absent</SelectItem>
+                {Object.entries(ATTENDANCE_STATUS_MAP).map(([key, label]) => (
+                  <SelectItem key={key} value={key}>
+                    {label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
 
@@ -486,6 +543,7 @@ export default function AttendancePage() {
 
             {(departmentFilter !== 'ALL' ||
               statusFilter !== 'ALL' ||
+              search !== '' ||
               selectedDate !== todayIso) && (
               <Button
                 variant="ghost"
@@ -493,6 +551,7 @@ export default function AttendancePage() {
                 onClick={() => {
                   setSelectedDeptFilter('ALL');
                   setStatusFilter('ALL');
+                  setSearch('');
                   setSelectedDate(todayIso);
                 }}
                 className="h-9 px-2 text-xs"
@@ -562,20 +621,9 @@ export default function AttendancePage() {
                   const emp = item.employee;
                   const initials =
                     `${emp.firstName[0] || ''}${emp.lastName[0] || ''}`.toUpperCase();
-                  const mappedStatus: Status =
-                    item.status === 'PRESENT'
-                      ? 'Present'
-                      : item.status === 'LATE'
-                        ? 'Late'
-                        : item.status === 'HALF_DAY'
-                          ? 'Half Day'
-                          : item.status === 'ON_LEAVE'
-                            ? 'On Leave'
-                            : 'Absent';
-
                   return (
                     <tr
-                      key={item.id}
+                      key={attendanceDayKey(item)}
                       className="transition-colors hover:bg-muted/30"
                     >
                       <td className="px-4 py-3">
@@ -601,24 +649,28 @@ export default function AttendancePage() {
                         </Badge>
                       </td>
                       <td className="px-4 py-3 font-mono text-xs">
-                        {formatTime(item.checkIn)}
+                        {campusClock(item.checkIn)}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs">
-                        {formatTime(item.checkOut)}
+                        {campusClock(item.checkOut)}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs font-semibold">
                         {calculateHours(item.checkIn, item.checkOut)}
                       </td>
                       <td className="px-4 py-3 text-xs text-muted-foreground">
-                        <Badge
-                          variant="secondary"
-                          className="text-[10px] font-mono"
-                        >
-                          {item.source}
-                        </Badge>
+                        {item.source ? (
+                          <Badge
+                            variant="secondary"
+                            className="text-[10px] font-mono"
+                          >
+                            {item.source}
+                          </Badge>
+                        ) : (
+                          '—'
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <StatusBadge status={mappedStatus} />
+                        <AttendanceStatusBadge status={item.status} />
                       </td>
                     </tr>
                   );
@@ -628,6 +680,8 @@ export default function AttendancePage() {
           </table>
         </div>
       </div>
+
+      {can('attendance_settings.manage') && <AttendanceTimingsForm />}
 
       {/* Corrections Queue Drawer for HOD / HR */}
       {canApprove && (

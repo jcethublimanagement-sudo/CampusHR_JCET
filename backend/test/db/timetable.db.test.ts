@@ -234,11 +234,11 @@ describe('timetable (PostgreSQL)', () => {
           'POST',
           '/timetable/entries',
           meena.token,
-          entry({ day: 'FRI' }),
+          entry({ day: 'FRI', facultyId: kiran.id }),
         )
       ).status,
       403,
-      'faculty cannot edit the timetable',
+      'faculty cannot add a class for someone else',
     );
   });
 

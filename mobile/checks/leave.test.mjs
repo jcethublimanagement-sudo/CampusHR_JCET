@@ -81,7 +81,7 @@ test('balances preserve unlimited and zero quotas, inactive types and correct ye
     /another year/,
   );
 });
-test('real dates, ordering, one-year spans, Sunday and single-day halves are validated', () => {
+test('real dates, ordering, one-year spans and single-day halves are validated', () => {
   const value = {
     leaveTypeId: 1,
     startDate: '2026-10-22',
@@ -95,7 +95,6 @@ test('real dates, ordering, one-year spans, Sunday and single-day halves are val
     { endDate: '2026-10-21' },
     { endDate: '2027-01-01' },
     { endDate: '2026-10-23' },
-    { startDate: '2026-10-25', endDate: '2026-10-25' },
     { reason: 'a' },
     { reason: 'x'.repeat(501) },
   ])
@@ -103,6 +102,44 @@ test('real dates, ordering, one-year spans, Sunday and single-day halves are val
       api.leaveInputSchema.safeParse({ ...value, ...patch }).success,
       false,
     );
+});
+test('Sundays are left to the college calendar on the server', () => {
+  assert.equal(
+    api.leaveInputSchema.safeParse({
+      leaveTypeId: 1,
+      startDate: '2026-10-25',
+      endDate: '2026-10-25',
+      reason: 'Working Sunday',
+    }).success,
+    true,
+  );
+});
+test('restricted holidays, vacations and day counts come from the server', async () => {
+  const published = {
+    restrictedHolidays: [
+      { id: 'r1', name: 'Makara Sankranti', date: '2027-01-14' },
+    ],
+    vacations: [],
+  };
+  handler = async () => globalThis.Response.json({ data: published });
+  assert.deepEqual(await api.getLeaveCalendar('real'), published);
+  assert.equal(calls[0].path, '/leave/calendar');
+  handler = async () => globalThis.Response.json({ data: { days: 0.5 } });
+  const input = {
+    leaveTypeId: 1,
+    startDate: '2027-01-14',
+    endDate: '2027-01-14',
+    halfDay: 'FIRST',
+  };
+  assert.equal(await api.getLeaveDays('real', input), 0.5);
+  assert.equal(
+    calls[1].path,
+    '/leave/preview?leaveTypeId=1&startDate=2027-01-14&endDate=2027-01-14&halfDay=FIRST',
+  );
+  handler = async () => {
+    throw new ApiError(400, 'INVALID', 'Apply at least 1 working day before.');
+  };
+  await assert.rejects(api.getLeaveDays('real', input), /1 working day/);
 });
 test('apply verifies pending owner and payload instead of accepting a fabricated success', async () => {
   const payload = {

@@ -7,10 +7,10 @@ import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { Skeleton } from '../ui/Skeleton';
 import { DataFreshness } from '../ui/DataFreshness';
-import { WebTopbar } from '../layout/WebTopbar';
 import { WebPageHeader } from '../shared/WebPageHeader';
 import { WebWelcomeBanner } from '../shared/WebWelcomeBanner';
 import { WebMetricCard } from '../shared/WebMetricCard';
+import { attendanceStatus } from '../attendance/AttendanceMonth';
 import { useAuth } from '../../lib/auth-context';
 import {
   campusClock,
@@ -27,7 +27,7 @@ export function StaffHome() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [clock, setClock] = useState(() => campusClock());
-  const attendanceDate = new Date().toISOString().slice(0, 10);
+  const attendanceDate = clock.date;
 
   const unavailable = (permission: string) =>
     homeUnavailable(user, accessToken, permission);
@@ -35,7 +35,9 @@ export function StaffHome() {
   const refresh = useCallback(() => {
     setClock(campusClock());
     void queryClient.invalidateQueries({ queryKey: ['home', user?.id] });
-    void queryClient.invalidateQueries({ queryKey: ['notifications', user?.id] });
+    void queryClient.invalidateQueries({
+      queryKey: ['notifications', user?.id],
+    });
   }, [queryClient, user?.id]);
 
   useFocusEffect(
@@ -114,8 +116,6 @@ export function StaffHome() {
         />
       }
     >
-      <WebTopbar breadcrumb="Dashboard" />
-
       <WebPageHeader
         title="Staff Workspace"
         subtitle="Attendance, leave balances, official requests and institutional notices."
@@ -142,8 +142,8 @@ export function StaffHome() {
             value={
               attendance.isSuccess
                 ? attendance.data?.status
-                  ? attendance.data.status.replaceAll('_', ' ')
-                  : 'Not Punched'
+                  ? attendanceStatus[attendance.data.status].label
+                  : 'Not punched'
                 : '—'
             }
             detail={
@@ -207,10 +207,7 @@ export function StaffHome() {
           >
             Apply / View Leave
           </Button>
-          <Button
-            variant="outline"
-            onPress={() => router.push('/on-duty')}
-          >
+          <Button variant="outline" onPress={() => router.push('/on-duty')}>
             Official On-Duty
           </Button>
           <Button
@@ -219,16 +216,10 @@ export function StaffHome() {
           >
             Assigned Tasks
           </Button>
-          <Button
-            variant="outline"
-            onPress={() => router.push('/calendar')}
-          >
+          <Button variant="outline" onPress={() => router.push('/calendar')}>
             Academic Calendar
           </Button>
-          <Button
-            variant="outline"
-            onPress={() => router.push('/circulars')}
-          >
+          <Button variant="outline" onPress={() => router.push('/circulars')}>
             Circulars
           </Button>
         </View>

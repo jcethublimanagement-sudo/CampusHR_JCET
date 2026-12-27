@@ -2,9 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   attendanceWeek,
+  campusClock,
+  campusDateTime,
   collectAttendancePages,
   summarizeAttendance,
 } from '../src/features/attendance/api/attendance-summary.ts';
+
+test('09:00 on campus stays 09:00 after a round trip', () => {
+  const sent = campusDateTime('2026-11-04', '09:00');
+  assert.equal(sent, '2026-11-04T03:30:00.000Z');
+  assert.match(campusClock(sent), /^09:00/);
+});
 
 test('attendance rate distinguishes empty results, measured zero, and half days', () => {
   assert.equal(summarizeAttendance([]).rate, null);
@@ -24,21 +32,31 @@ test('attendance rate distinguishes empty results, measured zero, and half days'
       onLeave: 1,
       late: 1,
       halfDay: 1,
+      onDuty: 0,
+      notPunched: 0,
       total: 6,
       rate: 58.3,
     },
   );
+  const today = summarizeAttendance([
+    { status: 'ON_DUTY' },
+    { status: 'ABSENT' },
+    { status: 'NOT_PUNCHED' },
+  ]);
+  assert.equal(today.rate, 50);
+  assert.equal(today.notPunched, 1);
+  assert.equal(summarizeAttendance([{ status: 'NOT_PUNCHED' }]).rate, null);
   assert.equal(attendanceWeek('2026-12-13')[0], '2026-12-07');
 });
 
 test('attendance pagination collects every page and handles empty results', async () => {
   const rows = await collectAttendancePages(async (page) => ({
-    data: [{ id: String(page) }],
+    data: [{ employeeId: 'a', date: `2026-11-0${page}` }],
     meta: { page, total: 3, totalPages: 3 },
   }));
   assert.deepEqual(
-    rows.map((row) => row.id),
-    ['1', '2', '3'],
+    rows.map((row) => row.date),
+    ['2026-11-01', '2026-11-02', '2026-11-03'],
   );
   assert.deepEqual(
     await collectAttendancePages(async (page) => ({
@@ -52,7 +70,7 @@ test('attendance pagination collects every page and handles empty results', asyn
 test('attendance pagination rejects partial, drifting, and failed responses', async () => {
   await assert.rejects(
     collectAttendancePages(async (page) => ({
-      data: [{ id: 'duplicate' }],
+      data: [{ employeeId: 'a', date: '2026-11-01' }],
       meta: { page, total: 2, totalPages: 2 },
     })),
     /completely/,
@@ -67,7 +85,10 @@ test('attendance pagination rejects partial, drifting, and failed responses', as
   await assert.rejects(
     collectAttendancePages(async (page) => {
       if (page === 2) throw new Error('Offline');
-      return { data: [{ id: '1' }], meta: { page, total: 2, totalPages: 2 } };
+      return {
+        data: [{ employeeId: 'a', date: '2026-11-01' }],
+        meta: { page, total: 2, totalPages: 2 },
+      };
     }),
     /Offline/,
   );

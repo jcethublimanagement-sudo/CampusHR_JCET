@@ -25,8 +25,17 @@ import {
 import { PushProvider } from '../lib/push-context';
 import { NotificationProvider } from '../lib/notification-context';
 import { AuthProvider, useAuth } from '../lib/auth-context';
+import { TimeoutError } from '../lib/session';
+import { Button } from '../components/ui/Button';
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Three more 20-second waits would leave the spinner up for over a minute.
+      retry: (count, error) => count < 3 && !(error instanceof TimeoutError),
+    },
+  },
+});
 void SplashScreen.preventAutoHideAsync();
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -165,6 +174,7 @@ export default function RootLayout() {
   }, []);
   return (
     <SafeAreaProvider>
+      <StatusBar style="dark" />
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <NotificationProvider>
@@ -179,7 +189,7 @@ export default function RootLayout() {
 }
 
 function SessionRoutes() {
-  const { status } = useAuth();
+  const { status, error, retry, logout } = useAuth();
   if (status === 'loading')
     return (
       <View
@@ -200,9 +210,36 @@ function SessionRoutes() {
         </Text>
       </View>
     );
+  if (status === 'offline')
+    return (
+      <View
+        style={{
+          flex: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          paddingHorizontal: theme.spacing.xl,
+          gap: theme.spacing.md,
+          backgroundColor: theme.colors.background,
+        }}
+      >
+        <Text
+          accessibilityRole="alert"
+          style={{
+            color: theme.colors.foreground,
+            fontSize: theme.typography.body,
+            textAlign: 'center',
+          }}
+        >
+          {error}
+        </Text>
+        <Button onPress={() => void retry()}>Retry</Button>
+        <Button variant="text" onPress={() => void logout()}>
+          Sign out
+        </Button>
+      </View>
+    );
   return (
     <>
-      <StatusBar style="dark" />
       <MobileUpdateBanner />
       <Stack
         screenOptions={{

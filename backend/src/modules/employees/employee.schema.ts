@@ -15,10 +15,18 @@ export const employeeCodeSchema = z
   .toUpperCase()
   .regex(/^[A-Z0-9][A-Z0-9-]{1,30}$/, 'Use letters, digits and hyphens.');
 
-export const phoneSchema = z
+export const experienceYearsSchema = z
+  .number()
+  .int('Enter whole years, 0–60.')
+  .min(0, 'Enter whole years, 0–60.')
+  .max(60, 'Enter whole years, 0–60.');
+
+export const requiredPhoneSchema = z
   .string()
   .trim()
-  .regex(/^\+?[0-9 ()-]{7,20}$/, 'Enter a valid phone number.')
+  .regex(/^\+?[0-9 ()-]{7,20}$/, 'Enter a valid phone number.');
+
+export const phoneSchema = requiredPhoneSchema
   .or(z.literal('').transform(() => null))
   .nullable()
   .optional();
@@ -85,7 +93,7 @@ export const employeeCreateSchema = z.object({
   ...staffDatesShape,
   qualification: optionalText(200),
   specialization: optionalText(200),
-  experienceYears: z.number().int().min(0).max(60).nullable().optional(),
+  experienceYears: experienceYearsSchema.nullable().optional(),
 });
 export type EmployeeCreateInput = z.infer<typeof employeeCreateSchema>;
 

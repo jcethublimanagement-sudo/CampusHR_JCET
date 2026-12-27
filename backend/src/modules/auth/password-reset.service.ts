@@ -3,6 +3,7 @@ import bcrypt from 'bcrypt';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { HttpError } from '../../common/http-error.js';
 import { writeAudit } from '../../common/audit.js';
+import type { PasswordNotice } from '../email/password-notice.js';
 import { BCRYPT_COST } from './auth.service.js';
 import {
   openResetMail,
@@ -16,6 +17,8 @@ import { sendResetMail, sendResendResetMail } from './password-reset.mail.js';
 
 const TTL = 600000;
 const HOUR = 3600000;
+// The largest count the database column holds.
+const NO_LIMIT = 2 ** 31 - 1;
 const invalid = () =>
   new HttpError(
     400,
@@ -76,11 +79,27 @@ export async function reserve(
       );
   }
 }
+/** Counts one reset email against the day's limit; false when it is used up. */
+async function hasMailLeft(
+  tx: Prisma.TransactionClient,
+  bucket: { key: string; max: number },
+  now: Date,
+) {
+  try {
+    await reserve(tx, [{ ...bucket, window: 24 * HOUR, cooldown: 0 }], now);
+    return true;
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status === 429)) throw error;
+    console.warn('Today’s limit for password-reset emails is reached.');
+    return false;
+  }
+}
 export function createPasswordResetService(
   prisma: PrismaClient,
   env: ResetSettings,
   // Keeps the mail send alive after the response (waitUntil on Vercel).
   defer: (work: Promise<unknown>) => void = (work) => void work,
+  tellPasswordChanged?: PasswordNotice,
 ) {
   const enabled = !!(
     env.PASSWORD_RESET_ENABLED &&
@@ -125,12 +144,6 @@ export function createPasswordResetService(
                 window: HOUR,
                 cooldown: 0,
               },
-              {
-                key: 'global-request',
-                max: env.PASSWORD_RESET_DAILY_LIMIT,
-                window: 24 * HOUR,
-                cooldown: 0,
-              },
             ],
             now,
           );
@@ -138,7 +151,18 @@ export function createPasswordResetService(
             where: { email },
             select: { id: true, email: true, status: true, passwordHash: true },
           });
-          const active = user?.status === 'ACTIVE' ? user : null;
+          const isActive = user?.status === 'ACTIVE';
+          // Made-up emails count in a bucket that never fills, so they cannot
+          // use up the day. The reply and the queries are the same either way,
+          // so neither tells who has an account.
+          const hasMail = await hasMailLeft(
+            tx,
+            isActive
+              ? { key: 'global-request', max: env.PASSWORD_RESET_DAILY_LIMIT }
+              : { key: 'global-unknown', max: NO_LIMIT },
+            now,
+          );
+          const active = isActive && hasMail ? user : null;
           const mail: ResetMail = {
             action: 'password-reset',
             requestId: id,
@@ -148,10 +172,7 @@ export function createPasswordResetService(
             expiresAt: +now + TTL,
           };
           const encrypted = sealResetMail(mail, secret);
-          await tx.passwordResetChallenge.updateMany({
-            where: { accountKey, consumedAt: null },
-            data: { consumedAt: now, encryptedMail: null },
-          });
+          // Earlier codes keep working, so nobody can cancel someone else's.
           await tx.passwordResetChallenge.create({
             data: {
               id,
@@ -199,6 +220,15 @@ export function createPasswordResetService(
       const hash = await bcrypt.hash(newPassword, BCRYPT_COST);
       const changed = await prisma.$transaction(
         async (tx) => {
+          // The login first, as when its email changes, so the two cannot lock
+          // each other. Runs for every code, with or without an account.
+          await tx.$queryRaw`
+            SELECT id FROM users
+            WHERE id = (
+              SELECT user_id FROM password_reset_challenges
+              WHERE id = ${id}::uuid
+            )
+            FOR NO KEY UPDATE`;
           // Conditional update locks this challenge; wrong attempts commit, while
           // concurrent valid submissions cannot both consume the same code.
           const attempt = await tx.passwordResetChallenge.updateMany({
@@ -219,6 +249,8 @@ export function createPasswordResetService(
             row.otpHash !== otpDigest(id, code, secret) ||
             !row.user ||
             row.user.status !== 'ACTIVE' ||
+            // The login has moved to another email since.
+            row.accountKey !== resetKey('account', row.user.email, secret) ||
             row.passwordStamp !== passwordStamp(row.user.passwordHash)
           )
             return null;
@@ -231,8 +263,8 @@ export function createPasswordResetService(
             data: { passwordHash: hash, authVersion: { increment: 1 } },
           });
           if (!updated.count) return null;
-          await tx.passwordResetChallenge.update({
-            where: { id },
+          await tx.passwordResetChallenge.updateMany({
+            where: { userId: row.user.id, consumedAt: null },
             data: { consumedAt: now, encryptedMail: null },
           });
           await tx.refreshSession.updateMany({
@@ -247,11 +279,12 @@ export function createPasswordResetService(
             resourceId: row.user.id,
             after: { passwordReset: true },
           });
-          return row.user.id;
+          return row.user.email;
         },
         { timeout: 20000, maxWait: 10000 },
       );
       if (!changed) throw invalid();
+      tellPasswordChanged?.(changed);
       return {
         passwordUpdated: true,
         message: 'Password updated. Sign in with your new password.',

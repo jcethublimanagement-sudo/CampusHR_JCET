@@ -12,7 +12,6 @@
 - React Hook Form
 - Zod
 - Recharts
-- Socket.IO Client
 
 ## Architecture
 

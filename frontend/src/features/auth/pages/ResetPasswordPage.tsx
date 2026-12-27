@@ -22,6 +22,8 @@ import { PasswordRequirements } from '../components/PasswordRequirements';
 export default function ResetPasswordPage() {
   const navigate = useNavigate();
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const [checkAttempt, setCheckAttempt] = useState(0);
   const [step, setStep] = useState<'email' | 'code' | 'done'>('email');
   const [email, setEmail] = useState('');
   const [challengeId, setChallengeId] = useState('');
@@ -40,16 +42,13 @@ export default function ResetPasswordPage() {
       })
       .catch(() => {
         if (active) {
-          setEnabled(false);
-          setError(
-            'Could not check email reset availability. Please try again.',
-          );
+          setCheckFailed(true);
         }
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [checkAttempt]);
 
   async function handleRequest(e: FormEvent) {
     e.preventDefault();
@@ -142,7 +141,23 @@ export default function ResetPasswordPage() {
           </p>
         </header>
 
-        {enabled === null ? (
+        {checkFailed ? (
+          <div className="flex flex-col items-start gap-3">
+            <p role="alert" className="text-sm text-destructive">
+              Could not check whether password reset is available. Check your
+              connection and try again.
+            </p>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setCheckFailed(false);
+                setCheckAttempt((count) => count + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : enabled === null ? (
           <p className="text-sm text-muted-foreground">
             Checking password reset availability…
           </p>

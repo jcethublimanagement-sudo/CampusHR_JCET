@@ -9,7 +9,10 @@ import { Skeleton } from '../ui/Skeleton';
 import { useAuth } from '../../lib/auth-context';
 import { campusClock, canReadHome } from '../../lib/home-api';
 import { getDepartmentSummary, getDepartmentWorkload } from '../../lib/hod-api';
-import { getDepartmentAttendanceCorrections } from '../../lib/attendance-api';
+import {
+  attendanceDay,
+  getDepartmentAttendanceCorrections,
+} from '../../lib/attendance-api';
 import { getLeaveRequests } from '../../lib/leave-api';
 import { fetchOnDutyRequests } from '../../lib/on-duty-api';
 import { fetchWorkAssignments } from '../../lib/work-assignments-api';
@@ -426,10 +429,7 @@ export function HodHome() {
                   : `${pendingOnDutyCount} On-Duty ${pendingOnDutyCount === 1 ? 'request' : 'requests'} awaiting HOD recommendation`}
               </Text>
             )}
-            <Button
-              variant="secondary"
-              onPress={() => router.push('/on-duty')}
-            >
+            <Button variant="secondary" onPress={() => router.push('/on-duty')}>
               Review On-Duty
             </Button>
           </View>
@@ -466,7 +466,7 @@ export function HodHome() {
                     ? `${task.assignedTo.firstName} ${task.assignedTo.lastName}`.trim()
                     : 'Faculty';
                   const submittedDate = task.submittedAt
-                    ? `submitted ${task.submittedAt.slice(0, 10)}`
+                    ? `submitted ${attendanceDay(new Date(task.submittedAt))}`
                     : `due ${task.dueDate.slice(0, 10)}`;
                   return (
                     <Text key={task.id} style={styles.detail}>

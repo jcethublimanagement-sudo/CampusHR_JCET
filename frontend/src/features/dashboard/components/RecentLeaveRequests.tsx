@@ -36,7 +36,7 @@ import {
   listRequests,
   type LeaveStatus,
 } from '@/features/leave/api/leave';
-import { isMyTurn, leaveDates } from '@/features/leave/utils/leave';
+import { leaveDates } from '@/features/leave/utils/leave';
 
 const SHOWN = 5;
 
@@ -137,7 +137,7 @@ export function RecentLeaveRequests() {
             </TableHeader>
             <TableBody>
               {rows.map((request) => {
-                const review = user ? isMyTurn(request, user) : false;
+                const review = request.canDecide;
                 const mine = user?.employeeId === request.employee.id;
                 const href = `/leave?tab=${mine ? 'mine' : 'requests'}&request=${request.id}`;
                 return (
