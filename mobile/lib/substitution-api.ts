@@ -31,6 +31,8 @@ export const coverageSchema = z
     substitute: person.nullable(),
     note: z.string().nullable(),
     assignedAt: z.iso.datetime({ offset: true }),
+    /** Covered by an approved class swap, which is not undone here. */
+    swap: z.boolean().optional(),
   })
   .refine(
     (row) =>
@@ -134,7 +136,6 @@ export async function getCoverageClasses(
         slot.hours !== slot.entry.endPeriod - slot.entry.startPeriod + 1 ||
         slot.date < data.leave.startDate ||
         slot.date > data.leave.endDate ||
-        slot.entry.faculty.id !== data.leave.employee.id ||
         dayForDate(slot.date) !== slot.entry.day ||
         (!user!.permissions.includes('substitution.read.all') &&
           slot.entry.department.id !== user!.departmentId),

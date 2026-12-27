@@ -405,7 +405,7 @@ Replace deleted `.github/workflows/deploy.yml` and `/data/documents` volume inst
 1. GitHub `main` branch protection (`verify` check) + Vercel Git integration auto-deploy.
 2. Required Vercel Production environment variables table + region alignment check.
 3. Post-deploy `node scripts/staging/smoke.mjs https://<prod-domain>` checklist.
-4. Railway PostgreSQL daily `pg_dump` backup + isolated `pg_restore` drill (no `/data/documents` tar step, since document uploads are removed).
+4. Railway PostgreSQL `pg_dump` backup made by hand + isolated `pg_restore` drill (no `/data/documents` tar step, since document uploads are removed).
 5. Instant rollback procedure: Vercel instant alias rollback for app-only regressions; maintenance + `pg_restore` for destructive schema changes.
 6. Vercel Firewall `/api/v1/auth/*` rate-limit rule + 60s `/api/v1/ready` uptime alerting + 4-row JCET ownership sign-off table.
 
@@ -450,8 +450,8 @@ gh pr create --base main --title "release: close post-Vercel regressions, test g
   - `RESEND_API_KEY` = live Resend API key
   - `RESEND_FROM` = verified JCET sender (e.g., `CampusHR JCET <noreply@jcethbl.edu.in>`)
   - `PASSWORD_RESET_ENABLED` = `true` (only after `RESEND_FROM` domain is DNS-verified in Resend)
-  - `BIOMETRIC_SYNC_SECRET` = random 32+ char secret (if using LAN bridge)
   - `ESSL_ALLOWED_SNS` = comma-separated serial number(s) of campus eSSL biometric device(s)
+  - `ESSL_RELAY_SECRET` = the same secret as on the relay computer. Set it there first (Task 13)
 - [ ] **Step 4: Merge the release PR (or run `vercel --prod`) and run the post-deploy smoke test**
 
 Run:
@@ -477,9 +477,9 @@ Expected: `Staging HTTPS, database readiness, web login and unauthenticated acce
 
 ---
 
-### Task 10: PostgreSQL Backup Automation & Isolated Restore Drill (`OPS-04`)
+### Task 10: PostgreSQL Backups by Hand & Isolated Restore Drill (`OPS-04`)
 
-- [ ] **Step 1: Confirm Railway PostgreSQL automated daily backups** are enabled in Railway Dashboard.
+- [ ] **Step 1: Name one person to make a backup by hand every working day**, and keep a second copy on another computer or in college storage. The Railway Hobby plan has no automatic backups, and CampusHR has no backup job. Take one just before launch.
 - [ ] **Step 2: Run one manual logical backup + isolated restore drill before real user onboarding**
 
 Run against a **disposable** local/isolated PostgreSQL target (`ISOLATED_DATABASE_URL`):
@@ -544,9 +544,14 @@ Expected: `20/20` `expo-doctor` checks pass; EAS publishes a signed installable 
 
 - [ ] **Step 1: Record device serial number (`M/OK` → `System Info` → `Device Info` → `Serial Num`)** and verify it matches `ESSL_ALLOWED_SNS` on Vercel Production.
 - [ ] **Step 2: Configure ADMS on the eSSL keypad (`deploy/ESSL_ADMS_SETUP.md`)**
-  - `Server Mode`: `ADMS`, `Enable Domain Name`: `ON`, `Server Address`: `<your-production-domain>`, `Server Port`: `443`, `HTTPS`: `ON`, `Proxy`: `OFF` → Save & reboot.
-  - *(Fallback if older firmware lacks HTTPS toggle: run the local campus LAN TCP-4370 → HTTPS `/api/v1/attendance/biometric/sync` bridge using `BIOMETRIC_SYNC_SECRET`.)*
-- [ ] **Step 3: Perform 2 live test punches (Check-In + Check-Out)** with a mapped staff `biometric_pin` and confirm real-time appearance on the Attendance dashboard.
+  - First set **Attendance → Attendance timings → Count from** in CampusHR. Until then, every old scan stored in the machine is saved.
+  - **Machine with an `HTTPS` setting:** `Server Mode`: `ADMS`, `Enable Domain Name`: `ON`, `Server Address`: `<your-production-domain>`, `Server Port`: `443`, `HTTPS`: `ON`, `Proxy`: `OFF` → Save & reboot.
+  - **Machine without an `HTTPS` setting (JCET's `X2008`):** run `scripts/essl-relay.mjs` on a college computer. On the machine: `Enable Domain Name`: `OFF`, `Server Address`: that computer's IP, `Server Port`: `8081`.
+- [ ] **Step 3: Set `ESSL_RELAY_SECRET` when you use the relay** (see "Protect the relay with a secret" in `deploy/ESSL_ADMS_SETUP.md`)
+  - Without it, anyone who knows the serial number can send false scans.
+  - Set it on the relay computer first, then set the same value in Vercel Production and redeploy.
+  - Move every machine to the relay first: a machine that connects directly is refused once the secret is set. Allow port `8081` on that computer only from the machine.
+- [ ] **Step 4: Perform 2 live test punches (Check-In + Check-Out)** with a mapped staff `biometric_pin` and confirm real-time appearance on the Attendance dashboard.
 
 ---
 
@@ -568,7 +573,7 @@ Expected: Roles, permission matrix, and single Super Admin created; zero demo us
 
 - [ ] **Step 2: Configure institutional master data in the Web Admin workspace (in order)**
   1. **Settings (`/settings`):** Save official college name, location, VTU affiliation, and VTU workload caps.
-  2. **Academic Calendar (`/academic-calendar`):** Create active Academic Year (`2026–27`), Odd/Even Semesters, weekly working pattern, Public Holidays, and Restricted Holidays.
+  2. **Academic Calendar (`/academic-calendar`):** Do this before staff apply for leave, so that leave is counted correctly the first time. In order: an active Academic Year that covers January 2027 onwards (`2026–27`), the Odd/Even Semesters, the weekly working pattern, the 2027 Public Holidays (**Add Many Holidays**), then Restricted Holidays and vacations. Without a semester, Official Duty and On-Duty requests are refused. A holiday that is not entered counts as a working day. When an entry is added, changed or removed later, CampusHR counts the waiting and approved leave on those dates again and tells the person; it never costs more than it was first charged. HR must not also add the days back by hand. A change to the weekly working pattern does not count leave again.
   3. **Departments & Designations (`/departments`):** Verify all JCET departments (CSE, ECE, ME, CV, ISE, AI&ML, Basic Sciences, Admin, etc.) and designations.
   4. **Leave Types & Policies (`/leave`):** Configure Casual Leave (CL), Earned Leave (EL), Medical Leave, Restricted Holiday (RH), OOD/ODE quotas, half-day rules, and carry-over caps.
   5. **Employees Bulk Import (`/employees`):** Import real JCET faculty & non-teaching roster via CSV, assign HODs per department, set `biometricPin` values matching the eSSL machine, and provision staff logins.
@@ -579,7 +584,7 @@ Expected: Roles, permission matrix, and single Super Admin created; zero demo us
 ### Task 15: JCET Governance, Support Ownership & Go-Live Sign-Off (`BIZ-02/03/04`)
 
 - [ ] **Step 1: Assign named operational owners in `deploy/PRODUCTION_RUNBOOK.md`**
-  - Vercel + Railway PostgreSQL + Daily Backups (Primary & Backup Owner)
+  - Vercel + Railway PostgreSQL + daily backups made by hand (Primary & Backup Owner)
   - Android EAS Signing & APK Distribution Owner
   - Resend Domain / Password Recovery Owner
   - JCET HR Data Governance & Helpdesk Queue Owner

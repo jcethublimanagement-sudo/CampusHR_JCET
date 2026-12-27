@@ -1,4 +1,5 @@
 import { writeAudit, type AuditEntry } from '../../common/audit.js';
+import { TRANSACTION_TIMEOUT_MS } from '../../common/transaction.js';
 import {
   Prisma,
   type AcademicYear,
@@ -9,6 +10,7 @@ import {
   type Semester,
   type WeeklyWorkingPattern,
 } from '../../generated/prisma/client.js';
+import { recountLeave } from './leave-recount.js';
 
 export type AcademicYearRecord = AcademicYear & {
   semesters?: Semester[];
@@ -61,6 +63,11 @@ export interface AcademicCalendarRepository {
     work: (repository: AcademicCalendarRepository) => Promise<T>,
   ): Promise<T>;
   audit(entry: AuditEntry): Promise<void>;
+  /** Counts leave on these dates again, never above what was first charged. */
+  recountLeave(
+    dates: Date[],
+    by: Pick<AuditEntry, 'actorUserId' | 'ip'>,
+  ): Promise<void>;
 
   // Academic Years
   findAcademicYears(): Promise<AcademicYearRecord[]>;
@@ -155,7 +162,11 @@ export function createAcademicCalendarRepository(
         const inside = bindRepository(tx, (nested) => nested(inside));
         return work(inside);
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        // A long holiday can change the leave of many people.
+        timeout: TRANSACTION_TIMEOUT_MS,
+      },
     ),
   );
 }
@@ -169,6 +180,10 @@ function bindRepository(
 
     audit(entry) {
       return writeAudit(prisma, entry);
+    },
+
+    recountLeave(dates, by) {
+      return recountLeave(prisma, this, dates, by);
     },
 
     async findAcademicYears() {

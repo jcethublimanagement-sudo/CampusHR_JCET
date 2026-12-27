@@ -1,3 +1,4 @@
+import { campusToday } from './circulars-api';
 import { apiFetch } from './session';
 
 export type ExamType = 'VTU_SEMESTER' | 'INTERNAL_ASSESSMENT' | 'LAB_EXAM';
@@ -67,6 +68,19 @@ export interface MobileExamDuty {
   swapStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | null;
   remarks?: string | null;
 }
+
+/**
+ * Until its day has passed, the person on duty can ask for a swap, and so can
+ * whoever manages duties.
+ */
+export const canRequestDutySwap = (
+  duty: Pick<MobileExamDuty, 'status' | 'facultyId' | 'date'>,
+  employeeId: string | null | undefined,
+  managesDuties: boolean,
+) =>
+  duty.status === 'ASSIGNED' &&
+  duty.date.slice(0, 10) >= campusToday() &&
+  (managesDuties || duty.facultyId === employeeId);
 
 export async function fetchExamSessions(): Promise<MobileExamSession[]> {
   const response = await apiFetch('/exam-duty/sessions');

@@ -1,3 +1,4 @@
+import { campusDay } from '../../common/campus-time.js';
 import { escapeCsvCell } from '../../common/csv.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
@@ -26,6 +27,10 @@ import type {
   ExamSessionRecord,
   NewExamDuty,
 } from './exam-duty.repository.js';
+
+const isoDay = (date: Date) => new Date(date).toISOString().slice(0, 10);
+const nameOf = (person?: { firstName: string; lastName: string } | null) =>
+  person ? `${person.firstName} ${person.lastName}` : 'a colleague';
 
 export interface SwapColleague {
   id: string;
@@ -117,6 +122,16 @@ export function createExamDutyService(
       404,
       'NOT_FOUND',
       'A chosen room no longer exists. Refresh and choose the rooms again.',
+    );
+  }
+
+  /** A duty that is over keeps the person who did it. */
+  function assertNotPast(date: Date, consequence: string) {
+    if (date >= campusDay()) return;
+    throw new HttpError(
+      409,
+      'DUTY_PAST',
+      `This exam duty was on ${isoDay(date)}, so ${consequence}`,
     );
   }
 
@@ -429,6 +444,7 @@ export function createExamDutyService(
         duty.faculty?.departmentId,
         'You can only request swaps for exam duty in your own department.',
       );
+      assertNotPast(duty.date, 'it can no longer be swapped.');
 
       if (duty.facultyId === input.swapWithFacultyId) {
         throw new HttpError(
@@ -477,10 +493,22 @@ export function createExamDutyService(
       );
 
       if (notifier) {
+        const day = isoDay(duty.date);
+        const holder = nameOf(duty.faculty);
+        const taker = nameOf(updated.swapWithFaculty);
+        // An HOD or the college office can ask for someone else's duty.
+        if (access.employeeId !== duty.facultyId) {
+          await notifier.notifyEmployee(duty.facultyId, {
+            kind: 'exam.duty.swap_request',
+            title: 'Swap Proposed for Your Exam Duty',
+            body: `Your exam duty on ${day} is proposed to move to ${taker}. It stays yours until the swap is approved.`,
+            link: '/exam-duty',
+          });
+        }
         await notifier.notifyEmployee(input.swapWithFacultyId, {
           kind: 'exam.duty.swap_request',
           title: 'Exam Duty Swap Request',
-          body: `A colleague requested an exam duty swap with you on ${dutyDate.toISOString().slice(0, 10)}.`,
+          body: `The exam duty of ${holder} on ${day} is proposed to move to you.`,
           link: '/exam-duty',
         });
 
@@ -500,7 +528,7 @@ export function createExamDutyService(
           {
             kind: 'exam.duty.swap_pending',
             title: 'Exam Duty Swap Waiting for Approval',
-            body: `${duty.faculty?.firstName ?? ''} ${duty.faculty?.lastName ?? ''} asked to swap exam duty on ${dutyDate.toISOString().slice(0, 10)}.`.trim(),
+            body: `The exam duty of ${holder} on ${day} is proposed to move to ${taker}.`,
             link: '/exam-duty',
           },
           access.employeeId ?? undefined,
@@ -553,6 +581,10 @@ export function createExamDutyService(
           duty.swapWithFaculty?.departmentId,
           'This swap moves the duty to another department. Ask the Principal or HR Admin to approve it.',
         );
+        assertNotPast(
+          duty.date,
+          'the swap can no longer be approved. Reject it instead.',
+        );
         const updated = await changeSwap(
           duty,
           {
@@ -568,14 +600,14 @@ export function createExamDutyService(
           await notifier.notifyEmployee(duty.facultyId, {
             kind: 'exam.duty.swap_approved',
             title: 'Exam Duty Swap Approved',
-            body: `Your swap request for ${new Date(duty.date).toISOString().slice(0, 10)} has been approved.`,
+            body: `Your exam duty on ${isoDay(duty.date)} has been moved to ${nameOf(duty.swapWithFaculty)}.`,
             link: '/exam-duty',
           });
 
           await notifier.notifyEmployee(duty.swapWithFacultyId, {
             kind: 'exam.duty.assigned',
             title: 'Exam Duty Reassigned (Swap Approved)',
-            body: `You are now assigned exam duty on ${new Date(duty.date).toISOString().slice(0, 10)}.`,
+            body: `You are now assigned exam duty on ${isoDay(duty.date)}.`,
             link: '/exam-duty',
           });
         }
@@ -597,7 +629,7 @@ export function createExamDutyService(
         await notifier.notifyEmployee(duty.facultyId, {
           kind: 'exam.duty.swap_rejected',
           title: 'Exam Duty Swap Rejected',
-          body: `Your swap request for ${new Date(duty.date).toISOString().slice(0, 10)} was rejected.`,
+          body: `The swap of your exam duty on ${isoDay(duty.date)} was rejected.`,
           link: '/exam-duty',
         });
       }

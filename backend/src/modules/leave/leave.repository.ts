@@ -5,6 +5,7 @@ import { lockAttendance } from '../attendance/attendance-days.js';
 import { entrySelect } from '../timetable/timetable.repository.js';
 import { hidePrivateDetails } from './leave.rules.js';
 import type { LeaveTypeInput, LeaveTypeUpdate } from './leave.schema.js';
+import { loadOnDutyDays } from './on-duty-days.js';
 
 export const requestSelect = {
   id: true,
@@ -193,6 +194,8 @@ export function createLeaveRepository(prisma: PrismaClient) {
         select: takenSelect,
       });
     },
+
+    onDutyDays: (employeeIds: string[]) => loadOnDutyDays(prisma, employeeIds),
 
     list(where: Prisma.LeaveRequestWhereInput) {
       return prisma.leaveRequest.findMany({

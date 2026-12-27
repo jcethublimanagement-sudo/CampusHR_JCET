@@ -36,9 +36,7 @@ const login = async (
   email = 'hod.cse@jcethbl.edu.in',
   password = 'CampusHR@2026',
 ) => {
-  await page
-    .getByLabel('Employee ID or email', { exact: true })
-    .fill(email);
+  await page.getByLabel('Employee ID or email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
   await page.getByText('Profile', { exact: true }).click();
@@ -154,9 +152,12 @@ try {
     .getByRole('button', { name: 'Change password', exact: true })
     .click();
   await screen
-    .getByText('Password changed. Your other sessions have been signed out.', {
-      exact: true,
-    })
+    .getByText(
+      'Password changed. You have been signed out on your other devices.',
+      {
+        exact: true,
+      },
+    )
     .waitFor();
   assert.equal(
     await screen.getByLabel('New password', { exact: true }).inputValue(),

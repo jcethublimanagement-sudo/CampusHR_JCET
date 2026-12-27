@@ -90,6 +90,7 @@ function createMemoryCalendarRepository(): AcademicCalendarRepository {
   const repository: AcademicCalendarRepository = {
     atomically: (work) => work(repository),
     async audit() {},
+    async recountLeave() {},
     async countAppraisals() {
       return 0;
     },

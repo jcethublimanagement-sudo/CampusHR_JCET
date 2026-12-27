@@ -416,7 +416,8 @@ async function examDuty(page) {
   const examDuty = (n, faculty, extra) => ({
     id: `60000000-0000-4000-8000-00000000000${n}`,
     sessionId: examSession.id,
-    date: '2026-12-28T00:00:00.000Z',
+    // Far ahead: a duty in the past cannot be swapped.
+    date: '2099-01-04T00:00:00.000Z',
     sessionTime: 'MORNING',
     reportingTime: '09:00 AM',
     roomId: 7,

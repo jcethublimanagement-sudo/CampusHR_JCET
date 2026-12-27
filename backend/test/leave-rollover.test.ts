@@ -131,6 +131,9 @@ function createMockLeaveRepo(): LeaveRepository {
     async employee(id: string) {
       return employees.find((e) => e.id === id) ?? null;
     },
+    async onDutyDays() {
+      return [];
+    },
     async taken(employeeId: string) {
       return leaveRequests
         .filter((r) => r.employeeId === employeeId)

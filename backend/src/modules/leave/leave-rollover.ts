@@ -213,6 +213,9 @@ export function createLeaveRollover(
       await repo.allTaken(data.employees.map((employee) => employee.id)),
     );
     const adjustments = groupByEmployee(data.adjustments);
+    const onDuty = groupByEmployee(
+      await repo.onDutyDays(data.employees.map((employee) => employee.id)),
+    );
     const withoutLimit = new Set<string>();
 
     const records = data.employees.map((employee) => {
@@ -247,6 +250,7 @@ export function createLeaveRollover(
             (adjustments.get(employee.id) ?? []).filter(
               (adjustment) => adjustment.leaveCode === counted.code,
             ),
+            onDuty.get(employee.id) ?? [],
           );
           const next = nextPolicies.find((p) => p.code === policy.code);
           const closing = Math.max(0, entitled === null ? 0 : entitled - used);

@@ -8,6 +8,7 @@ import type {
 import type { StaffCategoryType } from './leave-policy.schema.js';
 import type { TakenRecord } from './leave.repository.js';
 import { isParentalLeave } from './leave.rules.js';
+import type { OnDutyDays } from './on-duty-days.js';
 
 export interface ComputedLeaveBalance {
   leaveCode: string;
@@ -121,13 +122,18 @@ export const isRolloverEntry = (
   (adjustment.rolloverFromYear ?? null) !== null ||
   adjustment.reason.startsWith('[ANNUAL_ROLLOVER_');
 
-/** `taken` and `adjustmentsList` are the person's own; `numYear` is the policy year. */
+/**
+ * `taken`, `adjustmentsList` and `onDuty` are the person's own; `numYear` is
+ * the policy year. On-Duty days count as used or pending OOD or ODE. They do
+ * not change `entitled`, which is all that the check of a new request reads.
+ */
 export function policyBalance(
   policy: LeavePolicyRecord,
   joiningDate: Date,
   numYear: number,
   taken: TakenRecord[],
   adjustmentsList: LeaveBalanceAdjustmentRecord[],
+  onDuty: Pick<OnDutyDays, 'code' | 'startDate' | 'days' | 'status'>[] = [],
 ): ComputedLeaveBalance {
   // Calculate approved and pending days in this year for this leave type or code
   let used = 0;
@@ -144,6 +150,12 @@ export function policyBalance(
         pending += t.days;
       }
     }
+  }
+  for (const duty of onDuty) {
+    if (duty.code !== policy.code) continue;
+    if (duty.startDate.getUTCFullYear() !== numYear) continue;
+    if (duty.status === 'APPROVED') used += duty.days;
+    else pending += duty.days;
   }
 
   // Check if an authoritative annual rollover carry-forward entry exists for this year

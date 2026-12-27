@@ -1,4 +1,5 @@
 import { countCalendarDays, countLeaveDays } from '../leave/leave.rules.js';
+import { lostCover } from '../substitution/lost-cover.js';
 import {
   inHalf,
   isoDate,
@@ -767,9 +768,20 @@ export function createReportsRepository(
               },
             },
           },
-          substitutions: { include: { substitute: true } },
+          substitutions: {
+            include: {
+              substitute: true,
+              timetableEntry: {
+                select: { startPeriod: true, endPeriod: true },
+              },
+            },
+          },
         },
       });
+      const lost = await lostCover(
+        prisma,
+        leaves.flatMap((leave) => leave.substitutions),
+      );
       const periods = await prisma.period.findMany();
       const starts = new Map(
         periods.map((period) => [period.number, period.startTime]),
@@ -804,7 +816,8 @@ export function createReportsRepository(
                 const sub = leave.substitutions.find(
                   (row) =>
                     row.timetableEntryId === entry.id &&
-                    isoDate(row.date) === date,
+                    isoDate(row.date) === date &&
+                    !lost.has(row.id),
                 );
                 const covered =
                   !!sub &&

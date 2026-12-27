@@ -38,6 +38,17 @@ const APPROVE_PATHS = ['approve', 'recommend', 'recommend_coverage'].map(
   (action) => `/requests/:id/${action}`,
 );
 
+/**
+ * Android app 1.1.3 and older refuse a whole list if one request has 0 days,
+ * so every app is sent this instead; newer ones read it as 0. Browsers get 0.
+ * Remove it once MIN_MOBILE_VERSION shuts those apps out.
+ */
+const APP_ZERO_DAYS = 0.01;
+const forClient = <T extends { days: number }>(req: Request, request: T): T =>
+  request.days === 0 && !req.get('user-agent')?.startsWith('Mozilla/')
+    ? { ...request, days: APP_ZERO_DAYS }
+    : request;
+
 // Thin handlers: validation here, rules in the service.
 export function createLeaveRouter(auth: AuthService, leave: LeaveService) {
   const canRead = requirePermission(auth, 'leave.read');
@@ -77,7 +88,8 @@ export function createLeaveRouter(auth: AuthService, leave: LeaveService) {
     })
     .get('/requests', ...canRead, async (req, res) => {
       const query = parse(leaveListSchema, req.query);
-      res.json({ data: await leave.list(access(res), query) });
+      const requests = await leave.list(access(res), query);
+      res.json({ data: requests.map((row) => forClient(req, row)) });
     })
     .post('/requests', ...canApply, async (req, res) => {
       const input = parse(leaveApplySchema, req.body);
@@ -86,7 +98,8 @@ export function createLeaveRouter(auth: AuthService, leave: LeaveService) {
         .json({ data: await leave.apply(access(res), input, req.ip) });
     })
     .get('/requests/:id', ...canRead, async (req, res) => {
-      res.json({ data: await leave.get(access(res), requestId(req)) });
+      const request = await leave.get(access(res), requestId(req));
+      res.json({ data: forClient(req, request) });
     })
     .get('/requests/:id/classes', ...canRead, async (req, res) => {
       res.json({
@@ -95,32 +108,29 @@ export function createLeaveRouter(auth: AuthService, leave: LeaveService) {
     })
     .patch(APPROVE_PATHS, ...canApprove, async (req, res) => {
       const { note } = parse(approveSchema, req.body ?? {});
-      res.json({
-        data: await leave.decide(
-          access(res),
-          requestId(req),
-          true,
-          note,
-          req.ip,
-        ),
-      });
+      const request = await leave.decide(
+        access(res),
+        requestId(req),
+        true,
+        note,
+        req.ip,
+      );
+      res.json({ data: forClient(req, request) });
     })
     .patch('/requests/:id/reject', ...canApprove, async (req, res) => {
       const { note } = parse(rejectSchema, req.body ?? {});
-      res.json({
-        data: await leave.decide(
-          access(res),
-          requestId(req),
-          false,
-          note,
-          req.ip,
-        ),
-      });
+      const request = await leave.decide(
+        access(res),
+        requestId(req),
+        false,
+        note,
+        req.ip,
+      );
+      res.json({ data: forClient(req, request) });
     })
     .patch('/requests/:id/cancel', ...canCancel, async (req, res) => {
-      res.json({
-        data: await leave.cancel(access(res), requestId(req), req.ip),
-      });
+      const request = await leave.cancel(access(res), requestId(req), req.ip);
+      res.json({ data: forClient(req, request) });
     })
     .get('/rollover/preview', ...canRead, async (req, res) => {
       const query = parse(rolloverQuerySchema, req.query);

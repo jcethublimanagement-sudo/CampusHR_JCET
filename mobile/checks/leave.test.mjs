@@ -53,6 +53,14 @@ test('approval queue uses the server awaitingMe filter; malformed lists never be
   await assert.rejects(api.getLeaveTypes('real'));
   await assert.rejects(api.getLeaveBalances('real'));
 });
+test('leave left with no working days reads as 0 days', async () => {
+  const rows = [0, 0.01, 0.5, 2].map((days) => ({ ...leaveRequest, days }));
+  handler = async () => globalThis.Response.json({ data: rows });
+  assert.deepEqual(
+    (await api.getLeaveRequests('real')).map(({ days }) => days),
+    [0, 0, 0.5, 2],
+  );
+});
 test('balances preserve unlimited and zero quotas, inactive types and correct year', async () => {
   handler = async () =>
     globalThis.Response.json({
@@ -102,6 +110,29 @@ test('real dates, ordering, one-year spans and single-day halves are validated',
       api.leaveInputSchema.safeParse({ ...value, ...patch }).success,
       false,
     );
+});
+test('only maternity and paternity leave can run past 31 December', () => {
+  const dates = ['2026-11-01', '2027-04-30'];
+  for (const code of ['MATERNITY', 'PATERNITY'])
+    assert.equal(api.yearEndProblem(code, ...dates), null);
+  assert.match(
+    api.yearEndProblem('MATERNITY', '2026-11-01', '2028-01-01'),
+    /next year only/,
+  );
+  assert.equal(
+    api.yearEndProblem('CL', ...dates),
+    'Apply separately for each calendar year.',
+  );
+  assert.equal(api.yearEndProblem('CL', '2026-12-30', '2026-12-31'), null);
+  assert.equal(
+    api.leaveInputSchema.safeParse({
+      leaveTypeId: 1,
+      startDate: dates[0],
+      endDate: dates[1],
+      reason: 'Maternity leave',
+    }).success,
+    true,
+  );
 });
 test('Sundays are left to the college calendar on the server', () => {
   assert.equal(

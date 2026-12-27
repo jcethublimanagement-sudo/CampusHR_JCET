@@ -4,7 +4,8 @@ import { mock, test } from 'node:test';
 import { URL } from 'node:url';
 
 mock.module('../lib/session.ts', { exports: { apiFetch: mock.fn() } });
-const { roomLabel } = await import('../lib/exam-duty-api.ts');
+const { canRequestDutySwap, roomLabel } =
+  await import('../lib/exam-duty-api.ts');
 
 const screens = ['app', 'components'].flatMap((folder) => {
   const root = new URL(`../${folder}/`, import.meta.url);
@@ -59,4 +60,41 @@ test('the correction form offers only what the server records', () => {
     ({ name }) => name === 'app/(tabs)/attendance.tsx',
   );
   assert.doesNotMatch(source, /attach|correctionIssue/i);
+});
+
+test('a duty swap can be requested by its holder or by whoever manages exam duty', () => {
+  const DAY_MS = 86_400_000;
+  const inDays = (days) =>
+    new Date(Date.now() + 330 * 60_000 + days * DAY_MS)
+      .toISOString()
+      .replace(/T.*/, 'T00:00:00.000Z');
+  const duty = { facultyId: 'a', status: 'ASSIGNED', date: inDays(0) };
+  assert.equal(canRequestDutySwap(duty, 'a', false), true);
+  assert.equal(canRequestDutySwap(duty, 'b', false), false);
+  assert.equal(canRequestDutySwap(duty, 'b', true), true);
+  assert.equal(canRequestDutySwap(duty, null, true), true);
+  assert.equal(
+    canRequestDutySwap({ ...duty, status: 'SWAP_REQUESTED' }, 'a', true),
+    false,
+  );
+  assert.equal(
+    canRequestDutySwap({ ...duty, date: inDays(-1) }, 'a', true),
+    false,
+    'its day has passed',
+  );
+});
+
+const sourceOf = (file) => screens.find(({ name }) => name === file).source;
+
+test('the password screen shows no invented logins or device controls', () => {
+  const source = sourceOf('components/profile/PasswordForm.tsx');
+  assert.doesNotMatch(source, /Biometric|Last login|Active sessions|<Switch/);
+  assert.match(source, /signs you out on your other devices/);
+});
+
+test('On-Duty can be withdrawn until approved and is not offered to non-teaching staff', () => {
+  const source = sourceOf('app/on-duty.tsx');
+  assert.match(source, /\['PENDING', 'RECOMMENDED'\]\.includes\(r\.status\)/);
+  assert.match(source, /canStart = canApply && !isNonTeachingStaff\(user\)/);
+  assert.doesNotMatch(sourceOf('components/home/StaffHome.tsx'), /on-duty/);
 });

@@ -1,3 +1,4 @@
+import { SEMESTER_LIMIT } from './semester-limit.js';
 import { campusDay } from '../../common/campus-time.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
@@ -546,6 +547,9 @@ export function createLeavePolicyService(
         numYear,
         taken,
         adjustmentsList,
+        policy.code in SEMESTER_LIMIT
+          ? await leaveRepo.onDutyDays([employee.id])
+          : [],
       );
     },
 

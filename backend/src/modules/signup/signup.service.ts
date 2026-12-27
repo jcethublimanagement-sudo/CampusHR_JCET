@@ -9,7 +9,14 @@ import { HttpError } from '../../common/http-error.js';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { otpDigest, resetKey } from '../auth/password-reset.crypto.js';
 import { RelayMailError } from '../auth/password-reset.mail.js';
-import { reserve } from '../auth/password-reset.service.js';
+import {
+  addressDayKey,
+  dailyShares,
+  NETWORK_BUSY,
+  REQUESTS_PER_IP,
+  reserve,
+  VERIFIES_PER_IP,
+} from '../auth/password-reset.service.js';
 import { nextEmployeeCode } from '../employees/employee.service.js';
 import { joinedEvent } from '../employees/service-history.js';
 import type { Notifier } from '../notifications/notifications.service.js';
@@ -22,18 +29,19 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 const RESEND_AFTER_MS = 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 const MAX_CODE_ATTEMPTS = 5;
-// The whole college can share one address, so these are generous.
-const REQUESTS_PER_IP = 200;
-const VERIFIES_PER_IP = 500;
 // The row of institution_config that holds the page's on/off switch.
 const SWITCH_ID = 'signup';
 const LIMIT_REACHED =
   'Today’s limit for new accounts is reached. Try again tomorrow.';
+const ADDRESS_SHARE_USED =
+  'This network has used its share of today’s new accounts. Use mobile data, or try again tomorrow.';
 // What to do next, by the reason the Google script gives.
 const NOT_SENT: Record<string, string> = {
   MAIL_LIMIT_REACHED: LIMIT_REACHED,
   BUSY: 'Many people are signing up right now. Try again in a minute.',
 };
+// Reasons that mean no email left. After any other, it may have been sent.
+const SURELY_NOT_SENT = ['BUSY', 'MAIL_LIMIT_REACHED', 'UNAUTHORIZED'];
 const TRANSACTION = { timeout: 20000, maxWait: 10000 };
 // The Super Admin adds the Principal; nobody signs up as one.
 const NOT_OFFERED = ['Principal'];
@@ -256,7 +264,7 @@ export function createSignupService(
                 max: REQUESTS_PER_IP,
                 window: HOUR,
                 cooldown: 0,
-                message: 'Too many attempts. Try again in an hour.',
+                message: NETWORK_BUSY,
               },
             ],
             now,
@@ -268,6 +276,9 @@ export function createSignupService(
       const id = randomUUID();
       const code = randomInt(1000000).toString().padStart(6, '0');
       const passwordHash = await hashPassword(input.password);
+      const shares = dailyShares(env.PASSWORD_RESET_DAILY_LIMIT);
+      const totalKey = `signup-global:${now.toISOString().slice(0, 10)}`;
+      const addressKey = addressDayKey(ip, secret, now);
       await prisma.$transaction(async (tx) => {
         await reserve(
           tx,
@@ -279,11 +290,19 @@ export function createSignupService(
               cooldown: RESEND_AFTER_MS,
             },
             {
-              key: 'signup-global',
-              max: env.PASSWORD_RESET_DAILY_LIMIT,
+              key: totalKey,
+              max: shares.signup,
               window: 24 * HOUR,
               cooldown: 0,
               message: LIMIT_REACHED,
+            },
+            // Sorts after the total, so a full day is what people hear first.
+            {
+              key: addressKey,
+              max: shares.addressSignup,
+              window: 24 * HOUR,
+              cooldown: 0,
+              message: ADDRESS_SHARE_USED,
             },
           ],
           now,
@@ -313,11 +332,23 @@ export function createSignupService(
         });
       } catch (error) {
         console.error('Sign-up code was not sent.', error);
-        await prisma.accountRequest.deleteMany({ where: { id } });
+        const reason =
+          error instanceof RelayMailError ? (error.reason ?? '') : '';
+        await prisma.$transaction(async (tx) => {
+          await tx.accountRequest.deleteMany({ where: { id } });
+          if (!SURELY_NOT_SENT.includes(reason)) return;
+          // Gives the day's counts back, in the order reserve() takes them. The
+          // count for this email stays, so repeated tries are still limited.
+          for (const key of [totalKey, addressKey])
+            await tx.passwordResetThrottle.updateMany({
+              where: { key, count: { gt: 0 } },
+              data: { count: { decrement: 1 } },
+            });
+        }, TRANSACTION);
         throw new HttpError(
           502,
           'EMAIL_FAILED',
-          (error instanceof RelayMailError && NOT_SENT[error.reason ?? '']) ||
+          NOT_SENT[reason] ||
             'We could not send the code. Check the email address and try again in a minute.',
         );
       }
@@ -343,7 +374,7 @@ export function createSignupService(
                 max: VERIFIES_PER_IP,
                 window: HOUR,
                 cooldown: 0,
-                message: 'Too many attempts. Try again in an hour.',
+                message: NETWORK_BUSY,
               },
             ],
             now,

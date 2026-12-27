@@ -2,7 +2,7 @@ import { campusDay } from '../../common/campus-time.js';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import type { AttendanceStatus } from '../../generated/prisma/enums.js';
 import { createAcademicCalendarRepository } from '../academic-calendar/academic-calendar.repository.js';
-import { createAcademicCalendarService } from '../academic-calendar/academic-calendar.service.js';
+import { cachedCalendar } from '../academic-calendar/cached-calendar.js';
 
 /** A day's status: a stored one, or "not punched yet" for today. */
 export type DayStatus = AttendanceStatus | 'NOT_PUNCHED';
@@ -54,22 +54,8 @@ export async function lockAttendance(
  * The academic calendar for dates between `from` and `to`. It is read once,
  * however many departments and ranges are asked for.
  */
-export async function loadCalendar(prisma: PrismaClient, from: Date, to: Date) {
-  const repository = createAcademicCalendarRepository(prisma);
-  const entries = await repository.findCalendarDaysByDateRange(from, to);
-  let patterns: ReturnType<typeof repository.getWeeklyWorkingPatterns>;
-  return createAcademicCalendarService({
-    ...repository,
-    findCalendarDaysByDateRange: async (_from, _to, options) =>
-      entries.filter(
-        (entry) =>
-          entry.departmentId === null ||
-          entry.departmentId === options?.departmentId,
-      ),
-    getWeeklyWorkingPatterns: () =>
-      (patterns ??= repository.getWeeklyWorkingPatterns()),
-  });
-}
+export const loadCalendar = (prisma: PrismaClient, from: Date, to: Date) =>
+  cachedCalendar(createAcademicCalendarRepository(prisma), from, to);
 
 /** The working dates between two dates for each person, by the calendar. */
 export async function loadWorkingDates(

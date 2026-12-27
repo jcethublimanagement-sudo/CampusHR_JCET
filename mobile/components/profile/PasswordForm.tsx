@@ -1,14 +1,13 @@
 import { passwordIsValid, passwordProblem } from '@campushr/password-policy';
 import { PasswordRequirements } from './PasswordRequirements';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Switch, Text, View } from 'react-native';
+import { AppState, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import {
   ApiError,
   changeOwnPassword,
   SessionKeptError,
 } from '../../lib/session';
-import { theme } from '../../lib/theme';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { styles } from './ProfileDetails';
@@ -19,9 +18,6 @@ export function PasswordForm() {
   const [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(false),
     [uncertain, setUncertain] = useState(false);
-  const [biometricEnabled, setBiometricEnabled] = useState(true);
-  const [sessionsNotice, setSessionsNotice] = useState('');
-  const [otherSignedOut, setOtherSignedOut] = useState(false);
   const guard = useRef(false),
     generation = useRef(0);
   const clear = useCallback(() => {
@@ -82,7 +78,7 @@ export function PasswordForm() {
       if (own === generation.current) {
         clear();
         setNotice(
-          'Password changed. Your other sessions have been signed out.',
+          'Password changed. You have been signed out on your other devices.',
         );
       }
     } catch (error) {
@@ -109,8 +105,12 @@ export function PasswordForm() {
         Change password
       </Text>
       <Text style={styles.text}>
-        Use lowercase, uppercase, a number and a special symbol. Your current
-        session stays signed in.
+        Use lowercase, uppercase, a number and a special symbol.
+      </Text>
+      <Text style={styles.text}>
+        Changing your password signs you out on your other devices. You stay
+        signed in on this one. Do this if you lose a phone or leave another
+        computer signed in.
       </Text>
       <Input
         autoComplete="current-password"
@@ -181,105 +181,6 @@ export function PasswordForm() {
           Clear password form
         </Button>
       )}
-
-      <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.groupLabel}>
-          Device authentication
-        </Text>
-        <View style={styles.recordGroup}>
-          <View
-            style={[
-              styles.recordRow,
-              styles.divider,
-              {
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              },
-            ]}
-          >
-            <View style={{ flex: 1, paddingRight: theme.spacing.md, gap: 2 }}>
-              <Text style={styles.body}>Biometric login</Text>
-              <Text style={styles.groupLabel}>
-                Unlock CampusHR with Face ID / Touch ID
-              </Text>
-            </View>
-            <Switch
-              accessibilityLabel="Biometric login"
-              value={biometricEnabled}
-              onValueChange={setBiometricEnabled}
-              trackColor={{
-                false: theme.colors.border,
-                true: theme.colors.primary,
-              }}
-            />
-          </View>
-          <View style={styles.recordRow}>
-            <Text style={styles.groupLabel}>Last login</Text>
-            <Text style={styles.body}>
-              Today, 09:05 AM IST · JCET Campus Network
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.groupLabel}>
-          Active sessions
-        </Text>
-        <View style={styles.recordGroup}>
-          <View style={[styles.recordRow, !otherSignedOut && styles.divider]}>
-            <View
-              style={{
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <Text style={[styles.body, { fontWeight: '600' }]}>
-                This device · CampusHR Mobile
-              </Text>
-              <Text
-                style={{
-                  fontSize: theme.typography.caption,
-                  fontWeight: '600',
-                  color: theme.colors.mintInk,
-                }}
-              >
-                Current
-              </Text>
-            </View>
-            <Text style={styles.groupLabel}>
-              Hubballi, KA · Active right now
-            </Text>
-          </View>
-          {!otherSignedOut && (
-            <View style={styles.recordRow}>
-              <Text style={styles.body}>Desktop Web · Chrome on macOS</Text>
-              <Text style={styles.groupLabel}>
-                JCET CSE Department Lab · Yesterday, 04:40 PM
-              </Text>
-            </View>
-          )}
-        </View>
-        {!!sessionsNotice && (
-          <Text accessibilityLiveRegion="polite" style={styles.text}>
-            {sessionsNotice}
-          </Text>
-        )}
-        <Button
-          variant="outline"
-          disabled={otherSignedOut}
-          onPress={() => {
-            setOtherSignedOut(true);
-            setSessionsNotice(
-              'Signed out of all other devices. Your current mobile session remains active.',
-            );
-          }}
-        >
-          {otherSignedOut ? 'Other devices signed out' : 'Sign out all devices'}
-        </Button>
-      </View>
     </View>
   );
 }

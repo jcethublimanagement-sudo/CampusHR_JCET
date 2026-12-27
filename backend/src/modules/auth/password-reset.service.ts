@@ -16,8 +16,40 @@ import { sendResetMail, sendResendResetMail } from './password-reset.mail.js';
 
 const TTL = 600000;
 const HOUR = 3600000;
+// An hour, here and for sign-up. The whole college can share one address, so
+// these are generous.
+export const REQUESTS_PER_IP = 200;
+export const VERIFIES_PER_IP = 500;
+export const NETWORK_BUSY =
+  'Too many attempts from this network. Try again in an hour, or use mobile data.';
 // The largest count the database column holds.
 const NO_LIMIT = 2 ** 31 - 1;
+
+/**
+ * How much of the day's email limit each part may use. One internet address
+ * shares one count between sign-up and password reset: sign-up may take it to
+ * 80%, so a network that used its sign-ups can still reset passwords, and reset
+ * to 90%, so one address never takes the last tenth. All sign-ups together stop
+ * at 90%. A tenth is rounded up for an address, and each share is at least one,
+ * so a limit of 1 or 2 has no room to keep anything back.
+ * ponytail: someone with several addresses can still use up the day; add a
+ * CAPTCHA if that happens.
+ */
+export function dailyShares(limit: number) {
+  const tenth = Math.ceil(limit / 10);
+  return {
+    addressSignup: Math.max(1, limit - 2 * tenth),
+    addressReset: Math.max(1, limit - tenth),
+    signup: limit - Math.floor(limit / 10),
+  };
+}
+/**
+ * One address's emails today, from sign-up and password reset together. Both
+ * must pass JWT_ACCESS_SECRET, or they would count separately. The Google
+ * script counts by UTC day too, so an address cannot carry its share over.
+ */
+export const addressDayKey = (ip: string, secret: string, now: Date) =>
+  `today-ip:${now.toISOString().slice(0, 10)}:${resetKey('ip', ip, secret)}`;
 const invalid = () =>
   new HttpError(
     400,
@@ -78,7 +110,7 @@ export async function reserve(
       );
   }
 }
-/** Counts one reset email against the day's limit; false when it is used up. */
+/** Counts one reset email against a daily limit; false when it is used up. */
 async function hasMailLeft(
   tx: Prisma.TransactionClient,
   bucket: { key: string; max: number },
@@ -89,7 +121,9 @@ async function hasMailLeft(
     return true;
   } catch (error) {
     if (!(error instanceof HttpError && error.status === 429)) throw error;
-    console.warn('Today’s limit for password-reset emails is reached.');
+    console.warn(
+      `Today’s limit for password-reset emails is reached (${bucket.key.split(':')[0]}).`,
+    );
     return false;
   }
 }
@@ -139,9 +173,10 @@ export function createPasswordResetService(
               },
               {
                 key: 'request-ip:' + resetKey('ip', ip, secret),
-                max: 30,
+                max: REQUESTS_PER_IP,
                 window: HOUR,
                 cooldown: 0,
+                message: NETWORK_BUSY,
               },
             ],
             now,
@@ -154,14 +189,32 @@ export function createPasswordResetService(
           // Made-up emails count in a bucket that never fills, so they cannot
           // use up the day. The reply and the queries are the same either way,
           // so neither tells who has an account.
-          const hasMail = await hasMailLeft(
+          const uncounted = { key: 'global-unknown', max: NO_LIMIT };
+          const { addressReset } = dailyShares(env.PASSWORD_RESET_DAILY_LIMIT);
+          const hasShare = await hasMailLeft(
             tx,
             isActive
-              ? { key: 'global-request', max: env.PASSWORD_RESET_DAILY_LIMIT }
-              : { key: 'global-unknown', max: NO_LIMIT },
+              ? {
+                  key: addressDayKey(ip, env.JWT_ACCESS_SECRET || secret, now),
+                  max: addressReset,
+                }
+              : uncounted,
             now,
           );
-          const active = isActive && hasMail ? user : null;
+          // An address past its share must not use up the total either.
+          const hasMail = await hasMailLeft(
+            tx,
+            isActive && hasShare
+              ? {
+                  // The same UTC day as the share, or an address could spend
+                  // two shares of one total around midnight.
+                  key: `global-request:${now.toISOString().slice(0, 10)}`,
+                  max: env.PASSWORD_RESET_DAILY_LIMIT,
+                }
+              : uncounted,
+            now,
+          );
+          const active = isActive && hasShare && hasMail ? user : null;
           const mail: ResetMail = {
             action: 'password-reset',
             requestId: id,
@@ -207,9 +260,10 @@ export function createPasswordResetService(
             [
               {
                 key: 'verify-ip:' + resetKey('ip', ip, secret),
-                max: 50,
+                max: VERIFIES_PER_IP,
                 window: HOUR,
                 cooldown: 0,
+                message: NETWORK_BUSY,
               },
             ],
             now,

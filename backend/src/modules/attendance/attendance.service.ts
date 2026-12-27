@@ -26,6 +26,7 @@ import type {
   ReviewCorrectionInput,
 } from './attendance.schema.js';
 import { campusDay, campusTime } from '../../common/campus-time.js';
+import type { FirstHalfLeaveLookup } from './first-half-leave.js';
 
 export interface AttendanceListResult {
   data: AttendanceDay[];
@@ -153,6 +154,8 @@ const startOfDate = campusDay;
 const HOUR_MS = 60 * 60_000;
 // People often scan twice on arrival; a second scan this soon is not leaving.
 const REPEAT_SCAN_MS = 5 * 60_000;
+// The first half of the day ends at lunch, as in substitution.rules.ts.
+const AFTERNOON_FROM = '13:00';
 
 const isOfficialDay = (status?: string) =>
   status === 'ON_DUTY' || status === 'ON_LEAVE';
@@ -193,14 +196,19 @@ function statusFor(
   checkIn: Date,
   checkOut: Date | null,
   settings: AttendanceSettingsData,
+  /** Approved leave in the first half: work starts in the afternoon. */
+  onFirstHalfLeave: boolean,
 ) {
   if (
     checkOut &&
     checkOut.getTime() - checkIn.getTime() < settings.halfDayHours * HOUR_MS
   )
     return 'HALF_DAY';
-  return checkIn >
-    campusTime(date, settings.workDayStart, settings.gracePeriodMinutes)
+  const start =
+    onFirstHalfLeave && settings.workDayStart < AFTERNOON_FROM
+      ? AFTERNOON_FROM
+      : settings.workDayStart;
+  return checkIn > campusTime(date, start, settings.gracePeriodMinutes)
     ? 'LATE'
     : 'PRESENT';
 }
@@ -221,6 +229,7 @@ function timeProblem(date: Date, checkIn: Date | null, checkOut: Date | null) {
 export function createAttendanceService(
   repo: AttendanceRepository,
   notifier?: Notifier,
+  findFirstHalfLeave: FirstHalfLeaveLookup = async () => new Set(),
 ): AttendanceService {
   /** Active employees for the codes, by upper-case code. */
   async function employeesByCode(codes: string[]) {
@@ -272,60 +281,60 @@ export function createAttendanceService(
           'Attendance day changed. Refresh before punching.',
         );
       const settings = await repo.getSettings();
+      const day = { employeeId: access.employeeId, date: today };
+      const onFirstHalfLeave = (await findFirstHalfLeave([day])).has(
+        dayKey(day),
+      );
 
-      return repo.punch(
-        { employeeId: access.employeeId, date: today },
-        (existing) => {
-          if (
-            input.action === 'CHECK_IN' &&
-            (existing?.checkIn || existing?.checkOut)
-          )
-            throw new HttpError(
-              409,
-              'PUNCH_CHANGED',
-              'Check-in is already recorded. Refresh attendance.',
-            );
-          if (
-            input.action === 'CHECK_OUT' &&
-            (!existing?.checkIn || existing.checkOut)
-          )
-            throw new HttpError(
-              409,
-              'PUNCH_CHANGED',
-              'Check-out is unavailable or already recorded. Refresh attendance.',
-            );
-          const notes = input.notes ?? existing?.notes ?? null;
-          if (!existing?.checkIn) {
-            // First punch of the day: Check-In
-            return {
-              checkIn: now,
-              checkOut: existing?.checkOut ?? null,
-              status:
-                existing && isOfficialDay(existing.status)
-                  ? existing.status
-                  : statusFor(today, now, null, settings),
-              source: input.source,
-              notes,
-            };
-          }
-
-          // Subsequent punch of the day: Check-Out
-          const diffHours =
-            (now.getTime() - existing.checkIn.getTime()) / HOUR_MS;
+      return repo.punch(day, (existing) => {
+        if (
+          input.action === 'CHECK_IN' &&
+          (existing?.checkIn || existing?.checkOut)
+        )
+          throw new HttpError(
+            409,
+            'PUNCH_CHANGED',
+            'Check-in is already recorded. Refresh attendance.',
+          );
+        if (
+          input.action === 'CHECK_OUT' &&
+          (!existing?.checkIn || existing.checkOut)
+        )
+          throw new HttpError(
+            409,
+            'PUNCH_CHANGED',
+            'Check-out is unavailable or already recorded. Refresh attendance.',
+          );
+        const notes = input.notes ?? existing?.notes ?? null;
+        if (!existing?.checkIn) {
+          // First punch of the day: Check-In
           return {
-            checkIn: existing.checkIn,
-            checkOut: now,
+            checkIn: now,
+            checkOut: existing?.checkOut ?? null,
             status:
-              diffHours < settings.halfDayHours &&
-              !isOfficialDay(existing.status)
-                ? 'HALF_DAY'
-                : existing.status,
-            // A day HR entered stays theirs, so machine data cannot replace it.
-            source: existing.source === 'MANUAL' ? 'MANUAL' : input.source,
+              existing && isOfficialDay(existing.status)
+                ? existing.status
+                : statusFor(today, now, null, settings, onFirstHalfLeave),
+            source: input.source,
             notes,
           };
-        },
-      );
+        }
+
+        // Subsequent punch of the day: Check-Out
+        const diffHours =
+          (now.getTime() - existing.checkIn.getTime()) / HOUR_MS;
+        return {
+          checkIn: existing.checkIn,
+          checkOut: now,
+          status:
+            diffHours < settings.halfDayHours && !isOfficialDay(existing.status)
+              ? 'HALF_DAY'
+              : existing.status,
+          // A day HR entered stays theirs, so machine data cannot replace it.
+          source: existing.source === 'MANUAL' ? 'MANUAL' : input.source,
+          notes,
+        };
+      });
     },
 
     async today(access: Access) {
@@ -772,6 +781,7 @@ export function createAttendanceService(
         : `Biometric terminal ${deviceId}`;
       let skippedCount = 0;
       const datesAffected = new Set<string>();
+      const firstHalfLeave = await findFirstHalfLeave([...groups.values()]);
       const recordsCreatedOrUpdated = await repo.saveMachineDays(
         [...groups.values()],
         (existing) =>
@@ -791,6 +801,7 @@ export function createAttendanceService(
               merged.checkIn,
               merged.checkOut,
               settings,
+              firstHalfLeave.has(key),
             );
             return [{ employeeId, date, ...merged, status, notes }];
           }),
@@ -819,6 +830,14 @@ export function createAttendanceService(
         payload.rows.map((row) => row.employeeCode.trim()),
       );
       const settings = await repo.getSettings();
+      const firstHalfLeave = await findFirstHalfLeave(
+        payload.rows.flatMap((row) => {
+          const employee = employees.get(row.employeeCode.trim().toUpperCase());
+          return employee
+            ? [{ employeeId: employee.id, date: startOfDate(row.date) }]
+            : [];
+        }),
+      );
       const unmatched = new Set<string>();
       // A person's day listed twice keeps its last row.
       const byDay = new Map<string, MachineDay>();
@@ -870,7 +889,13 @@ export function createAttendanceService(
           status:
             row.status ??
             (checkIn
-              ? statusFor(date, checkIn, checkOut, settings)
+              ? statusFor(
+                  date,
+                  checkIn,
+                  checkOut,
+                  settings,
+                  firstHalfLeave.has(dayKey({ employeeId: employee.id, date })),
+                )
               : 'PRESENT'),
           notes:
             row.notes ||
@@ -895,7 +920,13 @@ export function createAttendanceService(
         const merged = firstAndLast([...punches, ...times]);
         const status = sameTimes(day, merged)
           ? day.status
-          : statusFor(day.date, merged.checkIn, merged.checkOut, settings);
+          : statusFor(
+              day.date,
+              merged.checkIn,
+              merged.checkOut,
+              settings,
+              firstHalfLeave.has(key),
+            );
         return sameTimes(known, merged) && known?.status === status
           ? []
           : [{ ...day, ...merged, status }];

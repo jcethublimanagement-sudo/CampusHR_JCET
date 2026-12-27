@@ -21,7 +21,7 @@ Optional. Leave out what you don't use; most of them refuse an empty value.
 | `CRON_SECRET`                                               | 16+ characters. Without it the daily job does not run: no HR reminders, no leave-policy copy, no clean-up |
 | `RESEND_API_KEY`, `RESEND_FROM`                             | Email: reset codes, sign-up codes, alerts and password change notices                                    |
 | `PASSWORD_RESET_ENABLED`                                    | On by itself when `RESEND_API_KEY` is set; `false` turns it off                                          |
-| `PASSWORD_RESET_DAILY_LIMIT`                                | Reset emails a day, and separately new sign-ups a day (80)                                               |
+| `PASSWORD_RESET_DAILY_LIMIT`                                | Reset emails a day (80). Sign-ups may use 90% of it in all and 80% from one network, resets 90% from one |
 | `PASSWORD_RESET_SCRIPT_URL`, `PASSWORD_RESET_SCRIPT_SECRET` | Gmail script for reset and sign-up codes while `RESEND_API_KEY` is not set                               |
 | `SIGNUP_ENABLED`                                            | `false` closes the Create account page; otherwise it is open when `RESEND_API_KEY` or the script is set  |
 | `ESSL_ALLOWED_SNS`                                          | Serial numbers of the eSSL machines, separated by commas                                                 |

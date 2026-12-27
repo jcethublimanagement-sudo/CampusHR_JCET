@@ -6,13 +6,15 @@ import type { AcademicCalendarService } from '../academic-calendar/academic-cale
 import type { EntryRecord } from '../timetable/timetable.repository.js';
 import { toEntryDto } from '../timetable/timetable.service.js';
 import { weeklyHours } from '../workload/workload.calc.js';
-import type {
-  CoverageRecord,
-  LeaveRecord,
-  StaffRecord,
-  SubstitutionRepository,
+import {
+  alreadyCovered,
+  type CoverageRecord,
+  type LeaveRecord,
+  type StaffRecord,
+  type SubstitutionRepository,
 } from './substitution.repository.js';
 import type { SwappedClass } from './class-swaps.js';
+import type { LostClass } from './lost-cover.js';
 import {
   inHalf,
   isoDate,
@@ -51,6 +53,40 @@ const slotText = (
   date: string,
 ) =>
   `${entry.department.code} ${entry.semester}${entry.section}${entry.batch ? ` (${entry.batch})` : ''} · ${date} · ${entry.startPeriod === entry.endPeriod ? `period ${entry.startPeriod}` : `periods ${entry.startPeriod}–${entry.endPeriod}`}`;
+// ponytail: the alert names this many classes; the page lists them all.
+const ALERT_CLASSES = 5;
+
+/** Tells an HOD that classes lost their substitute. Never the type of leave. */
+export function lostCoverAlert(
+  name: string,
+  classes: LostClass[],
+  away: 'on leave' | 'on official duty' = 'on leave',
+) {
+  const isOne = classes.length === 1;
+  const more = classes.length - ALERT_CLASSES;
+  const listed = classes
+    .slice(0, ALERT_CLASSES)
+    .map(({ entry, date }) => slotText(entry, isoDate(date)))
+    .join('; ');
+  return {
+    kind: 'substitution.cover_lost',
+    title: isOne
+      ? '1 class needs a new substitute'
+      : `${classes.length} classes need a new substitute`,
+    body: `${name} is ${away} and cannot cover ${isOne ? 'this class' : 'these classes'}: ${listed}${more > 0 ? `; and ${more} more` : ''}.`,
+    link: '/substitution',
+  };
+}
+
+const removedAlert = (
+  entry: Parameters<typeof slotText>[0] & { subject: { name: string } },
+  date: string,
+) => ({
+  kind: 'substitution.removed',
+  title: `You are no longer covering ${entry.subject.name}`,
+  body: `${slotText(entry, date)}. You do not need to take this class.`,
+  link: '/substitution',
+});
 // ponytail: top 25 candidates; enough to choose from in one department.
 const CANDIDATE_LIMIT = 25;
 // Later than any swap, so "from today on" has no end.
@@ -442,7 +478,7 @@ export function createSubstitutionService(
         }
       }
       try {
-        const created = await repo.create(
+        const { created, replaced } = await repo.create(
           {
             leaveRequestId: leave.id,
             timetableEntryId: entry.id,
@@ -464,14 +500,16 @@ export function createSubstitutionService(
             link: '/substitution',
           });
         }
+        if (replaced && toDate(input.date) >= campusDay()) {
+          await notifier.notifyEmployee(
+            replaced.id,
+            removedAlert(entry, input.date),
+          );
+        }
         return toCoverageDto(created);
       } catch (error) {
         if ((error as { code?: string }).code === 'P2002') {
-          throw new HttpError(
-            409,
-            'ALREADY_COVERED',
-            'This class is already covered. Refresh to see how.',
-          );
+          throw alreadyCovered();
         }
         throw error;
       }
@@ -494,12 +532,10 @@ export function createSubstitutionService(
         ip,
       });
       if (coverage.substitute && coverage.date >= campusDay()) {
-        await notifier.notifyEmployee(coverage.substitute.id, {
-          kind: 'substitution.removed',
-          title: `You are no longer covering ${coverage.timetableEntry.subject.name}`,
-          body: `${slotText(coverage.timetableEntry, isoDate(coverage.date))}. You do not need to take this class.`,
-          link: '/substitution',
-        });
+        await notifier.notifyEmployee(
+          coverage.substitute.id,
+          removedAlert(coverage.timetableEntry, isoDate(coverage.date)),
+        );
       }
     },
 

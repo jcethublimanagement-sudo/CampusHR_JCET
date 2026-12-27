@@ -528,6 +528,9 @@ function createFakeLeaveRepository(): LeaveRepository & {
       }
       return null;
     },
+    async onDutyDays() {
+      return [];
+    },
     async taken(empId: string) {
       return takenRecords.filter((t) => t.employeeId === empId);
     },

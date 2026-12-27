@@ -21,6 +21,8 @@ import type {
   OnDutyRecord,
   OnDutyRepository,
 } from './on-duty.repository.js';
+import { coverDuring, type LostClass } from '../substitution/lost-cover.js';
+import { lostCoverAlert } from '../substitution/substitution.service.js';
 import { isWriteConflict } from '../../common/write-conflict.js';
 import {
   assertNoOtherRecord,
@@ -232,6 +234,7 @@ export function createOnDutyService(
     audit: Parameters<OnDutyRepository['transition']>[3],
     attendance?: Parameters<OnDutyRepository['transition']>[4],
   ) {
+    let lostClasses: LostClass[] = [];
     const updated = await repo.transition(
       request.id,
       request.status,
@@ -241,14 +244,20 @@ export function createOnDutyService(
       data.status === 'RECOMMENDED' || data.status === 'APPROVED'
         ? {
             employeeId: request.employeeId,
-            run: (tx) =>
-              assertNoOtherRecord(
+            run: async (tx) => {
+              await assertNoOtherRecord(
                 tx,
                 request.employeeId,
                 'leave',
                 { start: request.startDate, end: request.endDate },
                 'This person also has',
-              ),
+              );
+              if (data.status === 'APPROVED')
+                lostClasses = await coverDuring(tx, {
+                  ...request,
+                  halfDay: null,
+                });
+            },
           }
         : undefined,
     );
@@ -257,6 +266,22 @@ export function createOnDutyService(
         409,
         'CONFLICT',
         'This On-Duty request has changed. Refresh and try again.',
+      );
+    }
+    // Classes this person was covering need someone else.
+    for (const departmentId of new Set(
+      lostClasses.map(({ entry }) => entry.departmentId),
+    )) {
+      await notifier?.notifyRole(
+        'HOD',
+        departmentId,
+        lostCoverAlert(
+          `${request.employee.firstName} ${request.employee.lastName}`,
+          lostClasses.filter(
+            ({ entry }) => entry.departmentId === departmentId,
+          ),
+          'on official duty',
+        ),
       );
     }
     return updated;

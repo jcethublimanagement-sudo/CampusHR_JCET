@@ -3,6 +3,7 @@ import { LoadingRows } from '@/components/shared/LoadingRows';
 import { MetricCard } from '@/components/shared/MetricCard';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
+import { Pager } from '@/components/shared/Pager';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { WorkflowDialog } from '@/components/shared/WorkflowDialog';
 import { Badge } from '@/components/ui/badge';
@@ -51,6 +52,7 @@ const CATEGORIES = [
   { key: 'OTHER', label: 'General / Other' },
 ];
 const FACULTY_PAGE_SIZE = 100;
+const WORK_PAGE_SIZE = 50;
 type WorkView = 'assigned-to-me' | 'assigned-by-me';
 
 /** End of the college day, three days from today. */
@@ -83,20 +85,39 @@ export default function WorkAssignmentsPage() {
     (chosenView === 'assigned-by-me' && canAssign)
       ? chosenView
       : fallbackView;
-  const setActiveView = (view: WorkView) =>
+  // A new link or view starts again from the first page.
+  const [paging, setPaging] = useState({ page: 1, activeView, linkedId });
+  const page =
+    paging.activeView === activeView && paging.linkedId === linkedId
+      ? paging.page
+      : 1;
+  const setPage = (next: number) =>
+    setPaging({ page: next, activeView, linkedId });
+  const setActiveView = (view: WorkView) => {
     setSearchParams({ view }, { replace: true });
+    setPaging({ page: 1, activeView: view, linkedId: null });
+  };
 
   const queryClient = useQueryClient();
   const work = useQuery({
-    queryKey: ['work-assignments', activeView],
-    queryFn: () => fetchWorkAssignments({ view: activeView, pageSize: 50 }),
+    queryKey: ['work-assignments', activeView, page],
+    queryFn: () =>
+      fetchWorkAssignments({
+        view: activeView,
+        page,
+        pageSize: WORK_PAGE_SIZE,
+      }),
+    // Turning a page keeps the old one until the new one is here; changing
+    // the view does not.
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === activeView ? previous : undefined,
     // The linked assignment decides the view.
     enabled: !linkedId || !linked.isPending,
   });
   const listed = work.data?.data ?? [];
-  // The linked assignment is always shown, even beyond the first 50.
+  // The linked assignment opens the first page, wherever it is in the list.
   const assignments =
-    linkedId && linked.data
+    page === 1 && linkedId && linked.data
       ? [linked.data, ...listed.filter(({ id }) => id !== linkedId)]
       : listed;
   const metrics = work.data?.metrics;
@@ -590,6 +611,15 @@ export default function WorkAssignmentsPage() {
               </div>
             ))}
           </div>
+        )}
+        {work.data && (
+          <Pager
+            page={page}
+            totalPages={Math.ceil(work.data.total / WORK_PAGE_SIZE)}
+            total={work.data.total}
+            noun="assignments"
+            onPageChange={setPage}
+          />
         )}
 
         {/* Assign Work Modal */}

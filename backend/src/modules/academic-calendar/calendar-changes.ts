@@ -238,6 +238,7 @@ export function createCalendarChanges(repository: AcademicCalendarRepository) {
           resourceId: saved.id,
           after: entry,
         });
+        await repo.recountLeave([toDay(entry.date)], actor(access, ip));
         return saved;
       });
     },
@@ -296,6 +297,10 @@ export function createCalendarChanges(repository: AcademicCalendarRepository) {
           resourceId: ids[0]!,
           after: { startDate, endDate, ...details },
         });
+        await repo.recountLeave(
+          entries.map(({ date }) => toDay(date)),
+          actor(access, ip),
+        );
         return { count: ids.length };
       });
     },
@@ -361,6 +366,10 @@ export function createCalendarChanges(repository: AcademicCalendarRepository) {
           resourceId: 'bulk',
           after: { dayType, rows },
         });
+        await repo.recountLeave(
+          entries.map(({ date }) => toDay(date)),
+          actor(access, ip),
+        );
         return { dryRun, savedCount: ids.length, results };
       });
     },
@@ -440,6 +449,19 @@ export function createCalendarChanges(repository: AcademicCalendarRepository) {
           before,
           after: saved,
         });
+        // A new title or description changes nobody's leave.
+        const isMoved =
+          entry.date !== isoDay(before.date) ||
+          entry.dayType !== before.dayType ||
+          entry.isWorkingDay !== before.isWorkingDay ||
+          entry.departmentId !== before.departmentId ||
+          entry.appliesToEmployeeType !== before.appliesToEmployeeType;
+        if (isMoved) {
+          await repo.recountLeave(
+            [before.date, toDay(entry.date)],
+            actor(access, ip),
+          );
+        }
         return saved;
       });
     },
@@ -460,6 +482,7 @@ export function createCalendarChanges(repository: AcademicCalendarRepository) {
           resourceId: id,
           before,
         });
+        await repo.recountLeave([before.date], actor(access, ip));
         return before;
       });
     },
@@ -481,6 +504,10 @@ export function createCalendarChanges(repository: AcademicCalendarRepository) {
           resourceId: id,
           before: { ...before, ...period },
         });
+        await repo.recountLeave(
+          eachDay(toDay(period.startDate), toDay(period.endDate)),
+          actor(access, ip),
+        );
         return period;
       });
     },

@@ -208,9 +208,6 @@ export function StaffHome() {
           >
             Apply / View Leave
           </Button>
-          <Button variant="outline" onPress={() => router.push('/on-duty')}>
-            Official On-Duty
-          </Button>
           <Button
             variant="outline"
             onPress={() => router.push('/work-assignments')}

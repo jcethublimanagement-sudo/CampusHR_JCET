@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { apiRequest } from '@/services/api';
+import {
+  listEmployees,
+  type Employee,
+} from '@/features/employees/api/employees';
 
 export const ATTENDANCE_STATUS_MAP = {
   PRESENT: 'Present',
@@ -329,4 +333,21 @@ export async function getBiometricStats(): Promise<BiometricStatsResult> {
 export async function getBiometricDevices(): Promise<BiometricDevice[]> {
   const res = await apiRequest('/attendance/biometric/devices');
   return (res as { data: BiometricDevice[] }).data;
+}
+
+const STAFF_PAGE_SIZE = 100;
+
+/** Active staff whose record has no machine ID, by name. */
+export async function getStaffWithoutMachineId(): Promise<Employee[]> {
+  const staff: Employee[] = [];
+  for (let page = 1; ; page++) {
+    const { data, meta } = await listEmployees({
+      status: 'ACTIVE',
+      page,
+      pageSize: STAFF_PAGE_SIZE,
+    });
+    staff.push(...data);
+    if (data.length === 0 || page * STAFF_PAGE_SIZE >= meta.total) break;
+  }
+  return staff.filter(({ biometricPin }) => !biometricPin?.trim());
 }

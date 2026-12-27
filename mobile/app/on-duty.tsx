@@ -18,7 +18,7 @@ import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { attendanceDay } from '../lib/attendance-api';
 import { useAuth } from '../lib/auth-context';
 import { Alert, confirmAction } from '../lib/dialogs';
-import { canDecideRequests } from '../lib/roles';
+import { canDecideRequests, isNonTeachingStaff } from '../lib/roles';
 import {
   applyOnDuty,
   cancelOnDuty,
@@ -83,6 +83,8 @@ export default function OnDutyScreen() {
   const focusId =
     linkedRequestId && UUID_RE.test(linkedRequestId) ? linkedRequestId : null;
   const canApply = !!user?.employeeId && canReadHome(user, 'on_duty.apply');
+  // The server refuses On-Duty for non-teaching staff; they use comp off.
+  const canStart = canApply && !isNonTeachingStaff(user);
   const isApprover = canDecideRequests(user);
 
   const [activeTab, setActiveTab] = useState<ViewFilter>(
@@ -124,7 +126,7 @@ export default function OnDutyScreen() {
 
   // Modals
   const [showApplyModal, setShowApplyModal] = useState(
-    canApply && apply === '1',
+    canStart && apply === '1',
   );
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [showCertModal, setShowCertModal] = useState(false);
@@ -390,7 +392,13 @@ export default function OnDutyScreen() {
         </View>
 
         {/* Action Button: Apply */}
-        {canApply && (
+        {canApply && !canStart && (
+          <Text style={styles.applyNote}>
+            On-Duty is for teaching staff. Non-teaching staff can use
+            compensatory off.
+          </Text>
+        )}
+        {canStart && (
           <Pressable
             accessibilityRole="button"
             style={styles.applyButton}
@@ -558,7 +566,7 @@ export default function OnDutyScreen() {
                       </Pressable>
                     )}
 
-                    {isOwn && r.status === 'PENDING' && (
+                    {isOwn && ['PENDING', 'RECOMMENDED'].includes(r.status) && (
                       <Pressable
                         style={styles.cancelBtn}
                         onPress={() => handleCancel(r.id)}
@@ -969,6 +977,12 @@ const createStyles = () =>
       borderRadius: 12,
       paddingVertical: 12,
       alignItems: 'center',
+      marginBottom: theme.spacing.lg,
+    },
+    applyNote: {
+      color: theme.colors.foreground,
+      fontFamily: theme.typography.bodyFamily,
+      fontSize: theme.typography.secondary,
       marginBottom: theme.spacing.lg,
     },
     applyButtonText: {

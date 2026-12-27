@@ -19,6 +19,7 @@ import {
   assertSwapFree,
   swapPartiesSelect,
 } from './class-swaps.js';
+import { lostCover } from './lost-cover.js';
 import { weekdayOf } from './substitution.rules.js';
 
 const access = (res: Response) => res.locals.access as Access;
@@ -185,6 +186,7 @@ export function createSubstitutionV2Router(
                 date: { gte: since },
               },
               select: {
+                id: true,
                 substituteId: true,
                 date: true,
                 timetableEntry: {
@@ -193,13 +195,14 @@ export function createSubstitutionV2Router(
               },
             })
           : [];
+      const lost = await lostCover(prisma, subs);
 
       const stats = new Map<
         string,
         { count: number; periods: number; lastDate: Date | null }
       >();
       for (const s of subs) {
-        if (!s.substituteId) continue;
+        if (!s.substituteId || lost.has(s.id)) continue;
         const cur = stats.get(s.substituteId) ?? {
           count: 0,
           periods: 0,

@@ -80,12 +80,6 @@ test('approved leave and classes preserve real lab periods, date and scope; malf
     {
       entry: { ...slot.entry, department: { ...slot.entry.department, id: 2 } },
     },
-    {
-      entry: {
-        ...slot.entry,
-        faculty: { ...slot.entry.faculty, id: user.employeeId },
-      },
-    },
     { entry: { ...slot.entry, day: slot.entry.day === 'MON' ? 'TUE' : 'MON' } },
   ]) {
     handler = async () =>
@@ -102,6 +96,23 @@ test('approved leave and classes preserve real lab periods, date and scope; malf
       data: { leave: { ...leave, id: user.id }, classes: [slot] },
     });
   await assert.rejects(api.getCoverageClasses(user, 'real', leave.id));
+});
+test('a class taken over in a swap is listed under its usual teacher, and swap cover keeps its marker', async () => {
+  const takenOver = {
+    ...slot,
+    entry: {
+      ...slot.entry,
+      faculty: { ...slot.entry.faculty, id: user.employeeId },
+    },
+  };
+  const givenAway = { ...slot, coverage: { ...coverage, swap: true } };
+  handler = async () =>
+    globalThis.Response.json({
+      data: { leave, classes: [slot, takenOver, givenAway] },
+    });
+  const { classes } = await api.getCoverageClasses(user, 'real', leave.id);
+  assert.equal(classes.length, 3);
+  assert.equal(classes[2].coverage.swap, true);
 });
 test('leave counts and date filter are checked without inventing coverage', async () => {
   handler = async () =>
