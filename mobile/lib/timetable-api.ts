@@ -40,6 +40,7 @@ export interface TimetableEntryDto {
   endPeriod: number;
   dutyDate?: string;
   isSubstitute?: boolean;
+  isSwap?: boolean;
   substituteNote?: string;
 }
 

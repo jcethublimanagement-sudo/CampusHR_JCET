@@ -199,13 +199,15 @@ export function TimetableGrid({
                                     variant="outline"
                                     className="h-5 border-emerald-600/30 bg-emerald-500/15 px-1.5 text-[10px] text-positive-ink"
                                   >
-                                    Covering · {duty.date}
+                                    {duty.swap ? 'Swap' : 'Covering'} ·{' '}
+                                    {duty.date}
                                   </Badge>
                                 </span>
                                 <span className="line-clamp-1 text-xs text-foreground">
                                   {duty.entry.department.code}{' '}
                                   {duty.entry.semester}
-                                  {duty.entry.section} · for{' '}
+                                  {duty.entry.section} ·{' '}
+                                  {duty.swap ? 'swapped with' : 'for'}{' '}
                                   {duty.coveringFor.name}
                                 </span>
                                 <span className="text-xs text-muted-foreground">
@@ -217,7 +219,8 @@ export function TimetableGrid({
                                 key={duty.id}
                                 className="rounded-lg border border-dashed border-emerald-500/40 px-2 py-1 text-xs text-positive-ink"
                               >
-                                {duty.entry.subject.code} covering continues
+                                {duty.entry.subject.code}{' '}
+                                {duty.swap ? 'swap' : 'covering'} continues
                               </span>
                             ),
                           )}

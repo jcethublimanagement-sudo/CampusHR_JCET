@@ -432,6 +432,42 @@ describe('faculty and admins add classes (PostgreSQL)', () => {
     assert.equal(await alerts(principal), before);
     assert.equal((await review(hod, path, true)).status, 200);
 
+    // Each of the two sees the class they take and the one they gave away.
+    type Taken = {
+      date: string;
+      swap?: boolean;
+      entry: { id: string };
+      substitute: { id: string };
+      coveringFor: { id: string };
+    };
+    type Given = { entryId: string; date: string; takenBy: { id: string } };
+    for (const [who, own, other, others] of [
+      [asha, ashas, ravi, ravis],
+      [ravi, ravis, asha, ashas],
+    ] as const) {
+      const taken = (
+        (await t.request('GET', '/substitution/mine', who.token))
+          .data as Taken[]
+      ).filter((row) => row.entry.id === others);
+      assert.equal(taken.length, 1);
+      assert.equal(taken[0]!.swap, true);
+      assert.equal(taken[0]!.substitute.id, who.id);
+      assert.equal(taken[0]!.coveringFor.id, other.id);
+      const given = (
+        (await t.request('GET', '/substitution/mine/given', who.token))
+          .data as Given[]
+      ).filter((row) => row.takenBy.id === other.id);
+      assert.deepEqual(
+        given.map(({ entryId, date }) => ({ entryId, date })),
+        [{ entryId: own, date: taken[0]!.date }],
+      );
+    }
+    assert.deepEqual(
+      (await t.request('GET', '/substitution/mine/given', clerk.token)).data ??
+        [],
+      [],
+    );
+
     await t.prisma.classSwapRequest.deleteMany({
       where: { requesterEntryId: { in: [hods, ravis, ashas] } },
     });

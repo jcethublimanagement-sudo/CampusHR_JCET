@@ -23,7 +23,7 @@ export function MyCoverClasses() {
       <CardHeader>
         <SectionHeader
           title="Classes you are covering"
-          description="Substitute classes assigned to you by an HOD, from today."
+          description="Substitute classes from an HOD and classes you took in a swap, from today."
         />
       </CardHeader>
       <CardContent>
@@ -42,7 +42,7 @@ export function MyCoverClasses() {
         ) : classes.data.length === 0 ? (
           <EmptyState
             title="No substitute classes"
-            description="When an HOD assigns you to cover a class, it shows up here."
+            description="Classes you cover or take in an approved swap show up here."
           />
         ) : (
           <ul className="flex flex-col divide-y rounded-lg border">
@@ -60,8 +60,8 @@ export function MyCoverClasses() {
                 <span>
                   <span className="font-medium">{item.entry.subject.name}</span>
                   <span className="block text-xs text-muted-foreground">
-                    {cohort(item.entry)} · {item.entry.room.name} · for{' '}
-                    {item.coveringFor.name}
+                    {cohort(item.entry)} · {item.entry.room.name} ·{' '}
+                    {item.swap ? 'swapped with' : 'for'} {item.coveringFor.name}
                   </span>
                 </span>
               </li>

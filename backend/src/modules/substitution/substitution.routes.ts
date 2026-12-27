@@ -65,5 +65,8 @@ export function createSubstitutionRouter(
     })
     .get('/mine', ...canRead, async (_req, res) => {
       res.json({ data: await substitution.mine(access(res)) });
+    })
+    .get('/mine/given', ...canRead, async (_req, res) => {
+      res.json({ data: await substitution.givenAway(access(res)) });
     });
 }
