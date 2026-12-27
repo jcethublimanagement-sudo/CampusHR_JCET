@@ -74,12 +74,12 @@ try {
   await mode('normal');
   await visit('/');
   await page
-    .getByLabel('Employee ID or College Email', { exact: true })
+    .getByLabel('Employee ID or email', { exact: true })
     .waitFor();
   await shot('login-375');
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-  await page.getByText('Enter your employee ID or college email.').waitFor();
-  const identifierField = page.getByLabel('Employee ID or College Email', {
+  await page.getByText('Enter your employee ID or email.').waitFor();
+  const identifierField = page.getByLabel('Employee ID or email', {
     exact: true,
   });
   assert.equal(await identifierField.getAttribute('aria-invalid'), 'true');
@@ -92,10 +92,10 @@ try {
         (nodes, id) => nodes.find((n) => n.id === id)?.textContent,
         errorId,
       ),
-    'Enter your employee ID or college email.',
+    'Enter your employee ID or email.',
   );
   await page
-    .getByLabel('Employee ID or College Email', { exact: true })
+    .getByLabel('Employee ID or email', { exact: true })
     .fill('asha.patil@jcethbl.edu.in');
   await page.getByLabel('Password', { exact: true }).fill('CampusHR@2026');
   await page.getByLabel('Password', { exact: true }).press('Enter');
@@ -183,7 +183,7 @@ try {
   await mode('leave-live');
   await hod.goto(base);
   await hod
-    .getByLabel('Employee ID or College Email', { exact: true })
+    .getByLabel('Employee ID or email', { exact: true })
     .fill('hod.cse@jcethbl.edu.in');
   await hod.getByLabel('Password', { exact: true }).fill('CampusHR@2026');
   await hod.getByRole('button', { name: 'Sign In', exact: true }).click();

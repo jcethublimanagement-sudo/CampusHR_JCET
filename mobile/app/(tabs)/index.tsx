@@ -488,9 +488,13 @@ function FacultyHome() {
           <View style={styles.grow}>
             <Text style={styles.label}>Substitution duty</Text>
             <Text style={styles.detail}>
-              {duties.data?.length
-                ? `${duties.data.length} dated cover ${duties.data.length === 1 ? 'assignment' : 'assignments'} scheduled`
-                : 'No cover assignments today · Tap to review week'}
+              {!duties.isSuccess
+                ? duties.isLoading
+                  ? 'Checking cover assignments…'
+                  : 'Could not load cover assignments'
+                : duties.data.length
+                  ? `${duties.data.length} dated cover ${duties.data.length === 1 ? 'assignment' : 'assignments'} scheduled`
+                  : 'No cover assignments scheduled'}
             </Text>
           </View>
           <Icon name="next" color={theme.colors.mutedForeground} size={18} />
@@ -511,9 +515,13 @@ function FacultyHome() {
           <View style={styles.grow}>
             <Text style={styles.label}>Leave status</Text>
             <Text style={styles.detail}>
-              {balances.data?.some((b) => b.pending > 0)
-                ? `${balances.data.reduce((s, b) => s + b.pending, 0)} pending leave days awaiting approval`
-                : 'All leave balances & requests up to date'}
+              {!balances.isSuccess
+                ? balances.isLoading
+                  ? 'Checking your leave…'
+                  : 'Could not load your leave'
+                : balances.data.some((b) => b.pending > 0)
+                  ? `${balances.data.reduce((s, b) => s + b.pending, 0)} pending leave days awaiting approval`
+                  : 'No leave waiting for approval'}
             </Text>
           </View>
           <Icon name="next" color={theme.colors.mutedForeground} size={18} />

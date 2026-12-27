@@ -37,7 +37,7 @@ const mode = async (name) =>
 const login = async (page, email = 'hod.cse@jcethbl.edu.in') => {
   await page.goto(base);
   await page
-    .getByLabel('Employee ID or College Email', { exact: true })
+    .getByLabel('Employee ID or email', { exact: true })
     .fill(email);
   await page.getByLabel('Password', { exact: true }).fill('CampusHR@2026');
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
@@ -314,7 +314,7 @@ try {
     .click();
   await admin
     .getByTestId('leave-screen')
-    .getByText('Link an employee record to view your personal summary.', {
+    .getByText('This login has no staff record, so it has no personal details to show.', {
       exact: true,
     })
     .waitFor();

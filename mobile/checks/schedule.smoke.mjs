@@ -41,7 +41,7 @@ try {
   await mode('normal');
   await page.goto(base);
   await page
-    .getByLabel('Employee ID or College Email', { exact: true })
+    .getByLabel('Employee ID or email', { exact: true })
     .fill('hod.cse@jcethbl.edu.in');
   await page.getByLabel('Password', { exact: true }).fill('CampusHR@2026');
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();

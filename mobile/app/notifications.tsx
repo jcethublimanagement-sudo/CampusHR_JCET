@@ -17,6 +17,7 @@ import { Button } from '../components/ui/Button';
 import { Icon, type IconName } from '../components/ui/Icon';
 import { Skeleton } from '../components/ui/Skeleton';
 import { ScreenContainer } from '../components/ui/ScreenContainer';
+import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { useAuth } from '../lib/auth-context';
 import {
   getHomeUnread,
@@ -163,37 +164,23 @@ function Inbox({
       }
       contentContainerStyle={styles.stack}
     >
-      <View style={styles.navigation}>
-        <Button
-          variant="text"
-          accessibilityLabel="Back"
-          onPress={() =>
-            router.canGoBack() ? router.back() : router.dismissTo('/(tabs)')
-          }
-          style={styles.back}
-        >
-          <Icon
-            name="back"
-            color={theme.colors.primary}
-            size={theme.sizes.iconSmall}
-          />
-          <Text style={styles.action}>Back</Text>
-        </Button>
-        {!unavailable && (
-          <Button
-            variant="text"
-            disabled={sending || !unread.isSuccess || unread.data === 0}
-            loading={sending}
-            onPress={() => void read()}
-          >
-            Mark all read
-          </Button>
-        )}
-      </View>
       <View style={styles.intro}>
-        <Text accessibilityRole="header" style={styles.title}>
-          Notifications
-        </Text>
+        <ScreenHeader
+          title="Notifications"
+          fallback="/(tabs)"
+          action={
+            !unavailable && (
+              <Button
+                variant="text"
+                disabled={sending || !unread.isSuccess || unread.data === 0}
+                loading={sending}
+                onPress={() => void read()}
+              >
+                Mark all read
+              </Button>
+            )
+          }
+        />
         {!unavailable && (
           <View style={styles.summary}>
             <Text accessibilityLiveRegion="polite" style={styles.detail}>
@@ -449,27 +436,7 @@ function NotificationRow({
 
 const styles = StyleSheet.create({
   stack: { gap: theme.spacing.section, paddingBottom: theme.spacing.xl },
-  navigation: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: theme.spacing.sm,
-  },
-  back: { paddingHorizontal: 0 },
-  action: {
-    fontFamily: theme.typography.bodyFamily,
-    fontSize: theme.typography.button,
-    color: theme.colors.primary,
-    fontWeight: '500',
-  },
   intro: { gap: theme.spacing.xs },
-  title: {
-    fontFamily: theme.typography.headingFamily,
-    fontWeight: '600',
-    fontSize: theme.typography.heading,
-    color: theme.colors.foreground,
-    letterSpacing: -0.5,
-  },
   summary: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -156,7 +156,7 @@ export function ProfileDetails({
         </Text>
         <View style={styles.recordGroup}>
           <RecordField label="Employee ID" value={row.employeeCode} />
-          <RecordField label="Institutional email" value={row.email} last />
+          <RecordField label="Email" value={row.email} last />
         </View>
       </View>
       <View style={styles.section}>

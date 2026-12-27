@@ -100,7 +100,7 @@ test('cancelAttendanceCorrection validates permissions and confirms cancelled st
       'mock-token',
       'c0000000-0000-0000-0000-000000000001',
     ),
-    /Link an employee record/,
+    /This login has no staff record/,
   );
 
   // Test permission guard when attendance_correction.request is missing

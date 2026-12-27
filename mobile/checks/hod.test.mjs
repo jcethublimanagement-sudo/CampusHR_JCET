@@ -27,6 +27,8 @@ beforeEach(() => {
         department: { id: 1, name: 'Computer Science', code: 'CSE' },
         designation: { id: 1, name: 'Professor' },
       },
+      theoryHours: 9,
+      labHours: 6,
       totalHours: 15,
       minHours: 12,
       maxHours: 18,
@@ -37,6 +39,9 @@ beforeEach(() => {
 test('HOD workload uses an explicit department and validates its returned scope', async () => {
   const rows = await getDepartmentWorkload(user);
   assert.equal(rows[0].totalHours, 15);
+  // The split comes from the timetable; it is never worked out from the total.
+  assert.equal(rows[0].theoryHours, 9);
+  assert.equal(rows[0].labHours, 6);
   // The screen shows the designation the server sends, not one guessed from the name.
   assert.equal(rows[0].faculty.designation.name, 'Professor');
   assert.deepEqual(paths, ['/workload?departmentId=1']);

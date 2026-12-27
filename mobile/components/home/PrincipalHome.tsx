@@ -25,6 +25,7 @@ import {
   principalSummaryUnavailable,
 } from '../../lib/principal-api';
 import { theme } from '../../lib/theme';
+import { useAccountRequests } from '../../lib/use-account-requests';
 
 export function PrincipalHome() {
   const { user, accessToken } = useAuth();
@@ -77,7 +78,11 @@ export function PrincipalHome() {
     staleTime: 30_000,
   });
 
+  const { query: accountRequests } = useAccountRequests();
+  const waiting = accountRequests.data?.length ?? 0;
+
   const refresh = useCallback(() => {
+    void client.invalidateQueries({ queryKey: ['account-requests', user?.id] });
     void client.invalidateQueries({ queryKey: ['principal', user?.id] });
     void client.invalidateQueries({ queryKey: ['leave', user?.id] });
     void client.invalidateQueries({ queryKey: ['on-duty', user?.id] });
@@ -112,7 +117,7 @@ export function PrincipalHome() {
 
   const pendingLeaves = leaveQueue.data ?? [];
   const pendingOnDuty = onDutyQueue.data?.data ?? [];
-  const totalAwaiting = pendingLeaves.length + pendingOnDuty.length;
+  const totalAwaiting = pendingLeaves.length + pendingOnDuty.length + waiting;
   const refreshing = [summary, leaveQueue, onDutyQueue, notifications].some(
     (q) => q.isRefetching,
   );
@@ -169,7 +174,7 @@ export function PrincipalHome() {
             value={onDutyQueue.isSuccess ? `${pendingOnDuty.length}` : '—'}
             detail={
               onDutyQueue.isSuccess
-                ? `${pendingOnDuty.length} HOD-recommended`
+                ? `${pendingOnDuty.length} awaiting your sign-off`
                 : 'On-Duty queue unavailable'
             }
             icon="workload"
@@ -182,7 +187,9 @@ export function PrincipalHome() {
           <WebMetricCard
             label="Campus Attendance"
             value={
-              summary.isSuccess ? `${summary.data.attendance.todayRate}%` : '—'
+              summary.isSuccess && summary.data.attendance.totalToday > 0
+                ? `${summary.data.attendance.todayRate}%`
+                : '—'
             }
             detail={
               summary.isSuccess
@@ -226,11 +233,14 @@ export function PrincipalHome() {
           <Skeleton label="Loading pending executive approvals" />
         )}
 
-        {(leaveQueue.isError || onDutyQueue.isError) && (
+        {(leaveQueue.isError ||
+          onDutyQueue.isError ||
+          accountRequests.isError) && (
           <View style={styles.errorBox}>
             <Text accessibilityRole="alert" style={styles.error}>
               {leaveQueue.error?.message ||
                 onDutyQueue.error?.message ||
+                accountRequests.error?.message ||
                 'Could not load pending executive approvals.'}
             </Text>
             <Button variant="outline" onPress={refresh}>
@@ -243,18 +253,36 @@ export function PrincipalHome() {
           !onDutyQueue.isPending &&
           !leaveQueue.isError &&
           !onDutyQueue.isError &&
+          !accountRequests.isError &&
+          !accountRequests.isLoading &&
           totalAwaiting === 0 && (
             <View style={styles.emptyBox}>
               <Icon name="attendance" color={theme.colors.mintInk} size={24} />
               <Text style={styles.body}>
-                All Executive Approvals Up to Date
+                No leave, On-Duty or account requests waiting
               </Text>
               <Text style={styles.detail}>
-                No pending leave escalations or HOD-recommended On-Duty requests
-                awaiting sanction.
+                Attendance corrections are counted under Approvals.
               </Text>
             </View>
           )}
+
+        {waiting > 0 && (
+          <View style={styles.request}>
+            <Text style={styles.requestTitle}>
+              {waiting} account {waiting === 1 ? 'request' : 'requests'}
+            </Text>
+            <Text style={styles.detail}>
+              Staff are waiting for you to approve their login.
+            </Text>
+            <Button
+              variant="accent"
+              onPress={() => router.push('/account-requests')}
+            >
+              Review accounts
+            </Button>
+          </View>
+        )}
 
         {pendingLeaves.slice(0, 3).map((request) => (
           <View key={request.id} style={styles.request}>

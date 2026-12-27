@@ -41,7 +41,7 @@ try {
   await mode('attendance-live');
   await page.goto(base);
   await page
-    .getByLabel('Employee ID or College Email', { exact: true })
+    .getByLabel('Employee ID or email', { exact: true })
     .fill('hod.cse@jcethbl.edu.in');
   await page.getByLabel('Password', { exact: true }).fill('CampusHR@2026');
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
@@ -223,7 +223,7 @@ try {
   const admin = await adminContext.newPage();
   await admin.goto(base);
   await admin
-    .getByLabel('Employee ID or College Email', { exact: true })
+    .getByLabel('Employee ID or email', { exact: true })
     .fill('no-employee@jcethbl.edu.in');
   await admin.getByLabel('Password', { exact: true }).fill('CampusHR@2026');
   await admin.getByRole('button', { name: 'Sign In', exact: true }).click();
@@ -232,7 +232,7 @@ try {
   await admin.getByText('Attendance', { exact: true }).click();
   await admin
     .getByTestId('attendance-screen')
-    .getByText(/Link an employee record/)
+    .getByText(/This login has no staff record/)
     .waitFor();
   const noEmployee = await (await globalThis.fetch(`${api}/test-state`)).json();
   assert.equal(

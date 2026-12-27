@@ -15,6 +15,7 @@ import { ProfileListRow } from '../../components/profile/ProfileListRow';
 import { AccountSupportSheet } from '../../components/profile/AccountSupportSheet';
 import { Button } from '../../components/ui/Button';
 import { Icon } from '../../components/ui/Icon';
+import { useAuth } from '../../lib/auth-context';
 import { usePush } from '../../lib/push-context';
 import { apiFetch } from '../../lib/session';
 import { theme } from '../../lib/theme';
@@ -22,6 +23,7 @@ import { theme } from '../../lib/theme';
 export default function Settings() {
   const push = usePush(),
     router = useRouter();
+  const { user } = useAuth();
   const [support, setSupport] = useState(false);
   const [pendingEnabled, setPendingEnabled] = useState<boolean | null>(null);
   const [notice, setNotice] = useState('');
@@ -46,12 +48,14 @@ export default function Settings() {
           Account
         </Text>
         <View style={styles.group}>
-          <ProfileListRow
-            label="My employee record"
-            detail="Personal and academic information"
-            icon="profile"
-            onPress={() => router.push('/profile/details')}
-          />
+          {!!user?.employeeId && (
+            <ProfileListRow
+              label="My employee record"
+              detail="Personal and academic information"
+              icon="profile"
+              onPress={() => router.push('/profile/details')}
+            />
+          )}
           <ProfileListRow
             label="Change password"
             icon="lock"
@@ -129,24 +133,29 @@ export default function Settings() {
                 Retry remote alert setup
               </Button>
             )}
-            <View style={{ marginTop: 8 }}>
-              <Button
-                variant="secondary"
-                onPress={async () => {
-                  try {
-                    await apiFetch('/notifications/test', { method: 'POST' });
-                    Alert.alert(
-                      'Test notification sent',
-                      'It was added to your inbox in the app.',
-                    );
-                  } catch {
-                    Alert.alert('Notice', 'Could not send test notification.');
-                  }
-                }}
-              >
-                Send test notification
-              </Button>
-            </View>
+            {push.status !== 'unsupported' && (
+              <View style={{ marginTop: 8 }}>
+                <Button
+                  variant="secondary"
+                  onPress={async () => {
+                    try {
+                      await apiFetch('/notifications/test', { method: 'POST' });
+                      Alert.alert(
+                        'Test notification sent',
+                        'It was added to your inbox in the app.',
+                      );
+                    } catch {
+                      Alert.alert(
+                        'Notice',
+                        'Could not send test notification.',
+                      );
+                    }
+                  }}
+                >
+                  Send test notification
+                </Button>
+              </View>
+            )}
           </View>
         </View>
       </View>
@@ -239,7 +248,7 @@ const styles = StyleSheet.create({
   preferenceMessage: {
     paddingHorizontal: theme.spacing.section,
     paddingBottom: theme.spacing.section,
-    paddingTop: theme.spacing.xs,
+    paddingTop: theme.spacing.md,
     gap: theme.spacing.md,
   },
   label: {

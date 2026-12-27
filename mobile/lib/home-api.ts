@@ -3,6 +3,7 @@ import { apiFetch, type AuthUser } from './session';
 import {
   actsAsHod,
   canAccessApprovals,
+  canDecideAccountRequests,
   canDecideRequests,
   canSeePersonalAttendanceAndLeaveTabs,
   canSeeTimetableTab,
@@ -32,7 +33,7 @@ export function homeUnavailable(
   if (token.startsWith('demo-'))
     return 'Sign in with a real account to view this summary.';
   if (permission !== 'notification.read' && !user.employeeId)
-    return 'Link an employee record to view your personal summary.';
+    return 'This login has no staff record, so it has no personal details to show.';
   if (!canReadHome(user, permission))
     return 'This summary is not available for your account.';
   return null;
@@ -202,7 +203,8 @@ export type NotificationRoute =
   | '/calendar'
   | '/circulars'
   | '/helpdesk'
-  | '/class-swaps';
+  | '/class-swaps'
+  | '/account-requests';
 
 export const UUID_PARAM_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -222,6 +224,9 @@ export function homeNotificationRoute(
 
   if (path === '/notifications') {
     return canReadHome(user, 'notification.read') ? '/notifications' : null;
+  }
+  if (path === '/employees' && params.get('requests') === 'open') {
+    return canDecideAccountRequests(user) ? '/account-requests' : null;
   }
   if (path === '/dashboard') {
     return '/(tabs)';

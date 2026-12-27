@@ -64,7 +64,7 @@ test('no employee record prevents personal requests even for an administrator; n
     ),
   };
   for (const load of loaders.slice(0, 4))
-    await assert.rejects(load(admin, 'real-token'), /Link an employee/);
+    await assert.rejects(load(admin, 'real-token'), /This login has no staff record/);
   assert.equal(paths.length, 0);
   assert.equal(await home.getHomeUnread(admin, 'real-token'), 2);
 });

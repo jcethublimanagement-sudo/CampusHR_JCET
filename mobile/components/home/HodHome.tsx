@@ -157,12 +157,18 @@ export function HodHome() {
     report,
   ].some((q) => q.isRefetching);
 
+  // Until every list has loaded, a total would be too low.
+  const hasActionTotal =
+    (!canApproveLeave || queue.isSuccess) &&
+    (!canApproveCorrections || attendanceCorrections.isSuccess) &&
+    (!canApproveOnDuty || onDutyQueue.isSuccess) &&
+    (!canAssignWork || submittedWork.isSuccess);
   const pendingLeavesCount = queue.isSuccess ? queue.data.length : 0;
   const pendingCorrectionsCount = attendanceCorrections.isSuccess
     ? attendanceCorrections.data.meta.total
     : 0;
   const pendingOnDutyCount = onDutyQueue.isSuccess
-    ? onDutyQueue.data.data.length
+    ? onDutyQueue.data.meta.total
     : 0;
   const submittedWorkCount = submittedWork.isSuccess
     ? submittedWork.data.data.length
@@ -242,19 +248,9 @@ export function HodHome() {
         <View style={styles.metricsRow}>
           <WebMetricCard
             label="Pending Actions"
-            value={
-              queue.isSuccess ||
-              attendanceCorrections.isSuccess ||
-              onDutyQueue.isSuccess ||
-              submittedWork.isSuccess
-                ? `${totalActionItems}`
-                : '—'
-            }
+            value={live && hasActionTotal ? `${totalActionItems}` : '—'}
             detail={
-              queue.isSuccess ||
-              attendanceCorrections.isSuccess ||
-              onDutyQueue.isSuccess ||
-              submittedWork.isSuccess
+              live && hasActionTotal
                 ? `${totalActionItems} items awaiting HOD review`
                 : 'Awaiting HOD review'
             }
@@ -272,7 +268,6 @@ export function HodHome() {
             detail="Staff present today"
             icon="attendance"
             accentColor="#10B981"
-            onPress={() => router.push('/(tabs)/attendance')}
           />
         </View>
 

@@ -25,6 +25,8 @@ declare module 'expo-router' {
       | '/timetable'
       | '/(tabs)/workload'
       | '/workload'
+      | '/account-requests'
+      | '/account-requests/[id]'
       | '/calendar'
       | '/circulars'
       | '/class-swaps'

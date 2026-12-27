@@ -302,8 +302,9 @@ export default function ClassSwapsScreen() {
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>No class swap requests</Text>
           <Text style={styles.subtitle}>
-            Tap “Propose Swap” above to arrange a mutual slot swap with a
-            colleague.
+            {myEmployeeId
+              ? 'Tap “Propose Swap” above to arrange a mutual slot swap with a colleague.'
+              : 'Swaps that staff arrange with each other appear here.'}
           </Text>
         </View>
       ) : (

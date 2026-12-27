@@ -12,18 +12,14 @@ import {
 import { usePathname } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Topbar } from './Topbar';
-import {
-  getAppearance,
-  subscribeAppearance,
-  theme,
-} from '../../lib/theme';
+import { getAppearance, subscribeAppearance, theme } from '../../lib/theme';
 
 /**
  * Keyboard height on Android. Edge-to-edge Android no longer resizes the
  * window for the keyboard, and KeyboardAvoidingView's frame maths leaves the
  * content behind it, so the container pads itself by the keyboard's height.
  */
-function useAndroidKeyboardHeight() {
+export function useAndroidKeyboardHeight() {
   const [height, setHeight] = useState(0);
   useEffect(() => {
     if (Platform.OS !== 'android') return;

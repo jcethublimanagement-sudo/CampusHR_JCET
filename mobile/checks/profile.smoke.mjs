@@ -37,7 +37,7 @@ const login = async (
   password = 'CampusHR@2026',
 ) => {
   await page
-    .getByLabel('Employee ID or College Email', { exact: true })
+    .getByLabel('Employee ID or email', { exact: true })
     .fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();

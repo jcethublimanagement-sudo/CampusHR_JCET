@@ -1004,7 +1004,11 @@ export function LeaveApplyModal({
                     </>
                   ) : (
                     <Text style={styles.noImpactText}>
-                      No scheduled classes affected
+                      {isNonTeaching || timetableQuery.isSuccess
+                        ? 'No scheduled classes affected'
+                        : timetableQuery.isError
+                          ? 'Could not check your timetable. Check which classes need cover yourself.'
+                          : 'Checking your classes…'}
                     </Text>
                   )}
                 </View>
