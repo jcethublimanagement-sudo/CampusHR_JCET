@@ -194,6 +194,10 @@
   outline: 2px solid var(--ring);
   outline-offset: 3px;
 }
+/* A heading that takes focus after a step change is read out, not operated. */
+:is(h1, h2, h3)[tabindex='-1']:focus-visible {
+  outline: none;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -310,6 +314,16 @@
   -webkit-backdrop-filter: saturate(180%) blur(24px);
   border: 1px solid rgba(255, 255, 255, 0.6);
 }
+/* Solid, so the form behind never shows through the choices. */
+[data-slot='select-content'] {
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-overlay);
+}
+/* The highlighted row already shows the keyboard position. */
+[data-slot='select-item']:focus-visible {
+  outline: none;
+}
 [data-slot='dialog-content'] {
   border-radius: var(--radius-modal);
   corner-shape: squircle;
@@ -389,14 +403,19 @@
   display: flex;
   flex-direction: column;
   padding: 3rem;
-  color: var(--primary-foreground);
+  /* The panel is navy in both themes. */
+  color: var(--sidebar-foreground);
   background: linear-gradient(
     145deg var(--in-oklab),
     #070d1f 0%,
     #0f1f4b 55%,
     #133a8a 100%
   );
-  position: relative;
+  /* Stays in view while a longer form scrolls beside it. */
+  position: sticky;
+  top: 0;
+  align-self: start;
+  min-height: 100svh;
   overflow: hidden;
 }
 .login-institution {
@@ -493,6 +512,12 @@
   flex-direction: column;
   gap: 2rem;
   padding-block: 2rem;
+}
+.login-page[data-form='long'] {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+}
+.login-page[data-form='long'] .login-form-content {
+  max-width: 34rem;
 }
 .login-brand {
   display: flex;
@@ -1322,6 +1347,15 @@ a:hover .metric-card[data-slot='card'] {
   }
   .login-story {
     padding: 2rem;
+  }
+}
+/* Two columns of fields need the width more than the campus panel does. */
+@media (max-width: 1023px) {
+  .login-page[data-form='long'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .login-page[data-form='long'] .login-story {
+    display: none;
   }
 }
 @media (max-width: 767px) {

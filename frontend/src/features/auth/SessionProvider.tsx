@@ -78,10 +78,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setSession({ status: 'signedIn', user });
         return;
       }
-      // Drop cached data, so the next person does not see it.
+      // Drop cached data, so the next person does not see it. With no one signed
+      // in there is none, and clearing would strand a public page's request.
+      if (userId.current) queryClient.clear();
       userId.current = undefined;
       setAccessToken(undefined);
-      queryClient.clear();
       setSession(restored);
     },
     [queryClient],

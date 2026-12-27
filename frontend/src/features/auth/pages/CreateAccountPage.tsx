@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { z } from 'zod';
 import { passwordIsValid, passwordProblem } from '@campushr/password-policy';
+import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import {
   Field,
@@ -45,6 +46,7 @@ import {
   verifySignup,
   type SignupInput,
 } from '../api/signup';
+import { CampusStory } from '../components/CampusStory';
 import { PasswordRequirements } from '../components/PasswordRequirements';
 
 const formSchema = z.object({
@@ -82,77 +84,115 @@ export default function CreateAccountPage() {
   const [step, setStep] = useState<'details' | 'code' | 'done'>('details');
 
   return (
-    <main className="flex min-h-dvh items-start justify-center bg-background p-4 sm:items-center sm:py-10">
-      <div className="flex w-full max-w-xl flex-col gap-6 rounded-2xl border bg-card p-5 shadow-sm sm:p-8">
-        <div className="flex items-center justify-between gap-3">
-          <div className="login-brand text-lg">
-            <span className="brand-symbol size-9" aria-hidden="true">
-              <ShieldCheck />
-            </span>
-            <span>
-              Campus<span className="brand-hr">HR</span>
-            </span>
-          </div>
-          <Link
-            to="/login"
-            className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Sign in
-          </Link>
-        </div>
-
-        {options.isPending ? (
-          <div
-            role="status"
-            aria-label="Loading the form"
-            className="flex flex-col gap-4"
-          >
-            {Array.from({ length: 5 }, (_, index) => (
-              <Skeleton key={index} className="h-11 w-full" />
-            ))}
-          </div>
-        ) : options.isLoadingError ? (
-          <Notice title="Couldn’t load the form">
-            <p>{errorText(options.error)}</p>
-            <Button variant="outline" onClick={() => void options.refetch()}>
-              Try again
-            </Button>
-          </Notice>
-        ) : !options.data.enabled ? (
-          <Notice title="Not open yet">
-            <p>
-              Creating your own account is not available right now. Contact the
-              college office at 0836-2002117 or contactus@jcethbl.edu.in.
-            </p>
-          </Notice>
-        ) : step === 'done' ? (
-          <Done email={sent?.details.email ?? ''} />
-        ) : (
-          <>
-            {/* Stays mounted, so going back keeps what was typed. */}
-            <div hidden={step !== 'details'}>
-              <DetailsForm
-                options={options.data}
-                onSent={(next) => {
-                  setSent(next);
-                  setStep('code');
-                }}
-              />
+    <main className="login-page" data-form="long">
+      <CampusStory />
+      <section className="login-form-panel" aria-label="Create an account">
+        <div className="login-form-content">
+          <div className="flex items-center justify-between gap-3">
+            <div className="login-brand">
+              <span className="brand-symbol" aria-hidden="true">
+                <ShieldCheck />
+              </span>
+              <span>
+                Campus<span className="brand-hr">HR</span>
+              </span>
             </div>
-            {step === 'code' && sent && (
-              <CodeForm
-                key={sent.requestId}
-                sent={sent}
-                onResent={setSent}
-                onBack={() => setStep('details')}
-                onDone={() => setStep('done')}
-              />
-            )}
-          </>
-        )}
-      </div>
+            <Link
+              to="/login"
+              className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              Sign in
+            </Link>
+          </div>
+          {options.data && (options.data.enabled || step !== 'details') && (
+            <Steps current={STEPS.findIndex(({ id }) => id === step)} />
+          )}
+
+          {options.isPending ? (
+            <div
+              role="status"
+              aria-label="Loading the form"
+              className="flex flex-col gap-4"
+            >
+              {Array.from({ length: 5 }, (_, index) => (
+                <Skeleton key={index} className="h-11 w-full" />
+              ))}
+            </div>
+          ) : options.isLoadingError ? (
+            <Notice title="Couldn’t load the form">
+              <p>{errorText(options.error)}</p>
+              <Button variant="outline" onClick={() => void options.refetch()}>
+                Try again
+              </Button>
+            </Notice>
+          ) : !options.data.enabled && step === 'details' ? (
+            <Notice title="Not open right now">
+              <p>
+                Creating your own account is not available right now. Contact
+                the college office at 0836-2002117 or contactus@jcethbl.edu.in.
+              </p>
+            </Notice>
+          ) : step === 'done' ? (
+            <Done email={sent?.details.email ?? ''} />
+          ) : (
+            <>
+              {/* Stays mounted, so going back keeps what was typed. */}
+              <div hidden={step !== 'details'}>
+                <DetailsForm
+                  options={options.data}
+                  onSent={(next) => {
+                    setSent(next);
+                    setStep('code');
+                  }}
+                />
+              </div>
+              {step === 'code' && sent && (
+                <CodeForm
+                  key={sent.requestId}
+                  sent={sent}
+                  onResent={setSent}
+                  onBack={() => setStep('details')}
+                  onDone={() => setStep('done')}
+                />
+              )}
+            </>
+          )}
+        </div>
+        <footer className="login-form-footer">
+          Jain College of Engineering and Technology, Hubballi
+          <br />
+          <span>CampusHR</span>
+        </footer>
+      </section>
     </main>
+  );
+}
+
+const STEPS = [
+  { id: 'details', label: 'Your details' },
+  { id: 'code', label: 'Email code' },
+  { id: 'done', label: 'Approval' },
+] as const;
+
+function Steps({ current }: { current: number }) {
+  return (
+    <ol aria-label="Steps" className="grid grid-cols-3 gap-2">
+      {STEPS.map(({ id, label }, index) => (
+        <li
+          key={id}
+          aria-current={index === current ? 'step' : undefined}
+          className={cn(
+            'border-t-3 pt-2 text-sm transition-colors',
+            index <= current
+              ? 'border-interactive font-medium text-foreground'
+              : 'text-muted-foreground',
+          )}
+        >
+          {label}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -233,13 +273,9 @@ function DetailsForm({
         <h1 className="text-2xl font-semibold text-primary">
           Create your account
         </h1>
-        <p className="text-sm text-muted-foreground">
-          For JCET faculty and staff. The Super Admin checks your details before
-          you can sign in.
-        </p>
-        <p className="text-sm font-medium">
-          HODs and the Principal: the Super Admin creates your account, so you
-          don’t need this form.
+        <p className="text-base text-muted-foreground">
+          For JCET faculty and staff. HODs and the Principal get their account
+          from the Super Admin.
         </p>
       </header>
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
@@ -287,7 +323,10 @@ function DetailsForm({
             />
             {fieldError('phone')}
           </Field>
-          <Field data-invalid={Boolean(errors.departmentId)}>
+          <Field
+            className="sm:col-span-2"
+            data-invalid={Boolean(errors.departmentId)}
+          >
             <FieldLabel htmlFor="departmentId">Department</FieldLabel>
             <Controller
               control={control}
@@ -299,7 +338,7 @@ function DetailsForm({
                     className="w-full"
                     {...described('departmentId')}
                   >
-                    <SelectValue placeholder="Choose" />
+                    <SelectValue placeholder="Choose your department" />
                   </SelectTrigger>
                   <SelectContent>
                     {options.departments.map(({ id, name }) => (
@@ -313,7 +352,10 @@ function DetailsForm({
             />
             {fieldError('departmentId')}
           </Field>
-          <Field data-invalid={Boolean(errors.designationId)}>
+          <Field
+            className="sm:col-span-2"
+            data-invalid={Boolean(errors.designationId)}
+          >
             <FieldLabel htmlFor="designationId">Designation</FieldLabel>
             <Controller
               control={control}
@@ -325,7 +367,7 @@ function DetailsForm({
                     className="w-full"
                     {...described('designationId')}
                   >
-                    <SelectValue placeholder="Choose" />
+                    <SelectValue placeholder="Choose your designation" />
                   </SelectTrigger>
                   <SelectContent>
                     {(['TEACHING', 'NON_TEACHING'] as const).map((category) => (

@@ -51,6 +51,25 @@ export async function listAccountRequests() {
     .parse(await apiRequest('/account-requests')).data;
 }
 
+// `available` is false when the server has no way to email codes.
+const signupSwitchSchema = z.object({
+  data: z.object({ open: z.boolean(), available: z.boolean() }),
+});
+
+export async function readSignupSwitch() {
+  return signupSwitchSchema.parse(await apiRequest('/account-requests/signup'))
+    .data;
+}
+
+export async function setSignupSwitch(open: boolean) {
+  return signupSwitchSchema.parse(
+    await apiRequest('/account-requests/signup', {
+      method: 'PUT',
+      body: { open },
+    }),
+  ).data;
+}
+
 /** `input` is left out for someone already in the staff list. */
 export async function approveAccountRequest(id: string, input?: ApprovalInput) {
   return z.object({ data: z.object({ employeeCode: z.string() }) }).parse(
