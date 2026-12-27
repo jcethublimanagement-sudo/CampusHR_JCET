@@ -166,12 +166,13 @@ export function createLeavePreviewRepository(users = [homeUser]) {
       records.filter((row) => matches(row, where)).toReversed(),
     find: async (id) => records.find((row) => row.id === id) ?? null,
     submit: async (data, check) => {
-      check(
+      await check(
         records.filter(
           (r) =>
             r.employeeId === data.employeeId &&
             ['PENDING', 'APPROVED'].includes(r.status),
         ),
+        { onDutyRequest: { findFirst: async () => null } },
       );
       const row = {
         ...record(owner, data.reason),

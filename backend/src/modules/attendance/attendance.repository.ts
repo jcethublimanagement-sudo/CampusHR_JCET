@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { writeAudit, type AuditEntry } from '../../common/audit.js';
+import { HttpError } from '../../common/http-error.js';
 import { TRANSACTION_TIMEOUT_MS } from '../../common/transaction.js';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
 import type {
@@ -445,43 +446,57 @@ export function createAttendanceRepository(
       const where = {
         employeeId_date: { employeeId: params.employeeId, date: params.date },
       };
-      return prisma.$transaction(async (tx) => {
-        await lockAttendance(tx, [params.employeeId]);
-        const before = await tx.attendance.findUnique({
-          where,
-          select: storedSelect,
-        });
-        const saved = await tx.attendance.upsert({
-          where,
-          update: {
-            ...(params.checkIn ? { checkIn: params.checkIn } : {}),
-            ...(params.checkOut ? { checkOut: params.checkOut } : {}),
-            status: params.status,
-            source: params.source,
-            ...(params.notes !== undefined ? { notes: params.notes } : {}),
-          },
-          create: {
-            employeeId: params.employeeId,
-            date: params.date,
-            checkIn: params.checkIn,
-            checkOut: params.checkOut,
-            status: params.status,
-            source: params.source,
-            notes: params.notes,
-          },
-          select: attendanceSelect,
-        });
-        if (params.actor)
-          await writeAudit(tx, {
-            ...params.actor,
-            action: 'attendance.manual_entry',
-            resource: 'attendance',
-            resourceId: saved.id,
-            before: before ?? undefined,
-            after: stored(saved),
+      return prisma
+        .$transaction(async (tx) => {
+          await lockAttendance(tx, [params.employeeId]);
+          const before = await tx.attendance.findUnique({
+            where,
+            select: storedSelect,
           });
-        return saved;
-      }, LOCKED_CHANGE);
+          const saved = await tx.attendance.upsert({
+            where,
+            update: {
+              ...(params.checkIn ? { checkIn: params.checkIn } : {}),
+              ...(params.checkOut ? { checkOut: params.checkOut } : {}),
+              status: params.status,
+              source: params.source,
+              ...(params.notes !== undefined ? { notes: params.notes } : {}),
+            },
+            create: {
+              employeeId: params.employeeId,
+              date: params.date,
+              checkIn: params.checkIn,
+              checkOut: params.checkOut,
+              status: params.status,
+              source: params.source,
+              notes: params.notes,
+            },
+            select: attendanceSelect,
+          });
+          // Only one time may have been given, so compare what is now stored.
+          if (saved.checkIn && saved.checkOut && saved.checkOut < saved.checkIn)
+            throw new HttpError(
+              400,
+              'VALIDATION_ERROR',
+              'Check-out is before the check-in already recorded for this day.',
+            );
+          if (params.actor)
+            await writeAudit(tx, {
+              ...params.actor,
+              action: 'attendance.manual_entry',
+              resource: 'attendance',
+              resourceId: saved.id,
+              before: before ?? undefined,
+              after: stored(saved),
+            });
+          return saved;
+        }, LOCKED_CHANGE)
+        .catch((error: unknown) => {
+          // The foreign key: nobody has this employee id.
+          if ((error as { code?: string }).code === 'P2003')
+            throw new HttpError(404, 'NOT_FOUND', 'Employee not found.');
+          throw error;
+        });
     },
 
     async list(params) {

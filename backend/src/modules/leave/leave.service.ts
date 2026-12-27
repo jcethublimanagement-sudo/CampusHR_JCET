@@ -9,6 +9,7 @@ import type {
   AcademicCalendarService,
   CalendarContext,
 } from '../academic-calendar/academic-calendar.service.js';
+import { toEntryDto } from '../timetable/timetable.service.js';
 import { toPolicySnapshot } from './leave-policy.repository.js';
 import {
   policyNotApproved,
@@ -26,7 +27,11 @@ import {
   needsApprovedPolicy,
   yearBalance,
 } from './leave.rules.js';
-import { assertSemesterLimit, SEMESTER_LIMIT } from './semester-limit.js';
+import {
+  assertNoOtherRecord,
+  assertSemesterLimit,
+  SEMESTER_LIMIT,
+} from './semester-limit.js';
 import { isWriteConflict } from '../../common/write-conflict.js';
 import type { LeaveRepository, RequestRecord } from './leave.repository.js';
 import type {
@@ -669,6 +674,13 @@ export function createLeaveService(
                 `You already have leave from ${isoDate(overlap.startDate)} to ${isoDate(overlap.endDate)}.`,
               );
             }
+            await assertNoOtherRecord(
+              tx,
+              employee.id,
+              'onDuty',
+              { start, end },
+              'You already have',
+            );
             await assertSemesterLimit(
               tx,
               employee.id,
@@ -757,6 +769,15 @@ export function createLeaveService(
       return (await toDtos(access, [request]))[0]!;
     },
 
+    /**
+     * The applicant's weekly classes, for anyone who may read the request. An
+     * Acting HOD reads department leave but not the department timetable.
+     */
+    async applicantClasses(access: Access, id: string) {
+      const request = await this.get(access, id);
+      return (await repo.classesOf(request.employee.id)).map(toEntryDto);
+    },
+
     /** Approves or rejects the step waiting for the caller. */
     async decide(
       access: Access,
@@ -808,6 +829,16 @@ export function createLeaveService(
           action: approved ? 'leave.approve' : 'leave.reject',
           ip,
         },
+        approved
+          ? (tx) =>
+              assertNoOtherRecord(
+                tx,
+                request.employeeId,
+                'onDuty',
+                { start: request.startDate, end: request.endDate },
+                'This person also has',
+              )
+          : undefined,
       );
       if (!after) throw changed();
       const dto = (await toDtos(access, [after]))[0]!;

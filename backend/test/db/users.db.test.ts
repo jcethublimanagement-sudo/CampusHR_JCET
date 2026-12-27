@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import jwt from 'jsonwebtoken';
+import { createEmployeeRepository } from '../../src/modules/employees/employee.repository.js';
+import { createEmployeeService } from '../../src/modules/employees/employee.service.js';
 import { password, startTestApp } from './helpers.js';
 
 describe('logins (PostgreSQL)', () => {
@@ -416,6 +418,83 @@ describe('logins (PostgreSQL)', () => {
     });
     await t.prisma.employee.updateMany({
       where: { id: mine },
+      data: { status: 'ARCHIVED' },
+    });
+  });
+
+  test('a login that already differs from the staff email is repaired on save, and its old address told', async () => {
+    const told: string[] = [];
+    const service = createEmployeeService(
+      createEmployeeRepository(t.prisma),
+      (to) => void told.push(to),
+    );
+    const access = {
+      userId: (
+        await t.prisma.user.findUniqueOrThrow({ where: { employeeId: hr.id } })
+      ).id,
+      role: 'HR Admin',
+      scope: 'all' as const,
+      employeeId: hr.id,
+      departmentId: null,
+    };
+    const people = [];
+    for (const [key, role] of [
+      ['usdrift', 'Faculty'],
+      ['usdrifthod', 'HOD'],
+      ['usdrifttaken', 'Faculty'],
+    ] as const) {
+      const { id } = await t.person({
+        key,
+        role,
+        code: `US-CSE-05${people.length}`,
+        department: 'CSE',
+      });
+      await t.prisma.employee.update({
+        where: { id },
+        data: { email: `${key}-new@jcet.test` },
+      });
+      people.push(id);
+    }
+    const [person, head, blocked] = people as [string, string, string];
+    await t.prisma.user.create({
+      data: {
+        email: 'usdrifttaken-new@jcet.test',
+        passwordHash: 'x',
+        roleId: roleIds.Faculty!,
+        status: 'INACTIVE',
+      },
+    });
+    const loginEmail = async (id: string) =>
+      (await t.prisma.user.findUniqueOrThrow({ where: { employeeId: id } }))
+        .email;
+    const save = (id: string, key: string, phone: string) =>
+      service.update(access, id, { email: `${key}-new@jcet.test`, phone });
+
+    await save(person, 'usdrift', '98450 11225');
+    assert.equal(await loginEmail(person), 'usdrift-new@jcet.test');
+    assert.deepEqual(told, ['usdrift@jcet.test']);
+    // Nothing left to move, so nobody is told again.
+    await save(person, 'usdrift', '98450 11226');
+    assert.equal(told.length, 1);
+
+    // Edits that leave the email alone still save where HR may not move the
+    // login, or another login holds the address.
+    await save(head, 'usdrifthod', '98450 11227');
+    assert.equal(await loginEmail(head), 'usdrifthod@jcet.test');
+    await save(blocked, 'usdrifttaken', '98450 11228');
+    assert.equal(await loginEmail(blocked), 'usdrifttaken@jcet.test');
+    await assert.rejects(
+      service.update(access, head, { email: 'usdrifthod@jcet.test' }),
+      { status: 403 },
+    );
+    assert.equal(told.length, 1);
+
+    await t.prisma.user.updateMany({
+      where: { employeeId: { in: people } },
+      data: { status: 'INACTIVE' },
+    });
+    await t.prisma.employee.updateMany({
+      where: { id: { in: people } },
       data: { status: 'ARCHIVED' },
     });
   });

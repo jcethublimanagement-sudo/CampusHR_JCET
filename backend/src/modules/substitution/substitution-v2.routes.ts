@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { writeAudit } from '../../common/audit.js';
@@ -11,6 +12,13 @@ import type {
 import { requirePermission } from '../../middleware/auth.js';
 import type { Access, AuthService } from '../auth/auth.service.js';
 import type { Notifier } from '../notifications/notifications.service.js';
+import type { AcademicCalendarService } from '../academic-calendar/academic-calendar.service.js';
+import { entrySelect } from '../timetable/timetable.repository.js';
+import {
+  assertSwapDates,
+  assertSwapFree,
+  swapPartiesSelect,
+} from './class-swaps.js';
 import { weekdayOf } from './substitution.rules.js';
 
 const access = (res: Response) => res.locals.access as Access;
@@ -98,6 +106,7 @@ const swapInclude = {
 export function createSubstitutionV2Router(
   auth: AuthService,
   prisma: PrismaClient,
+  calendar: AcademicCalendarService,
   notifier?: Notifier,
 ) {
   const canRead = requirePermission(auth, 'substitution.read');
@@ -108,8 +117,10 @@ export function createSubstitutionV2Router(
     { id, status }: { id: string; status: ClassSwapStatus },
     data: Prisma.ClassSwapRequestUncheckedUpdateManyInput,
     audit: { actorUserId: string; action: string; ip?: string },
+    check?: (tx: Prisma.TransactionClient) => Promise<void>,
   ) {
     return prisma.$transaction(async (tx) => {
+      await check?.(tx);
       const { count } = await tx.classSwapRequest.updateMany({
         where: { id, status },
         data,
@@ -288,12 +299,14 @@ export function createSubstitutionV2Router(
         );
       }
 
-      const [reqEntry, peerEntry] = await Promise.all([
-        prisma.timetableEntry.findUnique({
-          where: { id: input.requesterEntryId },
-        }),
-        prisma.timetableEntry.findUnique({ where: { id: input.peerEntryId } }),
-      ]);
+      const [reqEntry, peerEntry] = await Promise.all(
+        [input.requesterEntryId, input.peerEntryId].map((id) =>
+          prisma.timetableEntry.findUnique({
+            where: { id },
+            select: entrySelect,
+          }),
+        ),
+      );
 
       if (!reqEntry || reqEntry.facultyId !== actor.employeeId) {
         throw new HttpError(
@@ -337,18 +350,41 @@ export function createSubstitutionV2Router(
         );
       }
 
-      const created = await prisma.classSwapRequest.create({
-        data: {
-          departmentId: reqEntry.departmentId,
-          requesterEmployeeId: actor.employeeId,
-          peerEmployeeId: peerEntry.facultyId,
-          requesterEntryId: reqEntry.id,
-          peerEntryId: peerEntry.id,
-          requesterDate,
-          peerDate,
-          reason: input.reason,
-        },
-        include: swapInclude,
+      await assertSwapDates(
+        [requesterDate, peerDate],
+        reqEntry.departmentId,
+        calendar,
+      );
+
+      const id = randomUUID();
+      const created = await prisma.$transaction(async (tx) => {
+        await assertSwapFree(
+          tx,
+          {
+            id,
+            requesterDate,
+            peerDate,
+            requesterEmployee: reqEntry.faculty,
+            peerEmployee: peerEntry.faculty,
+            requesterEntry: reqEntry,
+            peerEntry,
+          },
+          ['PENDING_PEER', 'PENDING_HOD', 'APPROVED'],
+        );
+        return tx.classSwapRequest.create({
+          data: {
+            id,
+            departmentId: reqEntry.departmentId,
+            requesterEmployeeId: reqEntry.facultyId,
+            peerEmployeeId: peerEntry.facultyId,
+            requesterEntryId: reqEntry.id,
+            peerEntryId: peerEntry.id,
+            requesterDate,
+            peerDate,
+            reason: input.reason,
+          },
+          include: swapInclude,
+        });
       });
 
       if (notifier) {
@@ -485,6 +521,13 @@ export function createSubstitutionV2Router(
           'This swap request is not awaiting HOD approval.',
         );
       }
+      if (input.approve) {
+        await assertSwapDates(
+          [existing.requesterDate, existing.peerDate],
+          existing.departmentId,
+          calendar,
+        );
+      }
 
       const updated = await moveSwap(
         existing,
@@ -499,6 +542,15 @@ export function createSubstitutionV2Router(
           action: input.approve ? 'class_swap.approve' : 'class_swap.reject',
           ip: req.ip,
         },
+        input.approve
+          ? async (tx) => {
+              const swap = await tx.classSwapRequest.findUniqueOrThrow({
+                where: { id },
+                select: swapPartiesSelect,
+              });
+              await assertSwapFree(tx, swap, ['APPROVED']);
+            }
+          : undefined,
       );
 
       if (notifier) {

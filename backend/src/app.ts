@@ -6,7 +6,10 @@ import {
   createSignupRouter,
 } from './modules/signup/signup.routes.js';
 import { createEmailService } from './modules/email/email.service.js';
-import { createPasswordNotice } from './modules/email/password-notice.js';
+import {
+  createLoginEmailNotice,
+  createPasswordNotice,
+} from './modules/email/password-notice.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -270,7 +273,10 @@ export function createApp(
     '/api/v1/employees',
     createEmployeeRouter(
       auth,
-      createEmployeeService(createEmployeeRepository(prisma)),
+      createEmployeeService(
+        createEmployeeRepository(prisma),
+        createLoginEmailNotice(emailService, defer),
+      ),
       prisma,
     ),
   );
@@ -360,7 +366,12 @@ export function createApp(
   );
   app.use(
     '/api/v1/substitution',
-    createSubstitutionV2Router(auth, prisma, notifications.notifier),
+    createSubstitutionV2Router(
+      auth,
+      prisma,
+      academicCalendarService,
+      notifications.notifier,
+    ),
   );
   app.use(
     '/api/v1/acting-hod',

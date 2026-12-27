@@ -241,14 +241,20 @@ export function createEsslAdmsRouter(
         verificationType: p.verificationType,
       }));
 
-      const { outsideDatesCount } = await attendance.syncBiometricPunches({
-        deviceId,
-        location: `eSSL ADMS (${sn})`,
-        punches,
-      });
+      const { outsideDatesCount, unmatchedCodes } =
+        await attendance.syncBiometricPunches({
+          deviceId,
+          location: `eSSL ADMS (${sn})`,
+          punches,
+        });
       if (outsideDatesCount)
         console.warn(
           `Skipped ${outsideDatesCount} scans from ${sn}: dated in the future or before attendance starts. Check the machine's clock.`,
+        );
+
+      if (unmatchedCodes.length)
+        console.warn(
+          `Skipped scans from ${sn}: no active employee has PIN ${unmatchedCodes.join(', ')}. Add the PIN to the employee's record.`,
         );
 
       res.status(200).type('text/plain').send(`OK: ${punches.length}`);

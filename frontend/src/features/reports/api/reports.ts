@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { campusDayFromNow } from '@/lib/campusDate';
 import { apiRequest } from '@/services/api';
 
 export interface LeaveColumnDto {
@@ -232,7 +233,7 @@ export async function downloadReportCsv(
   const downloadUrl = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = downloadUrl;
-  a.download = `JCET-${reportType}-report-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `JCET-${reportType}-report-${campusDayFromNow()}.csv`;
   document.body.appendChild(a);
   a.click();
   a.remove();

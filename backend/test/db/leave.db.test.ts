@@ -327,6 +327,42 @@ describe('leave (PostgreSQL)', () => {
     assert.deepEqual([cl.used, cl.pending, cl.remaining], [2, 0, 10]);
   });
 
+  test('apps installed earlier approve as HOD under the same rules', async () => {
+    const own = await apply(cseHod, {
+      startDate: '2026-11-25',
+      endDate: '2026-11-25',
+    });
+    for (const [action, day] of [
+      ['recommend', '2026-11-23'],
+      ['recommend_coverage', '2026-11-24'],
+    ] as const) {
+      const request = await apply(asha, { startDate: day, endDate: day });
+      assert.equal(request.status, 201, request.error?.message);
+      const send = (who: { token: string }, id: string) =>
+        t.request('PATCH', `/leave/requests/${id}/${action}`, who.token, {
+          note: 'Agreed',
+        });
+      assert.equal((await send(cseHod, own.data.id)).status, 403, 'own leave');
+      for (const who of [asha, eceHod, hr])
+        assert.equal((await send(who, request.data.id)).status, 403);
+      const agreed = await send(cseHod, request.data.id);
+      assert.equal(agreed.status, 200, agreed.error?.message);
+      assert.equal(agreed.data.status, 'PENDING');
+      assert.equal(agreed.data.pendingRole, 'HR Admin');
+      assert.equal(agreed.data.decisions[0].note, 'Agreed');
+      await t.request(
+        'PATCH',
+        `/leave/requests/${request.data.id}/cancel`,
+        asha.token,
+      );
+    }
+    await t.request(
+      'PATCH',
+      `/leave/requests/${own.data.id}/cancel`,
+      cseHod.token,
+    );
+  });
+
   test('rejecting needs a reason; staff go straight to HR; HODs to the Principal', async () => {
     const clerkLeave = await apply(clerk, {
       startDate: '2026-11-03',

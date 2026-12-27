@@ -378,7 +378,7 @@ export default function TimetableScreen() {
           </Button>
         </View>
       ) : (
-        <View style={isTablet ? styles.tabletSplit : undefined}>
+        <View style={isTablet ? styles.tabletSplit : styles.phoneStack}>
           <View style={isTablet ? styles.tabletScheduleColumn : undefined}>
             <View style={styles.card}>
               <View style={styles.scheduleHeading}>
@@ -585,8 +585,8 @@ export default function TimetableScreen() {
 
           <View style={isTablet ? styles.tabletInspectorColumn : undefined}>
             <View style={styles.card}>
-              <View style={styles.bentoRow}>
-                <View style={[styles.heading, { flex: 1 }]}>
+              <View style={[styles.bentoRow, styles.calendarHeading]}>
+                <View style={[styles.heading, styles.calendarTitle]}>
                   <Text style={styles.sectionTitle}>Academic Calendar</Text>
                   <Text style={styles.supporting}>
                     {calendarOverview.data?.currentSemester
@@ -928,6 +928,9 @@ const styles = StyleSheet.create({
   tabletScheduleColumn: {
     flex: 3,
   },
+  phoneStack: { gap: 16 },
+  calendarHeading: { flexWrap: 'wrap', gap: 10 },
+  calendarTitle: { minWidth: 240 },
   tabletInspectorColumn: {
     flex: 2,
     gap: 16,

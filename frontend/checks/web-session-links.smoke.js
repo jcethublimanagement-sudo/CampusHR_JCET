@@ -275,6 +275,51 @@ const duty = (n, employee, extra = {}) => ({
   ...extra,
 });
 
+async function punchTwice(page) {
+  const state = await mockAuthApi(page, base);
+  const me = person(1);
+  state.user = withPermissions(
+    checkUser,
+    ['attendance.read.own', 'attendance.check_in.own'],
+    { employeeId: me.id },
+  );
+  const day = new Date().toLocaleDateString('en-CA', {
+    timeZone: 'Asia/Kolkata',
+  });
+  let today = null;
+  const punches = [];
+  await page.route(`${apiUrl}/attendance/today**`, (route) =>
+    json(route, 200, { data: today }),
+  );
+  await page.route(`${apiUrl}/attendance/punch**`, (route) => {
+    punches.push(route.request().postDataJSON());
+    today = {
+      id: '80000000-0000-4000-8000-000000000001',
+      employeeId: me.id,
+      date: `${day}T00:00:00.000Z`,
+      checkIn: new Date().toISOString(),
+      checkOut: null,
+      status: 'PRESENT',
+      source: 'WEB',
+      notes: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      employee: { ...me, departmentId: me.department.id },
+    };
+    return json(route, 200, { data: today });
+  });
+  const questions = [];
+  page.on('dialog', (dialog) => {
+    questions.push(dialog.message());
+    void dialog.dismiss();
+  });
+  await page.goto(`${base}/attendance`);
+  await page.getByRole('button', { name: 'Punch In' }).click();
+  await page.getByRole('button', { name: 'Punch Out' }).click();
+  assert.equal(questions.length, 1, 'a quick punch out is asked about');
+  assert.deepEqual(punches, [{ source: 'WEB', action: 'CHECK_IN', date: day }]);
+}
+
 async function onDutyLinks(page) {
   const state = await mockAuthApi(page, base);
   const me = person(1);
@@ -289,6 +334,10 @@ async function onDutyLinks(page) {
   );
   const mine = duty(1, me, { status: 'RECOMMENDED' });
   const theirs = duty(2, person(2), { reviewAs: 'RECOMMEND' });
+  const approved = [
+    duty(3, me, { status: 'APPROVED' }),
+    duty(4, person(2), { status: 'APPROVED' }),
+  ];
   const views = [];
   await page.route(`${apiUrl}/on-duty**`, (route) => {
     const url = new URL(route.request().url());
@@ -298,7 +347,7 @@ async function onDutyLinks(page) {
     views.push(view);
     const rows = { 'my-requests': [], 'approvals-queue': [theirs] }[view];
     return json(route, 200, {
-      data: rows ?? [theirs],
+      data: rows ?? [theirs, ...approved],
       metrics: {
         total: 1,
         pending: 1,
@@ -328,6 +377,18 @@ async function onDutyLinks(page) {
   );
   await page.getByRole('button', { name: 'All requests' }).click();
   await page.getByText('Page 1 of 3 (120 requests)').waitFor();
+  // A certificate is added by the owner only.
+  await page.getByText('Fixture duty 3').waitFor();
+  await page.getByText('Fixture duty 4').waitFor();
+  const certificate = page.getByRole('button', { name: 'Upload Certificate' });
+  assert.equal(await certificate.count(), 1);
+  assert.equal(
+    await page
+      .locator('tr', { hasText: 'Fixture duty 3' })
+      .getByRole('button', { name: 'Upload Certificate' })
+      .count(),
+    1,
+  );
 
   // Deciding a linked request stays on the approvals tab.
   await page.goto(`${base}/on-duty?request=${theirs.id}`);
@@ -349,6 +410,8 @@ async function examDuty(page) {
     name: 'Fixture exam',
     academicYear: '2026-27',
     status: 'ACTIVE',
+    startDate: '2027-01-04T00:00:00.000Z',
+    endDate: '2027-01-16T00:00:00.000Z',
   };
   const examDuty = (n, faculty, extra) => ({
     id: `60000000-0000-4000-8000-00000000000${n}`,
@@ -412,6 +475,15 @@ async function examDuty(page) {
   await page.getByText(/Take over:.*CHECK-3/).waitFor();
 
   await page.getByRole('button', { name: 'Fair Auto-Allot' }).click();
+  // The form starts on the exam's first day and stays inside the exam.
+  const examDate = page.getByLabel('Exam Date');
+  assert.equal(await examDate.inputValue(), '2027-01-04');
+  assert.equal(await examDate.getAttribute('max'), '2027-01-16');
+  await page.getByLabel('Session Time').selectOption('AFTERNOON');
+  assert.equal(
+    await page.getByLabel('Reporting Time').inputValue(),
+    '01:30 PM',
+  );
   await page.getByRole('checkbox', { name: 'Room 101' }).check();
   await page.getByRole('checkbox', { name: 'Room 102' }).check();
   await page.getByRole('button', { name: 'Run Allotment' }).click();
@@ -548,6 +620,7 @@ const checks = {
   offlineLogout,
   accountMenu,
   corrections,
+  punchTwice,
   onDutyLinks,
   examDuty,
   workAndAudit,

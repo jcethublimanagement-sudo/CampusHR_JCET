@@ -6,7 +6,13 @@ const departmentSchema = z.object({
   code: z.string(),
   name: z.string(),
   hod: z
-    .object({ id: z.string(), employeeCode: z.string(), name: z.string() })
+    .object({
+      id: z.string(),
+      employeeCode: z.string(),
+      name: z.string(),
+      /** Whether their login can approve as HOD. */
+      hasHodAccess: z.boolean().optional(),
+    })
     .nullable(),
 });
 const departmentWithStaffSchema = departmentSchema.extend({

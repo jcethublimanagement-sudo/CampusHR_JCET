@@ -60,6 +60,30 @@ export const reviewWorkSchema = z.object({
   decision: z.enum(['APPROVE', 'REQUEST_REVISION']),
   feedback: z.string().trim().max(500).optional().nullable(),
 });
+const OLD_DECISIONS = {
+  COMPLETED: 'APPROVE',
+  IN_PROGRESS: 'REQUEST_REVISION',
+} as const;
+/**
+ * The review body as sent. Android apps installed before December 2026 send
+ * `{ status, reviewFeedback }`. Remove it once MIN_MOBILE_VERSION shuts those
+ * apps out.
+ */
+export const reviewWorkBodySchema = z.preprocess((body) => {
+  const old = z
+    .object({
+      decision: z.never().optional(),
+      status: z.enum(['COMPLETED', 'IN_PROGRESS']),
+      reviewFeedback: z.unknown().optional(),
+    })
+    .safeParse(body);
+  return old.success
+    ? {
+        decision: OLD_DECISIONS[old.data.status],
+        feedback: old.data.reviewFeedback,
+      }
+    : body;
+}, reviewWorkSchema);
 export type ReviewWorkInput = z.input<typeof reviewWorkSchema>;
 export type ReviewWorkData = z.infer<typeof reviewWorkSchema>;
 

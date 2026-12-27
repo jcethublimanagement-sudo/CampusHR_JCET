@@ -611,6 +611,36 @@ export function createLeavePolicyService(
           );
         }
       }
+      if (
+        !policy &&
+        (await policyRepo.findPolicies({ policyYear: input.policyYear }))
+          .length === 0
+      ) {
+        throw invalid(`There are no leave policies for ${input.policyYear}.`);
+      }
+      if (
+        policy &&
+        (input.adjustmentType === 'DEBIT' || input.adjustmentType === 'LAPSE')
+      ) {
+        const { remaining, adjustments } = await this.calculateEmployeeBalance(
+          access,
+          employee.id,
+          input.leaveCode,
+          input.policyYear,
+          policy,
+        );
+        // A wrong credit can be taken back even after it was used.
+        if (
+          remaining !== null &&
+          input.days > Math.max(remaining, adjustments)
+        ) {
+          throw new HttpError(
+            400,
+            'INSUFFICIENT_BALANCE',
+            `Only ${Math.max(0, Math.round(remaining * 100) / 100)} days of ${input.leaveCode} are left in ${input.policyYear}.`,
+          );
+        }
+      }
 
       return policyRepo.createAdjustment(
         {

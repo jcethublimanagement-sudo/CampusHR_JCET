@@ -429,4 +429,60 @@ describe('password recovery (PostgreSQL)', () => {
       data: { status: 'ARCHIVED' },
     });
   });
+
+  test('a request runs the same queries with or without an account, and a code locks the login first', async () => {
+    await t.prisma.passwordResetThrottle.deleteMany();
+    const { id } = await t.person({
+      key: 'resetqueries',
+      role: 'Faculty',
+      code: 'RESET-CSE-023',
+      department: 'CSE',
+    });
+    let queries: string[] = [];
+    const recorded = t.prisma.$extends({
+      query: {
+        $allOperations({ model, operation, args, query }) {
+          queries.push(`${model ?? ''}.${operation}`);
+          return query(args);
+        },
+      },
+    }) as unknown as typeof t.prisma;
+    const service = createPasswordResetService(recorded, {
+      ...config,
+      PASSWORD_RESET_DAILY_LIMIT: 1,
+    });
+    const ask = async (name: string) => {
+      queries = [];
+      const { challengeId } = await service.request(`${name}@jcet.test`, 'ip');
+      return { challengeId, queries };
+    };
+    const known = await ask('resetqueries');
+    const unknown = await ask('made-up-d');
+    assert.ok(known.queries.length > 0);
+    assert.deepEqual(unknown.queries, known.queries);
+    // A third made-up email is past the college's limit of one, and no warning.
+    assert.deepEqual((await ask('made-up-e')).queries, known.queries);
+
+    // Changing the login's email locks the login and then its codes.
+    for (const { challengeId } of [known, unknown]) {
+      queries = [];
+      await assert.rejects(
+        service.confirm(challengeId, 'wrong', 'QueriesPassword2026!', 'ip'),
+      );
+      const lock = queries.indexOf('.$queryRaw');
+      assert.ok(lock >= 0);
+      assert.ok(
+        lock < queries.indexOf('PasswordResetChallenge.updateMany'),
+        queries.join(),
+      );
+    }
+    await t.prisma.user.update({
+      where: { employeeId: id },
+      data: { status: 'INACTIVE' },
+    });
+    await t.prisma.employee.update({
+      where: { id },
+      data: { status: 'ARCHIVED' },
+    });
+  });
 });

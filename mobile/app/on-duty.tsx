@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { DetailScreen } from '../components/ui/DetailScreen';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
+import { attendanceDay } from '../lib/attendance-api';
 import { useAuth } from '../lib/auth-context';
 import { Alert, confirmAction } from '../lib/dialogs';
 import { canDecideRequests } from '../lib/roles';
@@ -333,8 +334,8 @@ export default function OnDutyScreen() {
         { value: 'pending', label: 'Pending' },
         { value: 'approved', label: 'Approved' },
         { value: 'rejected', label: 'Rejected' },
-        { value: 'my', label: 'My Applications' },
-        { value: 'all', label: 'All Records' },
+        { value: 'my', label: 'Mine' },
+        { value: 'all', label: 'All' },
       ] as const)
     : ([
         { value: 'my', label: 'My Applications' },
@@ -515,13 +516,15 @@ export default function OnDutyScreen() {
                   )}
                   {!!r.hodReviewedAt && (
                     <Text style={styles.facultySub}>
-                      Department review · {r.hodReviewedAt.slice(0, 10)}
+                      Department review ·{' '}
+                      {attendanceDay(new Date(r.hodReviewedAt))}
                       {r.hodNote ? ` · ${r.hodNote}` : ''}
                     </Text>
                   )}
                   {!!r.finalApprovedAt && (
                     <Text style={styles.facultySub}>
-                      Final decision · {r.finalApprovedAt.slice(0, 10)}
+                      Final decision ·{' '}
+                      {attendanceDay(new Date(r.finalApprovedAt))}
                       {r.finalNote ? ` · ${r.finalNote}` : ''}
                     </Text>
                   )}

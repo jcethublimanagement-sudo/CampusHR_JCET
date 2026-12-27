@@ -2,6 +2,7 @@ import { HttpError } from '../../common/http-error.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { Access } from '../auth/auth.service.js';
 import { hasFullAccess } from '../auth/permissions.js';
+import type { LoginEmailNotice } from '../email/password-notice.js';
 import { PROTECTED_ROLES } from '../users/users.service.js';
 import {
   recordChanged,
@@ -98,7 +99,10 @@ const toServiceEventDto = (
 
 const toDate = (date: string) => new Date(`${date}T00:00:00Z`);
 
-export function createEmployeeService(repo: EmployeeRepository) {
+export function createEmployeeService(
+  repo: EmployeeRepository,
+  tellLoginEmailChanged?: LoginEmailNotice,
+) {
   async function findVisible(access: Access, id: string) {
     const scope = employeeScope(access);
     const employee = scope && (await repo.findOne({ AND: [scope, { id }] }));
@@ -165,20 +169,33 @@ export function createEmployeeService(repo: EmployeeRepository) {
   }
 
   /**
-   * The login moves with the email, and its password can be reset from there,
-   * so this follows the same rule as changing the login itself.
+   * Whether saving this staff email also moves the login. Its password can be
+   * reset from there, so this follows the same rule as changing the login
+   * itself. A login may already differ from the staff record; saving the record
+   * repairs that, but never blocks an edit that leaves the email alone.
    */
-  async function assertLoginMayMove(access: Access, id: string, email: string) {
-    const role = await repo.loginRole(id);
-    if (!role) return;
-    if (PROTECTED_ROLES.includes(role) && !hasFullAccess(access.role)) {
+  async function shouldMoveLogin(
+    access: Access,
+    before: EmployeeRecord,
+    email: string,
+  ) {
+    const isNewEmail = email !== before.email;
+    const login = await repo.login(before.id);
+    if (!login) return isNewEmail;
+    if (PROTECTED_ROLES.includes(login.role) && !hasFullAccess(access.role)) {
+      if (!isNewEmail) return false;
       throw new HttpError(
         403,
         'FORBIDDEN',
-        `Only the Principal or a Super Admin can change the email of someone with a ${role} login.`,
+        `Only the Principal or a Super Admin can change the email of someone with a ${login.role} login.`,
       );
     }
-    if (await repo.isLoginEmailTaken(email, id)) throw loginEmailTaken();
+    if (login.email === email) return false;
+    if (await repo.isLoginEmailTaken(email, before.id)) {
+      if (!isNewEmail) return false;
+      throw loginEmailTaken();
+    }
+    return true;
   }
 
   function assertStaffDates(...args: Parameters<typeof staffDatesError>) {
@@ -296,9 +313,9 @@ export function createEmployeeService(repo: EmployeeRepository) {
       });
       await assertReferences(input, id);
       const movesLogin =
-        input.email !== undefined && input.email !== before.email;
-      if (movesLogin) await assertLoginMayMove(access, id, input.email!);
-      const updated = await repo
+        input.email !== undefined &&
+        (await shouldMoveLogin(access, before, input.email));
+      const { updated, oldLoginEmail } = await repo
         .update(
           before,
           {
@@ -312,6 +329,7 @@ export function createEmployeeService(repo: EmployeeRepository) {
             orderRef,
             correction,
           },
+          movesLogin ? input.email : undefined,
         )
         .catch((error: unknown) => {
           // Someone else took the email after the checks above.
@@ -320,6 +338,7 @@ export function createEmployeeService(repo: EmployeeRepository) {
           }
           throw error;
         });
+      if (oldLoginEmail) tellLoginEmailChanged?.(oldLoginEmail);
       return toEmployeeDto(access, updated);
     },
 
@@ -332,7 +351,7 @@ export function createEmployeeService(repo: EmployeeRepository) {
           'You can’t archive your own record.',
         );
       }
-      const role = await repo.loginRole(id);
+      const role = (await repo.login(id))?.role;
       if (
         role &&
         PROTECTED_ROLES.includes(role) &&

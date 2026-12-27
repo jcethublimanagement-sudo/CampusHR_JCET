@@ -22,6 +22,7 @@ import {
   type CircularPriority,
   type MobileCircular,
 } from '../../lib/circulars-api';
+import { useSheetTopInset } from '../ui/useSheetTopInset';
 import { theme } from '../../lib/theme';
 import { Button } from '../ui/Button';
 import { DateField } from '../ui/DateField';
@@ -100,6 +101,7 @@ export function CircularForm({
   onClose: () => void;
   onSaved: (saved: MobileCircular) => void;
 }) {
+  const sheetTop = useSheetTopInset();
   const { user } = useAuth();
   const isWholeCollege =
     user?.permissions.includes('circular.manage.all') ?? false;
@@ -179,7 +181,7 @@ export function CircularForm({
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         accessibilityViewIsModal
       >
-        <View style={styles.header}>
+        <View style={[styles.header, { paddingTop: 16 + sheetTop }]}>
           <View style={styles.grow}>
             <Text accessibilityRole="header" style={styles.title}>
               {circular ? 'Correct Circular' : 'Publish Digital Circular'}

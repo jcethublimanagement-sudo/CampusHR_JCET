@@ -52,6 +52,8 @@ import { listEntries, listPeriods } from '@/features/timetable/api/timetable';
 import { leaveDates } from '@/features/leave/utils/leave';
 import { fetchOnDutyRequests } from '@/features/on-duty/api/onDuty';
 import { fetchWorkAssignments } from '@/features/work-assignments/api/workAssignments';
+import { showDate } from '@/features/employees/utils/dates';
+import { showCampusTime } from '@/lib/campusDate';
 import { apiRequest } from '@/services/api';
 
 import { TodayAtJcet } from './TodayAtJcet';
@@ -79,10 +81,13 @@ export function HodDashboard() {
   // 2. Pending Corrections Query
   const correctionsQuery = useQuery({
     queryKey: ['attendance', 'corrections', { status: 'PENDING' }],
-    queryFn: () => listAttendanceCorrections({ status: 'PENDING' }),
+    queryFn: () => listAttendanceCorrections({ status: 'PENDING', limit: 200 }),
     enabled: can('attendance_correction.approve'),
   });
-  const pendingCorrections = correctionsQuery.data?.data ?? [];
+  // Someone else decides the HOD's own request.
+  const pendingCorrections = correctionsQuery.data?.data.filter(
+    ({ canDecide }) => canDecide !== false,
+  );
 
   // 3. Substitution Leaves Query
   const substitutionQuery = useQuery({
@@ -128,9 +133,12 @@ export function HodDashboard() {
   // 7. Department Work Assignments awaiting review
   const workAssignmentsQuery = useQuery({
     queryKey: ['work-assignments', 'submitted'],
-    queryFn: () => fetchWorkAssignments({ status: 'SUBMITTED' }),
+    queryFn: () => fetchWorkAssignments({ view: 'all', status: 'SUBMITTED' }),
   });
-  const pendingSubmissions = workAssignmentsQuery.data?.data ?? [];
+  // Someone else reviews the HOD's own work.
+  const pendingSubmissions = (workAssignmentsQuery.data?.data ?? []).filter(
+    ({ assignedToId }) => assignedToId !== user?.employeeId,
+  );
 
   // 8. Mutual Class Swaps awaiting HOD approval
   const classSwapsQuery = useQuery({
@@ -165,7 +173,7 @@ export function HodDashboard() {
   const attendedCount = attendance.present + attendance.halfDay;
   const onLeaveCount = attendance.onLeave;
   const pendingLeavesCount = pendingLeaves.length;
-  const pendingCorrectionsCount = correctionsQuery.data?.meta.total;
+  const pendingCorrectionsCount = pendingCorrections?.length;
 
   const totalClassesAffected = affectedLeaves.reduce(
     (acc, l) => acc + l.classes,
@@ -419,7 +427,7 @@ export function HodDashboard() {
               <TableBody>
                 {scheduleSlots.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={6}>
+                    <TableCell colSpan={4}>
                       {timetableQuery.isError || periodsQuery.isError
                         ? 'Timetable unavailable.'
                         : timetableQuery.isPending || periodsQuery.isPending
@@ -499,7 +507,7 @@ export function HodDashboard() {
           </CardHeader>
           <CardContent className="flex-1 space-y-4">
             {pendingLeaves.length > 0 ||
-            pendingCorrections.length > 0 ||
+            Boolean(pendingCorrections?.length) ||
             pendingSubmissions.length > 0 ? (
               <div className="space-y-3">
                 {/* Pending Leaves */}
@@ -535,7 +543,7 @@ export function HodDashboard() {
                 ))}
 
                 {/* Pending Corrections */}
-                {pendingCorrections.map((corr) => (
+                {pendingCorrections?.map((corr) => (
                   <div
                     key={corr.id}
                     className="flex items-center justify-between p-3 rounded-xl border border-border bg-card hover:bg-muted/30 transition-colors"
@@ -548,7 +556,8 @@ export function HodDashboard() {
                         <StatusBadge status="Late" label="Punch Correction" />
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Date: {corr.date} · Req: {corr.requestedStatus}
+                        Date: {showDate(corr.date.slice(0, 10))} · Req:{' '}
+                        {corr.requestedStatus}
                       </p>
                     </div>
                     <Button
@@ -587,9 +596,9 @@ export function HodDashboard() {
                         {task.title}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Due: {task.dueDate} · Submitted:{' '}
+                        Due: {showCampusTime(task.dueDate)} · Submitted:{' '}
                         {task.submittedAt
-                          ? new Date(task.submittedAt).toLocaleDateString()
+                          ? showCampusTime(task.submittedAt)
                           : 'Recently'}
                       </p>
                     </div>
@@ -599,7 +608,7 @@ export function HodDashboard() {
                       variant="default"
                       className="shrink-0 text-xs"
                     >
-                      <Link to="/work-assignments">
+                      <Link to={`/work-assignments?assignment=${task.id}`}>
                         Review
                         <ArrowRight className="ml-1 h-3.5 w-3.5" />
                       </Link>

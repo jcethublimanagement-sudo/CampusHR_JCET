@@ -253,7 +253,7 @@ export function LeaveTypesPanel() {
               />
             ) : (
               <div className="overflow-x-auto">
-                <Table className="min-w-[58rem]">
+                <Table className="min-w-[58rem] [&_td]:whitespace-normal">
                   <TableCaption className="sr-only">
                     JCET Leave Policies and Rules
                   </TableCaption>
@@ -262,6 +262,7 @@ export function LeaveTypesPanel() {
                       <TableHead scope="col" className="pl-6">
                         Code & Policy
                       </TableHead>
+                      <TableHead scope="col">Status</TableHead>
                       <TableHead scope="col">Workforce</TableHead>
                       <TableHead scope="col" className="text-right">
                         Entitlement
@@ -271,8 +272,10 @@ export function LeaveTypesPanel() {
                       <TableHead scope="col">Notice / Max</TableHead>
                       <TableHead scope="col">Coverage Type</TableHead>
                       <TableHead scope="col">Attendance</TableHead>
-                      <TableHead scope="col">Status</TableHead>
-                      <TableHead scope="col" className="pr-6 text-right">
+                      <TableHead
+                        scope="col"
+                        className="bg-card pr-6 text-right md:sticky md:right-0"
+                      >
                         Action
                       </TableHead>
                     </TableRow>
@@ -284,7 +287,7 @@ export function LeaveTypesPanel() {
 
                       return (
                         <TableRow key={pol.id}>
-                          <TableCell className="pl-6">
+                          <TableCell className="min-w-56 pl-6">
                             <div className="flex items-center gap-2">
                               <span
                                 className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ${theme.bg} ${theme.text}`}
@@ -296,11 +299,25 @@ export function LeaveTypesPanel() {
                                   {pol.name}
                                 </span>
                                 {pol.description && (
-                                  <span className="text-xs text-muted-foreground line-clamp-1">
+                                  <span className="line-clamp-2 text-xs text-muted-foreground">
                                     {pol.description}
                                   </span>
                                 )}
                               </div>
+                            </div>
+                          </TableCell>
+
+                          <TableCell>
+                            <div className="flex flex-col gap-1">
+                              <StatusBadge
+                                status={pol.active ? 'Active' : 'Inactive'}
+                                label={pol.active ? 'Active' : 'Inactive'}
+                              />
+                              {pol.approvalStatus === 'AWAITING_APPROVAL' && (
+                                <span className="inline-flex items-center rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300 w-fit">
+                                  Awaiting Approval
+                                </span>
+                              )}
                             </div>
                           </TableCell>
 
@@ -395,21 +412,7 @@ export function LeaveTypesPanel() {
                             )}
                           </TableCell>
 
-                          <TableCell>
-                            <div className="flex flex-col gap-1">
-                              <StatusBadge
-                                status={pol.active ? 'Active' : 'Inactive'}
-                                label={pol.active ? 'Active' : 'Inactive'}
-                              />
-                              {pol.approvalStatus === 'AWAITING_APPROVAL' && (
-                                <span className="inline-flex items-center rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300 w-fit">
-                                  Awaiting Approval
-                                </span>
-                              )}
-                            </div>
-                          </TableCell>
-
-                          <TableCell className="pr-6 text-right">
+                          <TableCell className="bg-card pr-6 text-right md:sticky md:right-0">
                             <Button
                               variant="ghost"
                               size="sm"
@@ -598,7 +601,12 @@ export function LeaveTypesPanel() {
       )}
 
       {newAdjustmentOpen && (
-        <NewAdjustmentDialog onClose={() => setNewAdjustmentOpen(false)} />
+        <NewAdjustmentDialog
+          years={years.filter((item) =>
+            policies.some((p) => p.policyYear === item),
+          )}
+          onClose={() => setNewAdjustmentOpen(false)}
+        />
       )}
     </Card>
   );

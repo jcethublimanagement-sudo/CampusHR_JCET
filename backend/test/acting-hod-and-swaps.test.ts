@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { campusDay } from '../src/common/campus-time.js';
 import {
   classifyFairness,
   createSwapSchema,
@@ -20,6 +21,8 @@ test('fairnessQuerySchema enforces bounded 7-to-365 day windows', () => {
   assert.equal(fairnessQuerySchema.safeParse({ days: 2 }).success, false);
   assert.equal(fairnessQuerySchema.safeParse({ days: 500 }).success, false);
 });
+
+const today = campusDay().toISOString().slice(0, 10);
 
 test('createSwapSchema and createDelegationSchema validate required dates and fields', () => {
   assert.equal(
@@ -45,10 +48,20 @@ test('createSwapSchema and createDelegationSchema validate required dates and fi
     createDelegationSchema.safeParse({
       departmentId: 1,
       actingEmployeeId: '550e8400-e29b-41d4-a716-446655440002',
-      startDate: '2026-12-20',
-      endDate: '2026-12-24',
+      startDate: today,
+      endDate: today,
       reason: 'HOD attending VTU valuation camp',
     }).success,
     true,
+  );
+  assert.equal(
+    createDelegationSchema.safeParse({
+      departmentId: 1,
+      actingEmployeeId: '550e8400-e29b-41d4-a716-446655440002',
+      startDate: '2026-12-01',
+      endDate: '2026-12-05',
+    }).success,
+    false,
+    'entirely in the past',
   );
 });

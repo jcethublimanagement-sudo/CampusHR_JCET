@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import { z } from 'zod';
+import { entrySchema } from '@/features/timetable/api/timetable';
 import { apiRequest } from '@/services/api';
 
 export const LEAVE_STATUS_LABEL = {
@@ -229,6 +230,13 @@ export async function listRequests(filters: RequestFilters) {
   return list(requestSchema).parse(
     await apiRequest(`/leave/requests?${search}`),
   ).data;
+}
+
+/** The applicant's weekly classes, for anyone who may see the request. */
+export async function listApplicantClasses(requestId: string) {
+  return z
+    .object({ data: z.array(entrySchema) })
+    .parse(await apiRequest(`/leave/requests/${requestId}/classes`)).data;
 }
 
 export async function getRequest(id: string) {

@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../ui/Icon';
+import { attendanceDay } from '../../lib/attendance-api';
 import { theme } from '../../lib/theme';
 import type { LeaveRequestDto } from '../../lib/leave-api';
 
@@ -181,7 +182,7 @@ export function ApprovalPath({ request }: { request: LeaveRequestDto }) {
           <Text style={styles.pathTitle}>Request submitted</Text>
           <Text style={styles.detail}>
             {request.createdAt
-              ? leaveDate(request.createdAt)
+              ? leaveDate(attendanceDay(new Date(request.createdAt)))
               : 'Submission recorded'}
           </Text>
         </View>
@@ -222,7 +223,7 @@ export function ApprovalPath({ request }: { request: LeaveRequestDto }) {
               </Text>
               <Text style={styles.detail}>
                 {decision
-                  ? `${rejected ? 'Rejected' : 'Recorded'}${decision.decidedBy ? ` by ${decision.decidedBy}` : ''} · ${leaveDate(decision.decidedAt)}`
+                  ? `${rejected ? 'Rejected' : 'Recorded'}${decision.decidedBy ? ` by ${decision.decidedBy}` : ''} · ${leaveDate(attendanceDay(new Date(decision.decidedAt)))}`
                   : pending
                     ? 'Awaiting review'
                     : request.status === 'CANCELLED'

@@ -22,7 +22,10 @@ import type {
   OnDutyRepository,
 } from './on-duty.repository.js';
 import { isWriteConflict } from '../../common/write-conflict.js';
-import { assertSemesterLimit } from '../leave/semester-limit.js';
+import {
+  assertNoOtherRecord,
+  assertSemesterLimit,
+} from '../leave/semester-limit.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ON_DUTY_SPAN_DAYS = 366;
@@ -235,6 +238,19 @@ export function createOnDutyService(
       data,
       audit,
       attendance,
+      data.status === 'RECOMMENDED' || data.status === 'APPROVED'
+        ? {
+            employeeId: request.employeeId,
+            run: (tx) =>
+              assertNoOtherRecord(
+                tx,
+                request.employeeId,
+                'leave',
+                { start: request.startDate, end: request.endDate },
+                'This person also has',
+              ),
+          }
+        : undefined,
     );
     if (!updated) {
       throw new HttpError(
@@ -439,14 +455,24 @@ export function createOnDutyService(
         attachmentName: input.attachmentName,
       } satisfies Parameters<typeof repo.create>[0];
       const created = await repo
-        .create(data, (tx) =>
-          assertSemesterLimit(
+        .create(data, async (tx) => {
+          const dates = { start: startDate, end: data.endDate };
+          for (const kind of ['onDuty', 'leave'] as const) {
+            await assertNoOtherRecord(
+              tx,
+              employee.id,
+              kind,
+              dates,
+              'You already have',
+            );
+          }
+          await assertSemesterLimit(
             tx,
             employee.id,
             { category: input.category },
-            { start: startDate, end: data.endDate, days: totalDays },
-          ),
-        )
+            { ...dates, days: totalDays },
+          );
+        })
         .catch((error: unknown) => {
           if (!isWriteConflict(error)) throw error;
           throw new HttpError(

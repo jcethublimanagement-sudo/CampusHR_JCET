@@ -32,11 +32,20 @@ const REASON_MAX = 500;
 /** Today on this device, as YYYY-MM-DD. */
 const today = () => new Date().toLocaleDateString('en-CA');
 
-export function NewAdjustmentDialog({ onClose }: { onClose: () => void }) {
+export function NewAdjustmentDialog({
+  years,
+  onClose,
+}: {
+  /** Years that have leave policies. */
+  years: string[];
+  onClose: () => void;
+}) {
   const queryClient = useQueryClient();
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [leaveCode, setLeaveCode] = useState('CL');
-  const [policyYear, setPolicyYear] = useState(THIS_YEAR);
+  const [policyYear, setPolicyYear] = useState(
+    years.includes(THIS_YEAR) ? THIS_YEAR : (years.at(-1) ?? THIS_YEAR),
+  );
   const [adjustmentType, setAdjustmentType] = useState<
     'CREDIT' | 'DEBIT' | 'OPENING_CORRECTION'
   >('CREDIT');
@@ -57,7 +66,7 @@ export function NewAdjustmentDialog({ onClose }: { onClose: () => void }) {
       return createLeaveAdjustment({
         employeeId,
         leaveCode,
-        policyYear: policyYear.trim(),
+        policyYear,
         adjustmentType,
         days: Number(days),
         reason: fullReason,
@@ -146,12 +155,18 @@ export function NewAdjustmentDialog({ onClose }: { onClose: () => void }) {
 
             <Field>
               <FieldLabel htmlFor="adj-year">Year</FieldLabel>
-              <Input
-                id="adj-year"
-                className="min-h-11"
-                value={policyYear}
-                onChange={(e) => setPolicyYear(e.target.value)}
-              />
+              <Select value={policyYear} onValueChange={setPolicyYear}>
+                <SelectTrigger id="adj-year" className="min-h-11">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {years.map((year) => (
+                    <SelectItem key={year} value={year}>
+                      {year}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Field>
           </div>
 

@@ -97,7 +97,7 @@ export default function SettingsPage() {
             Last saved: {new Date(query.data.updatedAt).toLocaleString('en-IN')}
           </p>
         )}
-        {/* Section 0: Apple Appearance Mode */}
+        {/* Section 0: Appearance */}
         <Card>
           <CardHeader>
             <div className="flex items-center gap-2">
@@ -109,8 +109,7 @@ export default function SettingsPage() {
               <CardTitle className="text-base">Appearance</CardTitle>
             </div>
             <CardDescription className="text-xs">
-              Switch between Apple Light and Dark appearance modes for this
-              browser.
+              Choose light or dark for this browser.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">
@@ -143,7 +142,7 @@ export default function SettingsPage() {
               </CardTitle>
             </div>
             <CardDescription className="text-xs">
-              Affiliation parameters and active academic calendar period.
+              Shown for reference. These details cannot be changed here.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -154,15 +153,8 @@ export default function SettingsPage() {
               <Input
                 id="settings-field-1"
                 value={settings.general.collegeName}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    general: {
-                      ...settings.general,
-                      collegeName: e.target.value,
-                    },
-                  })
-                }
+                readOnly
+                className="bg-muted/40"
               />
             </div>
             <div className="space-y-1.5">
@@ -172,15 +164,8 @@ export default function SettingsPage() {
               <Input
                 id="settings-field-2"
                 value={settings.general.campusLocation}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    general: {
-                      ...settings.general,
-                      campusLocation: e.target.value,
-                    },
-                  })
-                }
+                readOnly
+                className="bg-muted/40"
               />
             </div>
             <div className="space-y-1.5">
@@ -190,15 +175,8 @@ export default function SettingsPage() {
               <Input
                 id="settings-field-3"
                 value={settings.general.affiliation}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    general: {
-                      ...settings.general,
-                      affiliation: e.target.value,
-                    },
-                  })
-                }
+                readOnly
+                className="bg-muted/40"
               />
             </div>
             <div className="space-y-1.5">
@@ -238,6 +216,9 @@ export default function SettingsPage() {
                 <Input
                   id="settings-field-5"
                   type="number"
+                  min={0}
+                  max={72}
+                  required
                   value={settings.hrRules.workloadAssistantProf}
                   onChange={(e) =>
                     setSettings({
@@ -262,6 +243,9 @@ export default function SettingsPage() {
                 <Input
                   id="settings-field-6"
                   type="number"
+                  min={0}
+                  max={72}
+                  required
                   value={settings.hrRules.workloadAssociateProf}
                   onChange={(e) =>
                     setSettings({
@@ -286,6 +270,9 @@ export default function SettingsPage() {
                 <Input
                   id="settings-field-7"
                   type="number"
+                  min={0}
+                  max={72}
+                  required
                   value={settings.hrRules.workloadProfessor}
                   onChange={(e) =>
                     setSettings({

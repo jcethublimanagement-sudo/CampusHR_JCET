@@ -888,6 +888,13 @@ export async function mockAuthApi(page, webOrigin) {
         data: facultyId === facultyUser.employeeId ? ashaClasses : [],
       });
     }
+    if (/^leave\/requests\/[^/]+\/classes$/.test(path)) {
+      const id = path.split('/')[2];
+      const leave = state.leave.find((item) => item.id === id);
+      return json(route, 200, {
+        data: leave?.employee.id === facultyUser.employeeId ? ashaClasses : [],
+      });
+    }
     if (path === 'substitution/leave') {
       return json(route, 200, {
         data: substitutionLeave.map(({ leave, classes }) => ({

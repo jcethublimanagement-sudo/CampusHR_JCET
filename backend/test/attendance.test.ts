@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createMemoryAttendanceRepository } from './attendance-memory.js';
+import { campusDay } from '../src/common/campus-time.js';
+import { correctionRequestSchema } from '../src/modules/attendance/attendance.schema.js';
 import { createAttendanceService } from '../src/modules/attendance/attendance.service.js';
 
 test('punch records check-in and check-out with correct statuses', async () => {
@@ -49,6 +51,80 @@ test('attendance requires a linked employee record', async () => {
     () => service.punch(adminWithoutEmployee, { source: 'WEB' }),
     { message: 'Only staff linked to an employee record can punch in/out.' },
   );
+});
+
+test('a correction must end after it starts, also when an old one is approved', async () => {
+  const reversed = {
+    date: '2026-10-19',
+    requestedCheckIn: '2026-10-19T11:30:00.000Z',
+    requestedCheckOut: '2026-10-19T03:30:00.000Z',
+    requestedStatus: 'PRESENT' as const,
+    reason: 'Biometric device was offline',
+  };
+  const parsed = correctionRequestSchema.safeParse(reversed);
+  assert.equal(
+    parsed.error?.issues[0]?.message,
+    'Check-out must be later than check-in.',
+  );
+  assert.ok(
+    correctionRequestSchema.safeParse({ ...reversed, requestedCheckIn: null })
+      .success,
+  );
+
+  // Saved before the rule existed.
+  const service = createAttendanceService(createMemoryAttendanceRepository());
+  const applicant = {
+    userId: 'user-1',
+    scope: 'own' as const,
+    employeeId: 'emp-1',
+    departmentId: 1,
+  };
+  const hod = {
+    userId: 'hod-1',
+    scope: 'department' as const,
+    employeeId: 'emp-hod',
+    departmentId: 1,
+  };
+  const old = await service.requestCorrection(applicant, reversed);
+  await assert.rejects(
+    service.reviewCorrection(hod, old.id, { status: 'APPROVED' }),
+    { code: 'INVALID_TIMES' },
+  );
+  const rejected = await service.reviewCorrection(hod, old.id, {
+    status: 'REJECTED',
+  });
+  assert.equal(rejected.status, 'REJECTED');
+});
+
+test('HR cannot record impossible times', async () => {
+  const service = createAttendanceService(createMemoryAttendanceRepository());
+  const hr = {
+    userId: 'hr-1',
+    scope: 'all' as const,
+    employeeId: 'emp-hr',
+    departmentId: null,
+  };
+  const record = (date: string, checkIn?: string, checkOut?: string) =>
+    service.manualRecord(hr, {
+      employeeId: 'emp-1',
+      date,
+      checkIn,
+      checkOut,
+      status: 'PRESENT',
+    });
+  const soon = new Date(Date.now() + 60_000).toISOString();
+  const impossible: [[string, string?, string?], RegExp][] = [
+    [['2099-01-01'], /future/],
+    [['2026-12-01', '2026-11-01T04:00:00Z'], /same date/],
+    [['2026-12-01', '2026-12-01T11:30:00Z', '2026-12-01T03:30:00Z'], /before/],
+    [
+      [campusDay(soon).toISOString().slice(0, 10), soon],
+      /not happened yet|future/,
+    ],
+  ];
+  for (const [bad, message] of impossible)
+    await assert.rejects(record(bad[0], bad[1], bad[2]), message);
+  await record('2026-12-01', '2026-12-01T03:30:00Z', '2026-12-01T11:30:00Z');
 });
 
 test('requesting and reviewing an attendance correction updates attendance', async () => {

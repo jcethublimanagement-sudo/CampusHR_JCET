@@ -343,6 +343,9 @@ function LeaveRecords({
     }
     return true;
   });
+  const openApply = () => {
+    if (types.isSuccess && activeTypes.length > 0) setApply(true);
+  };
   const records = tab === 'approvals' && approvals ? queue : mine;
   const personal = tab !== 'approvals' || !approvals;
   const visibleRecords = (records.data ?? []).filter((request) => {
@@ -490,7 +493,7 @@ function LeaveRecords({
               onPress={() => {
                 setPersonalSection('apply');
                 setTab('mine');
-                if (types.isSuccess && activeTypes.length > 0) setApply(true);
+                openApply();
               }}
             >
               Apply for leave
@@ -672,7 +675,10 @@ function LeaveRecords({
                       { value: 'requests', label: 'My Requests' },
                     ]}
                     value={personalSection}
-                    onChange={setPersonalSection}
+                    onChange={(section) => {
+                      setPersonalSection(section);
+                      if (section === 'apply') openApply();
+                    }}
                   />
                   {personalSection !== 'apply' && (
                     <View style={styles.balanceSection}>
@@ -842,6 +848,19 @@ function LeaveRecords({
                       No active leave types are available.
                     </Text>
                   )}
+
+                  {personalSection === 'apply' && types.isPending && (
+                    <Skeleton label="Loading leave types" />
+                  )}
+
+                  {personalSection === 'apply' &&
+                    types.isSuccess &&
+                    activeTypes.length > 0 && (
+                      <Text style={styles.subtitle}>
+                        Use “Apply for leave” above to start a request, then
+                        follow it in My Requests.
+                      </Text>
+                    )}
 
                   {personalSection === 'requests' && (
                     <View style={styles.requestHeading}>

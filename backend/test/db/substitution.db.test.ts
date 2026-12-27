@@ -311,6 +311,7 @@ describe('substitution (PostgreSQL)', () => {
           assignedByUserId: user.id,
         },
         clashing,
+        clashing.facultyId,
         { actorUserId: user.id, action: 'substitution.assign' },
       ),
       { status: 400, code: 'NOT_AVAILABLE' },

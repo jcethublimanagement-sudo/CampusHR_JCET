@@ -173,6 +173,18 @@ export default function ClassSwapsScreen() {
           <Text style={styles.sectionTitle}>New Swap Proposal</Text>
           {slotsQuery.isLoading ? (
             <ActivityIndicator color={theme.colors.primary} />
+          ) : slotsQuery.isError ? (
+            <>
+              <Text accessibilityRole="alert" style={styles.meta}>
+                Classes could not be loaded.
+              </Text>
+              <Button
+                variant="secondary"
+                onPress={() => void slotsQuery.refetch()}
+              >
+                Try again
+              </Button>
+            </>
           ) : (
             <>
               <Text style={styles.fieldLabel}>1. Select your class</Text>

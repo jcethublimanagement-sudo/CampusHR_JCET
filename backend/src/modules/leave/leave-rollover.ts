@@ -68,8 +68,9 @@ type RolloverBalance = EmployeeRolloverRecord['balances'][number];
 
 const forbidden = (message: string) => new HttpError(403, 'FORBIDDEN', message);
 
+const round = (days: number) => Math.round(days * 100) / 100;
 const total = (balances: RolloverBalance[], key: 'carriedForward' | 'lapsed') =>
-  balances.reduce((sum, balance) => sum + balance[key], 0);
+  round(balances.reduce((sum, balance) => sum + balance[key], 0));
 
 function groupByEmployee<T extends { employeeId: string }>(rows: T[]) {
   const groups = new Map<string, T[]>();
@@ -167,9 +168,10 @@ function summarise(
       departmentCode: department.code,
       departmentName: department.name,
       employeeCount: (before?.employeeCount ?? 0) + 1,
-      carriedForward:
+      carriedForward: round(
         (before?.carriedForward ?? 0) + total(balances, 'carriedForward'),
-      lapsed: (before?.lapsed ?? 0) + total(balances, 'lapsed'),
+      ),
+      lapsed: round((before?.lapsed ?? 0) + total(balances, 'lapsed')),
     });
   }
   const all = left.flatMap((record) => record.balances);
@@ -181,8 +183,7 @@ function summarise(
     rolledOverIds: records
       .filter((record) => rolledOver.has(record.employeeId))
       .map((record) => record.employeeId),
-    nothingLeft:
-      rolledOver.size > 0 && totalDaysCarriedForward + totalDaysLapsed === 0,
+    nothingLeft: totalDaysCarriedForward + totalDaysLapsed === 0,
     policiesWithoutLimit,
     totalEmployees: left.length,
     totalDaysCarriedForward,
@@ -389,6 +390,13 @@ export function createLeaveRollover(
         ),
         records: records.filter((record) => !rolledOver.has(record.employeeId)),
       };
+      if (summary.nothingLeft && rolledOver.size === 0) {
+        throw new HttpError(
+          409,
+          'NOTHING_TO_ROLL_OVER',
+          `There is no unused leave from ${fromYear} to carry forward or lapse.`,
+        );
+      }
       if (summary.nothingLeft) {
         throw new HttpError(
           409,

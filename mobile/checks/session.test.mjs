@@ -607,3 +607,31 @@ test('a stalled read or write stops after 20 seconds without a retry or a sign-o
     assert.equal(s.getSession().status, 'signedIn');
   }
 });
+
+test('a failed connection is explained in plain words, never with the raw Android error', async () => {
+  const raw = new TypeError(
+    'fetch failed: java.net.ConnectException: Failed to connect to /10.0.2.2:4711',
+  );
+  const s = await load();
+  mock.method(globalThis, 'fetch', () => Promise.reject(raw));
+  await assert.rejects(
+    login(s),
+    /^Error: Cannot reach CampusHR\. Check your connection and try again\.$/,
+  );
+  assert.equal(s.getSession().status, 'signedOut');
+  mockServer(async () => json(payload()));
+  await login(s);
+  mock.method(globalThis, 'fetch', () => Promise.reject(raw));
+  await assert.rejects(
+    s.apiFetch('/leave/types'),
+    /^Error: No connection\. Check your signal and try again\.$/,
+  );
+  await assert.rejects(
+    s.apiFetch('/on-duty', { method: 'POST' }),
+    /may still have been saved/,
+  );
+  // A caller that stops its own request still gets its own error.
+  const stopped = globalThis.AbortSignal.abort();
+  await assert.rejects(s.apiFetch('/leave/types', { signal: stopped }), raw);
+  assert.equal(s.getSession().status, 'signedIn');
+});

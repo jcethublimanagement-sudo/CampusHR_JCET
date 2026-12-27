@@ -154,7 +154,10 @@ export const createLeaveBalanceAdjustmentSchema = z
       .min(1)
       .max(20)
       .transform((s) => s.toUpperCase()),
-    policyYear: z.string().trim().min(4).max(20),
+    policyYear: z
+      .string()
+      .trim()
+      .regex(/^\d{4}$/, 'Enter a four-digit year, e.g. 2026.'),
     adjustmentType: LeaveAdjustmentTypeEnum,
     days: z.number().positive('Days must be greater than 0'),
     reason: z.string().trim().min(3).max(500),

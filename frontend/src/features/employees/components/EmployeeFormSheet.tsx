@@ -70,7 +70,9 @@ const formFields = z.object({
   retirementDate: z.string(),
   qualification: optional,
   specialization: optional,
-  experienceYears: z.string().regex(/^(\d{1,2})?$/, 'Enter whole years, 0–60.'),
+  experienceYears: z
+    .string()
+    .regex(/^([0-5]?\d|60)?$/, 'Enter whole years, 0–60.'),
   // Asked only when the department, designation or employment type changes.
   postChange: z.enum(['', 'posting', 'correction']),
   effectiveDate: z.string(),

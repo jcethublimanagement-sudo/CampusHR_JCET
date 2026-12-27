@@ -41,12 +41,13 @@ test('parseAllowedSerials normalizes comma-separated serial allowlist', () => {
   assert.equal(set.has('BWXP456'), true);
 });
 
-test('eSSL ADMS router enforces SN allowlist, answers handshake, and syncs ATTLOG via biometricPin', async () => {
+test('eSSL ADMS router enforces SN allowlist, answers handshake, and syncs ATTLOG via biometricPin', async (context) => {
+  const warned = context.mock.method(console, 'warn', () => {});
   const syncedCalls: Array<Record<string, unknown>> = [];
   const mockAttendance = {
     async syncBiometricPunches(payload: Record<string, unknown>) {
       syncedCalls.push(payload);
-      return { processed: 1, unmatchedCodes: [] };
+      return { processed: 1, unmatchedCodes: ['999'] };
     },
   } as unknown as AttendanceService;
 
@@ -109,6 +110,12 @@ test('eSSL ADMS router enforces SN allowlist, answers handshake, and syncs ATTLO
     assert.equal(punches[0]?.employeeCode, 'JCET-CSE-001');
     assert.equal(punches[0]?.verificationType, 'FACE');
     assert.equal(punches[0]?.deviceId, 'ESSL:SN-LBM01');
+
+    // Someone can see that a PIN belongs to nobody.
+    assert.match(
+      String(warned.mock.calls[0]?.arguments[0]),
+      /SN-LBM01.*PIN 999/,
+    );
 
     // Heartbeat
     const hb = await fetch(`${base}/iclock/getrequest?SN=SN-LBM01`);

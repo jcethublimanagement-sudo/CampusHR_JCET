@@ -45,10 +45,25 @@ export class ApiError extends Error {
 }
 /** The server did not answer in time. A write may still have been saved. */
 export class TimeoutError extends Error {}
+const NO_CONNECTION = 'No connection. Check your signal and try again.';
 /** Nothing was sent, so the session is still good. */
 class OfflineError extends Error {
   constructor() {
-    super('No connection. Check your signal and try again.');
+    super(NO_CONNECTION);
+  }
+}
+/** Android's own text for a failed request names Java classes and the server. */
+async function send(url: string, init: RequestInit) {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    if (init.signal?.aborted) throw error;
+    throw new Error(
+      (init.method ?? 'GET').toUpperCase() === 'GET'
+        ? NO_CONNECTION
+        : 'The connection failed. It may still have been saved. Check your signal and refresh before trying again.',
+      { cause: error },
+    );
   }
 }
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -131,7 +146,12 @@ async function authPost(
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       },
-    );
+    ).catch((cause: unknown) => {
+      throw new Error(
+        'Cannot reach CampusHR. Check your connection and try again.',
+        { cause },
+      );
+    });
     if (!response.ok) throw await responseError(response);
     if (action === 'password' && response.status !== 204)
       throw new Error(
@@ -389,11 +409,11 @@ export async function apiFetch(
       credentials: native ? ('omit' as const) : ('include' as const),
     };
     // A caller with its own signal sets its own time limit.
-    if (options.signal) return fetch(`${API_BASE_URL}${path}`, options);
+    if (options.signal) return send(`${API_BASE_URL}${path}`, options);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
-      return await fetch(`${API_BASE_URL}${path}`, {
+      return await send(`${API_BASE_URL}${path}`, {
         ...options,
         signal: controller.signal,
       });

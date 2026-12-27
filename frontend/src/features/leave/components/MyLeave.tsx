@@ -10,6 +10,7 @@ import {
   balancesQuery,
   listLeaveTypes,
   listRequests,
+  type Balance,
   type LeaveRequest,
 } from '../api/leave';
 import { formatDays, getLeaveTheme } from '../utils/leave';
@@ -53,6 +54,9 @@ export function MyLeave({
       (b) => b.leaveType.code === type.code,
     );
   });
+  const bookedNextYear = requests.data?.some(({ endDate }) =>
+    endDate.startsWith(String(currentYear + 1)),
+  );
   const failed = [types, balances, requests].find((query) => query.isError);
 
   if (failed) {
@@ -111,102 +115,15 @@ export function MyLeave({
             HR hasn’t set up leave types yet, so there is nothing to apply for.
           </p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {balances.data.map((balance) => {
-              const theme = getLeaveTheme(balance.leaveType.code);
-              const isPolicyBased =
-                balance.entitled === null || balance.remaining === null;
-              const isOfficialDuty =
-                balance.leaveType.code === 'OOD' ||
-                balance.leaveType.code === 'ODE';
-
-              return (
-                <div
-                  key={balance.leaveType.id}
-                  className={`group relative flex flex-col justify-between rounded-xl border bg-card p-4 transition-all hover:border-foreground/20 hover:shadow-xs ${
-                    !balance.active ? 'opacity-60' : ''
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold uppercase tracking-wider ${theme.bg} ${theme.text}`}
-                      >
-                        {balance.leaveType.code}
-                      </span>
-                      {isOfficialDuty && (
-                        <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                          <ShieldCheck className="size-3" />
-                          Official Duty
-                        </span>
-                      )}
-                    </div>
-                    {!balance.active && (
-                      <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                        Inactive
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="mt-2.5">
-                    <h3 className="text-sm font-semibold text-foreground line-clamp-1">
-                      {balance.leaveType.name}
-                    </h3>
-
-                    {isPolicyBased ? (
-                      <div className="mt-2 flex items-baseline gap-1">
-                        <span className="text-lg font-semibold tracking-tight text-foreground">
-                          As per policy
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="mt-2 flex items-baseline gap-1.5">
-                        <span className="text-2xl font-bold tabular-nums tracking-tight text-foreground">
-                          {balance.remaining}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          remaining of {balance.entitled} entitled
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="mt-3 border-t pt-2 text-xs text-muted-foreground">
-                    {isPolicyBased ? (
-                      <div className="flex items-center justify-between">
-                        <span>{formatDays(balance.used)} recorded</span>
-                        {balance.pending > 0 && (
-                          <span className="text-amber-600 dark:text-amber-400 font-medium">
-                            {formatDays(balance.pending)} pending
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span>{balance.used} used</span>
-                        <span>·</span>
-                        <span
-                          className={
-                            balance.pending > 0
-                              ? 'text-amber-600 dark:text-amber-400 font-medium'
-                              : ''
-                          }
-                        >
-                          {balance.pending} pending
-                        </span>
-                        {balance.carriedIn > 0 && (
-                          <>
-                            <span>·</span>
-                            <span>{balance.carriedIn} carried</span>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <BalanceCards balances={balances.data} />
+        )}
+        {bookedNextYear && nextBalances.data && (
+          <>
+            <h2 className="mt-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+              Your balances — {currentYear + 1}
+            </h2>
+            <BalanceCards balances={nextBalances.data} />
+          </>
         )}
       </section>
 
@@ -243,6 +160,106 @@ export function MyLeave({
           onClose={() => onApplyChange(false)}
         />
       )}
+    </div>
+  );
+}
+
+function BalanceCards({ balances }: { balances: Balance[] }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      {balances.map((balance) => {
+        const theme = getLeaveTheme(balance.leaveType.code);
+        const isPolicyBased =
+          balance.entitled === null || balance.remaining === null;
+        const isOfficialDuty =
+          balance.leaveType.code === 'OOD' || balance.leaveType.code === 'ODE';
+
+        return (
+          <div
+            key={balance.leaveType.id}
+            className={`group relative flex flex-col justify-between rounded-xl border bg-card p-4 transition-all hover:border-foreground/20 hover:shadow-xs ${
+              !balance.active ? 'opacity-60' : ''
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold uppercase tracking-wider ${theme.bg} ${theme.text}`}
+                >
+                  {balance.leaveType.code}
+                </span>
+                {isOfficialDuty && (
+                  <span className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    <ShieldCheck className="size-3" />
+                    Official Duty
+                  </span>
+                )}
+              </div>
+              {!balance.active && (
+                <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                  Inactive
+                </span>
+              )}
+            </div>
+
+            <div className="mt-2.5">
+              <h3 className="text-sm font-semibold text-foreground line-clamp-1">
+                {balance.leaveType.name}
+              </h3>
+
+              {isPolicyBased ? (
+                <div className="mt-2 flex items-baseline gap-1">
+                  <span className="text-lg font-semibold tracking-tight text-foreground">
+                    As per policy
+                  </span>
+                </div>
+              ) : (
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <span className="text-2xl font-bold tabular-nums tracking-tight text-foreground">
+                    {balance.remaining}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    remaining of {balance.entitled} entitled
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-3 border-t pt-2 text-xs text-muted-foreground">
+              {isPolicyBased ? (
+                <div className="flex items-center justify-between">
+                  <span>{formatDays(balance.used)} recorded</span>
+                  {balance.pending > 0 && (
+                    <span className="text-amber-600 dark:text-amber-400 font-medium">
+                      {formatDays(balance.pending)} pending
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span>{balance.used} used</span>
+                  <span>·</span>
+                  <span
+                    className={
+                      balance.pending > 0
+                        ? 'text-amber-600 dark:text-amber-400 font-medium'
+                        : ''
+                    }
+                  >
+                    {balance.pending} pending
+                  </span>
+                  {balance.carriedIn > 0 && (
+                    <>
+                      <span>·</span>
+                      <span>{balance.carriedIn} carried</span>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

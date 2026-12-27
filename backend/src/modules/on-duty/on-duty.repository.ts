@@ -95,6 +95,10 @@ export interface OnDutyRepository {
     data: Prisma.OnDutyRequestUncheckedUpdateManyInput,
     audit: Pick<AuditEntry, 'actorUserId' | 'action' | 'ip'>,
     attendance?: { employeeId: string; dates: Date[]; dutyTitle: string },
+    check?: {
+      employeeId: string;
+      run: (tx: Prisma.TransactionClient) => Promise<void>;
+    },
   ): Promise<OnDutyRecord | null>;
   findEmployee(id: string): Promise<{
     id: string;
@@ -216,8 +220,13 @@ export function createOnDutyRepository(prisma: PrismaClient): OnDutyRepository {
       return toRecord(row);
     },
 
-    async transition(id, expectedStatus, data, audit, attendance) {
+    async transition(id, expectedStatus, data, audit, attendance, check) {
       return prisma.$transaction(async (tx) => {
+        if (check) {
+          // Leave is approved under the same lock, so not both at once.
+          await lockAttendance(tx, [check.employeeId]);
+          await check.run(tx);
+        }
         const { count } = await tx.onDutyRequest.updateMany({
           where: { id, status: expectedStatus },
           data,

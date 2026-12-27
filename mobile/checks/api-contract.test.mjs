@@ -144,6 +144,33 @@ test('work is assigned, updated and reviewed with the bodies the server expects'
   }
 });
 
+test('calls from apps installed before December 2026 still reach the server', async () => {
+  const send = (path, method, body) => () =>
+    globalThis.fetch(`${base}${path}`, {
+      method,
+      headers: {
+        Authorization: 'Bearer test',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  for (const action of ['recommend', 'recommend_coverage']) {
+    const input = await reaches(
+      'decide',
+      send(`/leave/requests/${id}/${action}`, 'PATCH', { note: 'Agreed' }),
+    );
+    assert.deepEqual(input.slice(0, 3), [id, true, 'Agreed']);
+  }
+  const [, body] = await reaches(
+    'reviewAssignment',
+    send(`/work-assignments/${id}/review`, 'POST', {
+      status: 'COMPLETED',
+      reviewFeedback: 'Noted',
+    }),
+  );
+  assert.deepEqual(body, { decision: 'APPROVE', feedback: 'Noted' });
+});
+
 test('exam-duty swaps are requested and decided', async () => {
   await reaches('listSwapColleagues', () => exam.fetchSwapColleagues());
   await reaches('requestSwap', () =>

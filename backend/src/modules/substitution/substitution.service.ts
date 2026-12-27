@@ -12,6 +12,7 @@ import type {
   StaffRecord,
   SubstitutionRepository,
 } from './substitution.repository.js';
+import type { SwappedClass } from './class-swaps.js';
 import {
   inHalf,
   isoDate,
@@ -83,6 +84,31 @@ const toCoverageDto = (coverage: CoverageRecord) => ({
   assignedAt: coverage.createdAt,
 });
 
+/** Cover given by an approved swap, in the shape of any other cover. */
+const toSwapCoverageDto = (move: SwappedClass) => ({
+  id: move.swapId,
+  kind: 'SUBSTITUTE' as const,
+  substitute: personDto(move.to),
+  note: 'Approved class swap',
+  assignedAt: move.approvedAt,
+  // Undone by the people in the swap, not from the leave's cover list.
+  swap: true,
+});
+
+/** The swap that hands this class to someone other than the person away. */
+const swapFor = (
+  swapped: SwappedClass[],
+  leave: LeaveRecord,
+  entryId: string,
+  date: string,
+) =>
+  swapped.find(
+    (move) =>
+      move.entry.id === entryId &&
+      isoDate(move.date) === date &&
+      move.to.id !== leave.employeeId,
+  );
+
 /** Classes on the leave's dates that the caller may see at `scope`. */
 function inScope(access: Access, entry: EntryRecord) {
   return (
@@ -102,6 +128,7 @@ export function createSubstitutionService(
     leave: LeaveRecord,
     classes: EntryRecord[],
     periodStarts: Map<number, string>,
+    swapped: SwappedClass[],
   ) {
     const dates = leaveDates(leave.startDate, leave.endDate);
     const working =
@@ -119,13 +146,21 @@ export function createSubstitutionService(
     const workingDates = working ? dates.filter((d) => working.has(d)) : dates;
 
     return workingDates.flatMap((date) =>
-      classes
-        .filter(
+      [
+        ...classes.filter(
           (entry) =>
             entry.facultyId === leave.employeeId &&
-            entry.day === weekdayOf(toDate(date)) &&
-            inHalf(leave.halfDay, entry, periodStarts),
-        )
+            entry.day === weekdayOf(toDate(date)),
+        ),
+        // Classes taken over in a swap need cover as well.
+        ...swapped
+          .filter(
+            (move) =>
+              move.to.id === leave.employeeId && isoDate(move.date) === date,
+          )
+          .map((move) => move.entry),
+      ]
+        .filter((entry) => inHalf(leave.halfDay, entry, periodStarts))
         .map((entry) => ({ date, entry })),
     );
   }
@@ -134,14 +169,15 @@ export function createSubstitutionService(
   async function leaveClasses(access: Access, leaveId: string) {
     const leave = await repo.findApprovedLeave(leaveId);
     if (!leave) throw notFound();
-    const [classes, periodStarts] = await Promise.all([
+    const [classes, periodStarts, swapped] = await Promise.all([
       repo.classesOf([leave.employeeId]),
       repo.periodStarts(),
+      repo.swapped(leave.startDate, leave.endDate),
     ]);
-    const aff = await affected(leave, classes, periodStarts);
+    const aff = await affected(leave, classes, periodStarts, swapped);
     const visible = aff.filter(({ entry }) => inScope(access, entry));
     if (visible.length === 0) throw notFound();
-    return { leave, visible };
+    return { leave, visible, swapped };
   }
 
   async function assertAffected(
@@ -150,23 +186,28 @@ export function createSubstitutionService(
     entryId: string,
     date: string,
   ) {
-    const { leave, visible } = await leaveClasses(access, leaveId);
+    const { leave, visible, swapped } = await leaveClasses(access, leaveId);
     const found = visible.find(
       (item) => item.entry.id === entryId && item.date === date,
     );
     if (!found) throw notFound('Class on this leave');
-    return { leave, entry: found.entry };
+    return {
+      leave,
+      entry: found.entry,
+      swap: swapFor(swapped, leave, entryId, date),
+    };
   }
 
   /** Free faculty for one class, ranked by the rubric. */
   async function rank(leave: LeaveRecord, entry: EntryRecord, date: string) {
     const day = toDate(date);
     const { monday, sunday } = weekOf(day);
-    const [staff, onLeave, assigned, examDutyFaculty, onDutyFaculty] =
+    const [staff, onLeave, assigned, swapped, examDutyFaculty, onDutyFaculty] =
       await Promise.all([
         repo.teachingStaff(),
         repo.onLeave(day),
         repo.assignmentsBetween(monday, sunday),
+        repo.swapped(monday, sunday),
         repo.onExamDuty
           ? repo.onExamDuty(day)
           : Promise.resolve(new Set<string>()),
@@ -184,7 +225,18 @@ export function createSubstitutionService(
       const onExamDutyToday = examDutyFaculty.has(person.id);
       const onDutyToday = onDutyFaculty.has(person.id);
 
-      const today = person.timetable.filter((own) => own.day === weekday);
+      const swappedIn = swapped.filter((move) => move.to.id === person.id);
+      const swappedOut = swapped.filter((move) => move.from.id === person.id);
+      const isToday = (move: SwappedClass) => isoDate(move.date) === date;
+      const givenToday = new Set(
+        swappedOut.filter(isToday).map((move) => move.entry.id),
+      );
+      const today = [
+        ...person.timetable.filter(
+          (own) => own.day === weekday && !givenToday.has(own.id),
+        ),
+        ...swappedIn.filter(isToday).map((move) => move.entry),
+      ];
       const mine = assigned.filter((item) => item.substituteId === person.id);
       const busy =
         today.some((own) => overlaps(own, entry)) ||
@@ -202,6 +254,8 @@ export function createSubstitutionService(
           })),
         ).totalHours +
         mine.reduce((sum, item) => sum + hoursOf(item.timetableEntry), 0) +
+        swappedIn.reduce((sum, move) => sum + hoursOf(move.entry), 0) -
+        swappedOut.reduce((sum, move) => sum + hoursOf(move.entry), 0) +
         hours;
       const maxHours = person.designation.workload?.maxHours ?? null;
       const overloaded = maxHours !== null && hoursAfter > maxHours;
@@ -282,22 +336,31 @@ export function createSubstitutionService(
       const since = from ? toDate(from) : campusDay();
       const leaves = await repo.approvedLeave({ endDate: { gte: since } });
       if (leaves.length === 0) return [];
-      const [classes, periodStarts, coverage] = await Promise.all([
+      const times = leaves.flatMap(({ startDate, endDate }) => [
+        startDate.getTime(),
+        endDate.getTime(),
+      ]);
+      const [classes, periodStarts, coverage, swapped] = await Promise.all([
         repo.classesOf([...new Set(leaves.map((leave) => leave.employeeId))]),
         repo.periodStarts(),
         repo.coverage(leaves.map((leave) => leave.id)),
+        repo.swapped(
+          new Date(Math.min(...times)),
+          new Date(Math.max(...times)),
+        ),
       ]);
       const results = await Promise.all(
         leaves.map(async (leave) => {
-          const aff = await affected(leave, classes, periodStarts);
+          const aff = await affected(leave, classes, periodStarts, swapped);
           const visible = aff.filter(({ entry }) => inScope(access, entry));
           if (visible.length === 0) return null;
-          const covered = visible.filter(({ entry, date }) =>
-            coverage.some(
-              (item) =>
-                item.timetableEntryId === entry.id &&
-                isoDate(item.date) === date,
-            ),
+          const covered = visible.filter(
+            ({ entry, date }) =>
+              coverage.some(
+                (item) =>
+                  item.timetableEntryId === entry.id &&
+                  isoDate(item.date) === date,
+              ) || swapFor(swapped, leave, entry.id, date),
           ).length;
           return { leave: toLeaveDto(leave), classes: visible.length, covered };
         }),
@@ -307,7 +370,7 @@ export function createSubstitutionService(
 
     /** One leave's classes in scope, each with how it is covered. */
     async classes(access: Access, leaveId: string) {
-      const { leave, visible } = await leaveClasses(access, leaveId);
+      const { leave, visible, swapped } = await leaveClasses(access, leaveId);
       const coverage = await repo.coverage([leave.id]);
       return {
         leave: toLeaveDto(leave),
@@ -316,11 +379,16 @@ export function createSubstitutionService(
             (item) =>
               item.timetableEntryId === entry.id && isoDate(item.date) === date,
           );
+          const swap = swapFor(swapped, leave, entry.id, date);
           return {
             date,
             hours: hoursOf(entry),
             entry: toEntryDto(entry),
-            coverage: covered ? toCoverageDto(covered) : null,
+            coverage: covered
+              ? toCoverageDto(covered)
+              : swap
+                ? toSwapCoverageDto(swap)
+                : null,
           };
         }),
       };
@@ -342,12 +410,19 @@ export function createSubstitutionService(
     },
 
     async assign(access: Access, input: AssignInput, ip?: string) {
-      const { leave, entry } = await assertAffected(
+      const { leave, entry, swap } = await assertAffected(
         access,
         input.leaveRequestId,
         input.timetableEntryId,
         input.date,
       );
+      if (swap) {
+        throw new HttpError(
+          409,
+          'ALREADY_COVERED',
+          `${nameOf(swap.to)} takes this class in an approved swap.`,
+        );
+      }
       if (input.substituteId) {
         const pick = (await rank(leave, entry, input.date)).find(
           (candidate) => candidate.faculty.id === input.substituteId,
@@ -373,6 +448,7 @@ export function createSubstitutionService(
             assignedByUserId: access.userId,
           },
           entry,
+          leave.employeeId,
           { actorUserId: access.userId, action: 'substitution.assign', ip },
         );
         if (input.substituteId) {

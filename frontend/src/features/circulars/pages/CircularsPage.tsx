@@ -327,12 +327,12 @@ export default function CircularsPage() {
                 className="group relative flex flex-col justify-between rounded-xl border bg-card p-5 transition-colors hover:bg-muted/20"
               >
                 <div>
-                  <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <span className="rounded bg-muted px-2 py-0.5 font-mono text-xs font-medium text-muted-foreground">
                       {circ.circularNumber}
                     </span>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {hiddenLabel(circ) && (
                         <StatusBadge
                           status="Cancelled"

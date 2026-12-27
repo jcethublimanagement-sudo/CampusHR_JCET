@@ -14,6 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { UploadCloud, RefreshCw, Copy, Check } from 'lucide-react';
 import { toast } from 'sonner';
+import { showCampusTime } from '@/lib/campusDate';
 import {
   getBiometricDevices,
   getBiometricStats,
@@ -67,6 +68,8 @@ export function BiometricSyncModal({
 
   // 3. Batch file import mutation
   const importMutation = useMutation({
+    // The last file's result says nothing about this one.
+    onMutate: () => setSyncResult(null),
     mutationFn: async (text: string) => {
       const lines = text
         .split('\n')
@@ -131,9 +134,9 @@ export function BiometricSyncModal({
     const time = (clock: string) => campusDateTime(today, clock);
     const sample = [
       'employeeCode,date,checkIn,checkOut,status,notes',
-      `JCET-CSE-001,${today},${time('08:58')},${time('17:15')},PRESENT,Full day`,
-      `JCET-CSE-002,${today},${time('09:22')},${time('17:05')},LATE,Traffic delay`,
-      `JCET-ECE-001,${today},${time('09:02')},${time('13:00')},HALF_DAY,Left at lunch`,
+      `EXAMPLE-001,${today},${time('08:58')},${time('17:15')},PRESENT,Full day`,
+      `EXAMPLE-002,${today},${time('09:22')},${time('17:05')},LATE,Traffic delay`,
+      `EXAMPLE-003,${today},${time('09:02')},${time('13:00')},HALF_DAY,Left at lunch`,
     ].join('\n');
     setCsvContent(sample);
     toast.info('Sample biometric CSV data inserted.');
@@ -141,7 +144,7 @@ export function BiometricSyncModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Biometric Machine Sync & Devices</DialogTitle>
           <DialogDescription>
@@ -202,6 +205,18 @@ export function BiometricSyncModal({
                 </span>
               )}
             </p>
+            {Boolean(syncResult.rejectedRows?.length) && (
+              <div className="mt-2 text-xs text-destructive">
+                <p>Not saved, because the times cannot be right:</p>
+                <ul className="mt-1 max-h-32 list-disc overflow-y-auto pl-4">
+                  {syncResult.rejectedRows?.map((row, index) => (
+                    <li key={index}>
+                      {row.employeeCode}, {row.date}: {row.problem}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         )}
 
@@ -264,7 +279,7 @@ export function BiometricSyncModal({
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {lastContactAt
-                        ? `Last heard from ${new Date(lastContactAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}`
+                        ? `Last heard from ${showCampusTime(lastContactAt)}`
                         : 'Never connected'}
                     </p>
                   </li>
@@ -314,7 +329,7 @@ export function BiometricSyncModal({
                   htmlFor="attendance-file"
                   className="text-xs font-medium text-foreground"
                 >
-                  Upload CSV or Raw Terminal Log File
+                  Upload CSV file
                 </label>
                 <Button
                   size="sm"
@@ -330,7 +345,7 @@ export function BiometricSyncModal({
                 <Input
                   id="attendance-file"
                   type="file"
-                  accept=".csv,.txt,.dat"
+                  accept=".csv,.txt"
                   onChange={handleFileUpload}
                   className="text-xs cursor-pointer"
                 />
@@ -342,7 +357,7 @@ export function BiometricSyncModal({
                 </span>
                 <Textarea
                   aria-label="Attendance rows to import"
-                  placeholder="JCET-CSE-001, 2026-11-04, 2026-11-04T09:00:00+05:30, 2026-11-04T17:15:00+05:30, PRESENT, Full day"
+                  placeholder="EXAMPLE-001, 2026-11-04, 2026-11-04T09:00:00+05:30, 2026-11-04T17:15:00+05:30, PRESENT, Full day"
                   value={csvContent}
                   onChange={(e) => setCsvContent(e.target.value)}
                   rows={6}

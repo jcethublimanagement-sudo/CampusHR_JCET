@@ -560,13 +560,15 @@ function createFakeLeaveRepository(): LeaveRepository & {
     },
     async submit(
       data: Prisma.LeaveRequestUncheckedCreateInput,
-      check?: (taken: unknown[]) => Promise<void> | void,
+      check?: (taken: unknown[], tx: unknown) => Promise<void> | void,
       audit?: unknown,
     ) {
       void audit;
       if (check) {
         await check(
           takenRecords.filter((t) => t.employeeId === data.employeeId),
+          // No On-Duty requests; the database tests cover those.
+          { onDutyRequest: { findFirst: async () => null } },
         );
       }
       const record = {

@@ -2,7 +2,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
+import { campusDay } from '../../src/common/campus-time.js';
 import { startTestApp } from './helpers.js';
+
+/** YYYY-MM-DD of a day (0 is Monday) of the `week`-th week from now. */
+const weekday = (week: number, day: number) => {
+  const today = campusDay();
+  const monday = today.getTime() - ((today.getUTCDay() + 6) % 7) * 86_400_000;
+  return new Date(monday + (week * 7 + day) * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+};
 
 type App = Awaited<ReturnType<typeof startTestApp>>;
 type Person = Awaited<ReturnType<App['person']>>;
@@ -121,10 +131,13 @@ describe('faculty and admins add classes (PostgreSQL)', () => {
         peerDate,
         reason: 'University meeting that morning',
       });
-    // 2027-02-01 is a Monday, 2027-02-03 a Wednesday.
-    assert.equal((await propose('2027-02-02', '2027-02-03')).status, 400);
-    assert.equal((await propose('2027-02-01', '2027-02-04')).status, 400);
-    const saved = await propose('2027-02-01', '2027-02-03');
+    const mon = weekday(8, 0);
+    const tue = weekday(8, 1);
+    const wed = weekday(8, 2);
+    const thu = weekday(8, 3);
+    assert.equal((await propose(tue, wed)).status, 400);
+    assert.equal((await propose(mon, thu)).status, 400);
+    const saved = await propose(mon, wed);
     assert.equal(saved.status, 201, saved.error?.message);
     await t.prisma.classSwapRequest.delete({ where: { id: saved.data.id } });
     await remove(asha, mine.data.id);
@@ -349,18 +362,20 @@ describe('faculty and admins add classes (PostgreSQL)', () => {
         endPeriod: 2,
       })
     ).data.id as string;
-    // 2027-02-05 is a Friday.
+    // A class changes hands once a day, so each swap has its own Friday.
+    let week = 8;
     const propose = async (
       from: Person,
       mine: string,
       to: Person,
       theirs: string,
     ) => {
+      const friday = weekday(week++, 4);
       const saved = await t.request('POST', '/substitution/swaps', from.token, {
         requesterEntryId: mine,
         peerEntryId: theirs,
-        requesterDate: '2027-02-05',
-        peerDate: '2027-02-05',
+        requesterDate: friday,
+        peerDate: friday,
         reason: 'University meeting that morning',
       });
       assert.equal(saved.status, 201, saved.error?.message);

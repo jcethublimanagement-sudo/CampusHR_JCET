@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { newPasswordSchema } from '../auth/auth.schema.js';
+import {
+  experienceYearsSchema,
+  requiredPhoneSchema,
+} from '../employees/employee.schema.js';
 
 export const CANDIDATE_STATUSES = [
   'OFFER_PENDING',
@@ -37,13 +41,13 @@ export const createCandidateSchema = z.object({
   firstName: z.string().trim().min(1, 'First name is required'),
   lastName: z.string().trim().min(1, 'Last name is required'),
   email: z.string().trim().toLowerCase().email('Enter a valid email address'),
-  phone: z.string().trim().min(8, 'Enter a valid phone number'),
+  phone: requiredPhoneSchema,
   departmentId: z.number().int().positive('Select a valid department'),
   designationId: z.number().int().positive('Select a valid designation'),
   employmentType: z.enum(['PERMANENT', 'CONTRACT', 'PROBATIONARY', 'VISITING']),
   qualification: z.string().trim().min(1, 'Qualification is required'),
   specialization: z.string().trim().optional(),
-  experienceYears: z.number().int().min(0).default(0),
+  experienceYears: experienceYearsSchema.default(0),
   expectedJoiningDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
@@ -58,7 +62,7 @@ export const updateCandidateSchema = z.object({
   firstName: z.string().trim().min(1).optional(),
   lastName: z.string().trim().min(1).optional(),
   email: z.string().trim().toLowerCase().email().optional(),
-  phone: z.string().trim().min(8).optional(),
+  phone: requiredPhoneSchema.optional(),
   departmentId: z.number().int().positive().optional(),
   designationId: z.number().int().positive().optional(),
   employmentType: z
@@ -66,7 +70,7 @@ export const updateCandidateSchema = z.object({
     .optional(),
   qualification: z.string().trim().min(1).optional(),
   specialization: z.string().trim().optional(),
-  experienceYears: z.number().int().min(0).optional(),
+  experienceYears: experienceYearsSchema.optional(),
   expectedJoiningDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)

@@ -28,6 +28,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useScope } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { listEmployees } from '@/features/employees/api/employees';
+import { campusDayFromNow } from '@/lib/campusDate';
 import { ApiError, apiRequest } from '@/services/api';
 import type { Department } from '../api/departments';
 
@@ -300,6 +301,11 @@ export function ActingHodPanel({ departments }: { departments: Department[] }) {
                 <Input
                   id="ahod-end"
                   type="date"
+                  min={
+                    startDate > campusDayFromNow()
+                      ? startDate
+                      : campusDayFromNow()
+                  }
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
                 />

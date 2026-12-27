@@ -388,6 +388,10 @@ export function ApplyLeaveDialog({
                 setProblem('');
                 setRestrictedHolidayId('');
                 setVacationPeriodId('');
+                // OOD and ODE have their own duty types.
+                setDutyType('');
+                setOrganisation('');
+                setLocation('');
                 suggestReason('');
                 // These dates come from HR's list.
                 const next = types.find((item) => String(item.id) === val);

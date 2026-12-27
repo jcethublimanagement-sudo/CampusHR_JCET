@@ -13,6 +13,7 @@ import { PageTransition } from '@/components/shared/PageTransition';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { showDate } from '@/features/employees/utils/dates';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Select,
@@ -230,7 +231,11 @@ export default function TimetablePage() {
                 <strong>
                   {calendarOverview.data.upcomingHolidays[0].title}
                 </strong>{' '}
-                ({calendarOverview.data.upcomingHolidays[0].date})
+                (
+                {showDate(
+                  calendarOverview.data.upcomingHolidays[0].date.slice(0, 10),
+                )}
+                )
               </span>
             )}
           </div>

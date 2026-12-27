@@ -10,7 +10,7 @@ import { DialogTitle } from '@/components/ui/dialog';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Plus, Sparkles, Clock, Check, X } from 'lucide-react';
-import { useCan } from '@/features/auth/hooks/useCan';
+import { useCan, useScope } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { listRooms } from '@/features/timetable/api/timetable';
 import { campusDayFromNow } from '@/lib/campusDate';
@@ -27,12 +27,17 @@ import {
   type ExamSession,
 } from '../api/examDuty';
 
+/** When staff report for each session, unless another time is typed. */
+const REPORTING_TIME = { MORNING: '09:00 AM', AFTERNOON: '01:30 PM' } as const;
+
 export default function ExamDutyPage() {
   const { pending: actionPending, run: runAction } = usePendingAction();
   const session = useSession();
   const user = session.status === 'signedIn' ? session.user : null;
   const can = useCan();
   const canManage = can('exam_duty.manage');
+  // An HOD allots duties, but only the college office creates an exam.
+  const canCreateExam = useScope()('exam_duty.manage') === 'all';
 
   const [chosenSessionId, setChosenSessionId] = useState('');
   const [activeTab, setActiveTab] = useState<'roster' | 'my-duties'>('roster');
@@ -42,15 +47,29 @@ export default function ExamDutyPage() {
     queryFn: fetchExamSessions,
   });
   const sessions = sessionsQuery.data ?? [];
+  // People are told about a duty without its exam, so open the exam it is in.
+  // Whoever allots duties goes back to the current exam once theirs is over.
+  const looksForOwn = Boolean(user?.employeeId);
+  const ownDuties = useQuery({
+    queryKey: ['exam-duty', 'duties', 'own', user?.employeeId],
+    queryFn: () => fetchExamDuties({ facultyId: user!.employeeId! }),
+    enabled: looksForOwn,
+  });
+  const ownDuty =
+    ownDuties.data?.find(
+      ({ date }) => date.slice(0, 10) >= campusDayFromNow(),
+    ) ?? (canManage ? undefined : ownDuties.data?.at(-1));
   const selectedSessionId =
     chosenSessionId ||
+    ownDuty?.sessionId ||
     (sessions.find((session) => session.status === 'ACTIVE') ?? sessions[0])
       ?.id ||
     '';
   const dutiesQuery = useQuery({
     queryKey: ['exam-duty', 'duties', selectedSessionId],
     queryFn: () => fetchExamDuties({ sessionId: selectedSessionId }),
-    enabled: Boolean(selectedSessionId),
+    enabled:
+      Boolean(selectedSessionId) && !(looksForOwn && ownDuties.isPending),
   });
   const duties = dutiesQuery.data ?? [];
   const loading =
@@ -75,9 +94,9 @@ export default function ExamDutyPage() {
   }));
 
   const [autoAllotForm, setAutoAllotForm] = useState(() => ({
-    date: campusDayFromNow(),
-    sessionTime: 'MORNING' as 'MORNING' | 'AFTERNOON',
-    reportingTime: '09:00 AM',
+    date: '',
+    sessionTime: 'MORNING' as ExamDuty['sessionTime'],
+    reportingTime: REPORTING_TIME.MORNING as string,
     roomIds: [] as number[],
   }));
   const rooms = useQuery({
@@ -85,6 +104,21 @@ export default function ExamDutyPage() {
     queryFn: listRooms,
     enabled: canManage && showAutoAllotModal,
   });
+  const selectedExam = sessions.find(({ id }) => id === selectedSessionId);
+  const firstExamDay = selectedExam?.startDate.slice(0, 10);
+  const lastExamDay = selectedExam?.endDate.slice(0, 10);
+  const openAutoAllot = () => {
+    setAutoAllotForm((form) => ({
+      ...form,
+      date:
+        firstExamDay &&
+        lastExamDay &&
+        !(form.date >= firstExamDay && form.date <= lastExamDay)
+          ? firstExamDay
+          : form.date,
+    }));
+    setShowAutoAllotModal(true);
+  };
   const toggleRoom = (id: number) =>
     setAutoAllotForm((form) => ({
       ...form,
@@ -259,15 +293,17 @@ export default function ExamDutyPage() {
 
               {canManage && (
                 <>
-                  <Button
-                    variant="outline"
-                    onClick={() => setShowNewSessionModal(true)}
-                  >
-                    <Plus className="size-4" />
-                    New Exam
-                  </Button>
+                  {canCreateExam && (
+                    <Button
+                      variant="outline"
+                      onClick={() => setShowNewSessionModal(true)}
+                    >
+                      <Plus className="size-4" />
+                      New Exam
+                    </Button>
+                  )}
 
-                  <Button onClick={() => setShowAutoAllotModal(true)}>
+                  <Button onClick={openAutoAllot}>
                     <Sparkles className="size-4" />
                     Fair Auto-Allot
                   </Button>
@@ -547,8 +583,8 @@ export default function ExamDutyPage() {
             </DialogTitle>
             <p className="text-xs text-muted-foreground mt-1">
               Choose the date, session time and rooms. The algorithm prioritizes
-              faculty with lowest previous duties and excludes faculty on
-              approved leave.
+              faculty with lowest previous duties and excludes faculty on leave
+              or official duty.
             </p>
 
             <form
@@ -569,6 +605,8 @@ export default function ExamDutyPage() {
                 <input
                   id="exam-duty-field-1"
                   type="date"
+                  min={firstExamDay}
+                  max={lastExamDay}
                   value={autoAllotForm.date}
                   onChange={(e) =>
                     setAutoAllotForm({ ...autoAllotForm, date: e.target.value })
@@ -589,12 +627,20 @@ export default function ExamDutyPage() {
                   <select
                     id="exam-duty-field-2"
                     value={autoAllotForm.sessionTime}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const sessionTime = e.target
+                        .value as ExamDuty['sessionTime'];
                       setAutoAllotForm({
                         ...autoAllotForm,
-                        sessionTime: e.target.value as ExamDuty['sessionTime'],
-                      })
-                    }
+                        sessionTime,
+                        // A time someone typed stays.
+                        reportingTime:
+                          autoAllotForm.reportingTime ===
+                          REPORTING_TIME[autoAllotForm.sessionTime]
+                            ? REPORTING_TIME[sessionTime]
+                            : autoAllotForm.reportingTime,
+                      });
+                    }}
                     className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
                   >
                     <option value="MORNING">Morning (09:30 AM)</option>
@@ -819,6 +865,7 @@ export default function ExamDutyPage() {
                   <input
                     id="exam-duty-field-9"
                     type="date"
+                    min={newSessionForm.startDate}
                     value={newSessionForm.endDate}
                     onChange={(e) =>
                       setNewSessionForm({

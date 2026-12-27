@@ -7,7 +7,10 @@ import {
   type EmailMessage,
   type EmailService,
 } from '../src/modules/email/email.service.js';
-import { createPasswordNotice } from '../src/modules/email/password-notice.js';
+import {
+  createLoginEmailNotice,
+  createPasswordNotice,
+} from '../src/modules/email/password-notice.js';
 import {
   createAuthService,
   type Access,
@@ -211,6 +214,20 @@ test('a password change is told by email, and never fails the change', async (co
   assert.equal(sent.length, 2);
   assert.equal(sent[0]![0], 'person@jcet.test');
   assert.match(sent[0]![2]!, /India time.*contact the college office/);
+});
+
+test('the old address is told that a sign-in email was changed', async () => {
+  const sent: string[][] = [];
+  createLoginEmailNotice({
+    isConfigured: () => true,
+    sendNotification: async (...message: string[]) => void sent.push(message),
+  } as unknown as EmailService)('old@jcet.test');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]![0], 'old@jcet.test');
+  assert.match(
+    sent[0]![2]!,
+    /sign-in email was changed.*India time.*contact the college office/,
+  );
 });
 
 test('changing your own password sends the notice only when it worked', async () => {

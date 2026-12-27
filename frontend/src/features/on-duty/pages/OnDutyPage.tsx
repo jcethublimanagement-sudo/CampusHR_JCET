@@ -128,11 +128,21 @@ export default function OnDutyPage() {
   const canApprove = can('on_duty.approve');
   const canApply = can('on_duty.apply');
 
-  // Cancelling is checked under `on_duty.apply`, as the server does.
-  const cancelsAnyone = useScope()('on_duty.apply') === 'all';
+  // Cancelling and adding a certificate are checked under `on_duty.apply`, as
+  // the server does.
+  const actsForAnyone = useScope()('on_duty.apply') === 'all';
   const session = useSession();
   const myEmployeeId =
     session.status === 'signedIn' ? session.user.employeeId : null;
+  // The server refuses On-Duty for non-teaching staff; they use comp off.
+  const canStart =
+    canApply &&
+    !(
+      session.status === 'signedIn' &&
+      session.user.role === 'Non-Teaching Staff'
+    );
+  const canActFor = (request: OnDutyRequest) =>
+    canApply && (actsForAnyone || request.employeeId === myEmployeeId);
   const queryClient = useQueryClient();
   const tabs: Tab[] = [
     ...(canApply ? (['my-requests'] as const) : []),
@@ -334,6 +344,7 @@ export default function OnDutyPage() {
   const handleSaveCert = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedRequest) return;
+    setActionError(null);
     try {
       await uploadOnDutyCertificate(selectedRequest.id, certForm);
       setShowCertModal(false);
@@ -351,6 +362,7 @@ export default function OnDutyPage() {
   const handleCancel = async (id: string) => {
     if (!confirm('Are you sure you want to cancel this On-Duty request?'))
       return;
+    setActionError(null);
     try {
       await cancelOnDuty(id);
       setActionSuccess('On-Duty request cancelled.');
@@ -369,7 +381,7 @@ export default function OnDutyPage() {
           title="Official On-Duty (OD) & Valuation Management"
           description="VTU Central Valuation, External Lab Examiner duties, conferences, and automated attendance credits."
           action={
-            canApply ? (
+            canStart ? (
               <Button onClick={() => setShowApplyModal(true)}>
                 <Plus className="size-4" />
                 Apply for On-Duty
@@ -675,7 +687,7 @@ export default function OnDutyPage() {
 
                             {r.status === 'APPROVED' && (
                               <div>
-                                {r.attendanceCertificateUrl ? (
+                                {r.attendanceCertificateUrl && (
                                   <a
                                     href={r.attendanceCertificateUrl}
                                     target="_blank"
@@ -685,13 +697,18 @@ export default function OnDutyPage() {
                                     <Check className="h-3 w-3" />
                                     <span>Attendance Proof</span>
                                   </a>
-                                ) : (
+                                )}
+                                {canActFor(r) && (
                                   <button
                                     onClick={() => openCertModal(r)}
                                     className="inline-flex items-center gap-1 text-[11px] font-medium text-warning-ink hover:text-warning-ink"
                                   >
                                     <Upload className="h-3 w-3" />
-                                    <span>Upload Certificate</span>
+                                    <span>
+                                      {r.attendanceCertificateUrl
+                                        ? 'Change link'
+                                        : 'Upload Certificate'}
+                                    </span>
                                   </button>
                                 )}
                               </div>
@@ -712,9 +729,7 @@ export default function OnDutyPage() {
 
                             {(r.status === 'PENDING' ||
                               r.status === 'RECOMMENDED') &&
-                              canApply &&
-                              (cancelsAnyone ||
-                                r.employeeId === myEmployeeId) && (
+                              canActFor(r) && (
                                 <button
                                   aria-label="Cancel request"
                                   onClick={() => handleCancel(r.id)}
@@ -888,8 +903,11 @@ export default function OnDutyPage() {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-interactive/25 bg-interactive-surface/50 p-2.5 text-xs text-interactive flex items-center justify-between">
-                <span>Working Days (excluding Sundays):</span>
+              <div className="rounded-lg border border-interactive/25 bg-interactive-surface/50 p-2.5 text-xs text-interactive flex items-center justify-between gap-3">
+                <span>
+                  Working days, without Sundays. Public holidays are also left
+                  out when you submit.
+                </span>
                 <span className="font-bold text-sm">
                   {liveWorkingDays} {liveWorkingDays === 1 ? 'Day' : 'Days'}
                 </span>

@@ -17,6 +17,8 @@ import { sendResetMail, sendResendResetMail } from './password-reset.mail.js';
 
 const TTL = 600000;
 const HOUR = 3600000;
+// The largest count the database column holds.
+const NO_LIMIT = 2 ** 31 - 1;
 const invalid = () =>
   new HttpError(
     400,
@@ -80,15 +82,11 @@ export async function reserve(
 /** Counts one reset email against the day's limit; false when it is used up. */
 async function hasMailLeft(
   tx: Prisma.TransactionClient,
-  max: number,
+  bucket: { key: string; max: number },
   now: Date,
 ) {
   try {
-    await reserve(
-      tx,
-      [{ key: 'global-request', max, window: 24 * HOUR, cooldown: 0 }],
-      now,
-    );
+    await reserve(tx, [{ ...bucket, window: 24 * HOUR, cooldown: 0 }], now);
     return true;
   } catch (error) {
     if (!(error instanceof HttpError && error.status === 429)) throw error;
@@ -153,13 +151,18 @@ export function createPasswordResetService(
             where: { email },
             select: { id: true, email: true, status: true, passwordHash: true },
           });
-          // Counted only for real accounts, so made-up emails cannot use up the
-          // day. The reply is the same either way.
-          const active =
-            user?.status === 'ACTIVE' &&
-            (await hasMailLeft(tx, env.PASSWORD_RESET_DAILY_LIMIT, now))
-              ? user
-              : null;
+          const isActive = user?.status === 'ACTIVE';
+          // Made-up emails count in a bucket that never fills, so they cannot
+          // use up the day. The reply and the queries are the same either way,
+          // so neither tells who has an account.
+          const hasMail = await hasMailLeft(
+            tx,
+            isActive
+              ? { key: 'global-request', max: env.PASSWORD_RESET_DAILY_LIMIT }
+              : { key: 'global-unknown', max: NO_LIMIT },
+            now,
+          );
+          const active = isActive && hasMail ? user : null;
           const mail: ResetMail = {
             action: 'password-reset',
             requestId: id,
@@ -217,6 +220,15 @@ export function createPasswordResetService(
       const hash = await bcrypt.hash(newPassword, BCRYPT_COST);
       const changed = await prisma.$transaction(
         async (tx) => {
+          // The login first, as when its email changes, so the two cannot lock
+          // each other. Runs for every code, with or without an account.
+          await tx.$queryRaw`
+            SELECT id FROM users
+            WHERE id = (
+              SELECT user_id FROM password_reset_challenges
+              WHERE id = ${id}::uuid
+            )
+            FOR NO KEY UPDATE`;
           // Conditional update locks this challenge; wrong attempts commit, while
           // concurrent valid submissions cannot both consume the same code.
           const attempt = await tx.passwordResetChallenge.updateMany({

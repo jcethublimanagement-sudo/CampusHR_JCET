@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Pencil, Trash2 } from 'lucide-react';
 import { WorkflowDialog } from '@/components/shared/WorkflowDialog';
@@ -50,8 +51,9 @@ export function CalendarDayDialog({
     setError(null);
     try {
       await action();
+      // Closed first, so the refresh does not ask for the entry just removed.
+      flushSync(onClose);
       await onSaved();
-      onClose();
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : 'Could not remove. Try again.',

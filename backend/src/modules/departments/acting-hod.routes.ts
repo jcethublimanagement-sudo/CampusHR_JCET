@@ -32,6 +32,10 @@ export const createDelegationSchema = z
   .refine((d) => d.startDate <= d.endDate, {
     path: ['endDate'],
     message: 'End date must be on or after start date.',
+  })
+  .refine((d) => campusDay(d.endDate) >= campusDay(), {
+    path: ['endDate'],
+    message: 'End date must be today or later.',
   });
 
 const delegationInclude = {

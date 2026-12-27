@@ -1,5 +1,6 @@
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
+import { hasFullAccess } from '../auth/permissions.js';
 import type {
   DepartmentRecord,
   DepartmentRepository,
@@ -22,6 +23,9 @@ const toDto = ({ hod, ...department }: DepartmentRecord) => ({
     id: hod.id,
     employeeCode: hod.employeeCode,
     name: `${hod.firstName} ${hod.lastName}`,
+    // Being named head gives no powers; the login's role does.
+    hasHodAccess:
+      hod.user?.role?.name === 'HOD' || hasFullAccess(hod.user?.role?.name),
   },
 });
 

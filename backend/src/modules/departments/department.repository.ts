@@ -7,7 +7,13 @@ export const departmentSelect = {
   code: true,
   name: true,
   hod: {
-    select: { id: true, employeeCode: true, firstName: true, lastName: true },
+    select: {
+      id: true,
+      employeeCode: true,
+      firstName: true,
+      lastName: true,
+      user: { select: { role: { select: { name: true } } } },
+    },
   },
 } satisfies Prisma.DepartmentSelect;
 

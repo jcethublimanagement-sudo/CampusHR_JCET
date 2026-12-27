@@ -311,6 +311,15 @@ export function LeaveRolloverModal({
                 : `This run will do ${summary.totalEmployees}. Still to do: ${departmentsLeft.join(', ')}.`}
             </p>
           )}
+          {summary?.nothingLeft && rolledOver.size === 0 && (
+            <p
+              id="rollover-progress"
+              className="rounded-xl border bg-muted/40 p-3 text-sm"
+            >
+              <strong>Nothing to roll over from {fromYear}.</strong> Nobody has
+              days to carry forward or lapse.
+            </p>
+          )}
           {withoutLimit.length > 0 && (
             <p
               id="rollover-limit"

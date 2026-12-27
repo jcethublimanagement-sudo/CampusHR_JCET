@@ -26,15 +26,28 @@ export const manualRecordSchema = z.object({
   notes: z.string().max(250).optional().nullable(),
 });
 
-export const correctionRequestSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
-  requestedCheckIn: z.string().datetime().optional().nullable(),
-  requestedCheckOut: z.string().datetime().optional().nullable(),
-  requestedStatus: z
-    .enum(['PRESENT', 'ABSENT', 'HALF_DAY', 'ON_LEAVE', 'LATE'])
-    .default('PRESENT'),
-  reason: z.string().min(3, 'Reason must be at least 3 characters').max(500),
-});
+/** The mobile app shows the same rule and words. */
+export const CHECK_OUT_ORDER = 'Check-out must be later than check-in.';
+export const endsBeforeItStarts = (
+  checkIn?: string | Date | null,
+  checkOut?: string | Date | null,
+) => !!checkIn && !!checkOut && new Date(checkOut) <= new Date(checkIn);
+
+export const correctionRequestSchema = z
+  .object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
+    requestedCheckIn: z.string().datetime().optional().nullable(),
+    requestedCheckOut: z.string().datetime().optional().nullable(),
+    requestedStatus: z
+      .enum(['PRESENT', 'ABSENT', 'HALF_DAY', 'ON_LEAVE', 'LATE'])
+      .default('PRESENT'),
+    reason: z.string().min(3, 'Reason must be at least 3 characters').max(500),
+  })
+  .refine(
+    (request) =>
+      !endsBeforeItStarts(request.requestedCheckIn, request.requestedCheckOut),
+    { path: ['requestedCheckOut'], message: CHECK_OUT_ORDER },
+  );
 
 export const reviewCorrectionSchema = z.object({
   status: z.enum(['APPROVED', 'REJECTED']),

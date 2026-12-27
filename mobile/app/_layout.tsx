@@ -174,6 +174,7 @@ export default function RootLayout() {
   }, []);
   return (
     <SafeAreaProvider>
+      <StatusBar style="dark" />
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <NotificationProvider>
@@ -239,7 +240,6 @@ function SessionRoutes() {
     );
   return (
     <>
-      <StatusBar style="dark" />
       <MobileUpdateBanner />
       <Stack
         screenOptions={{

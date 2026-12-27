@@ -22,6 +22,7 @@ import { Alert } from '../lib/dialogs';
 import { DateField } from '../components/ui/DateField';
 import { useAuth } from '../lib/auth-context';
 import { canAccessApprovals } from '../lib/roles';
+import { useSheetTopInset } from '../components/ui/useSheetTopInset';
 import { theme } from '../lib/theme';
 import {
   createWorkAssignments,
@@ -53,6 +54,7 @@ const VIEW_OPTIONS = [
 ] as const;
 
 export default function WorkAssignmentsScreen() {
+  const sheetTop = useSheetTopInset();
   const router = useRouter();
   const params = useLocalSearchParams<{
     view?: string;
@@ -166,7 +168,7 @@ export default function WorkAssignmentsScreen() {
       setSubmissionNotes('');
       Alert.alert(
         'Status Updated',
-        `Task status changed to ${updated.status}.`,
+        `Task status changed to ${updated.status.replaceAll('_', ' ').toLowerCase()}.`,
       );
     },
     onError: (err) => {
@@ -339,6 +341,7 @@ export default function WorkAssignmentsScreen() {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={styles.filterStrip}
         contentContainerStyle={styles.filterScroll}
       >
         {CATEGORY_TABS.map((tab) => {
@@ -527,7 +530,7 @@ export default function WorkAssignmentsScreen() {
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             accessibilityViewIsModal
           >
-            <View style={styles.modalHeader}>
+            <View style={[styles.modalHeader, { paddingTop: 16 + sheetTop }]}>
               <View style={styles.grow}>
                 <Text style={styles.modalRefText}>
                   {activeTask.category.replace('_', ' ')} ·{' '}
@@ -539,6 +542,9 @@ export default function WorkAssignmentsScreen() {
               </View>
               <Pressable
                 onPress={() => setActiveTask(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                hitSlop={6}
                 style={styles.modalCloseButton}
               >
                 <Icon name="close" color={theme.colors.foreground} size={20} />
@@ -746,7 +752,7 @@ export default function WorkAssignmentsScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           accessibilityViewIsModal
         >
-          <View style={styles.modalHeader}>
+          <View style={[styles.modalHeader, { paddingTop: 16 + sheetTop }]}>
             <View style={styles.grow}>
               <Text accessibilityRole="header" style={styles.modalTitle}>
                 Delegate Work Assignment
@@ -757,6 +763,9 @@ export default function WorkAssignmentsScreen() {
             </View>
             <Pressable
               onPress={() => setShowCreateModal(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              hitSlop={6}
               style={styles.modalCloseButton}
             >
               <Icon name="close" color={theme.colors.foreground} size={20} />
@@ -1035,6 +1044,7 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.body,
     color: theme.colors.foreground,
   },
+  filterStrip: { flexGrow: 0 },
   filterScroll: {
     flexDirection: 'row',
     gap: 8,

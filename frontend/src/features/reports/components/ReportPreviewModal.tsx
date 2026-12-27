@@ -172,7 +172,7 @@ export function ReportPreviewModal({
         {!loading && !queryError && records?.length === 0 && (
           <p role="status">No records found for this report.</p>
         )}
-        <div className="space-y-4 py-2 text-xs">
+        <div className="min-w-0 space-y-4 py-2 text-xs">
           {/* Executive Metric Callout */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="rounded-lg border bg-muted/20 p-3 text-center">

@@ -6,7 +6,12 @@ export const workloadListSchema = z.object({
 export type WorkloadListQuery = z.infer<typeof workloadListSchema>;
 
 // A week has at most 6 days × 12 periods.
-export const weeklyHoursSchema = z.number().int().min(0).max(72);
+const HOURS = 'Weekly hours must be a whole number from 0 to 72.';
+export const weeklyHoursSchema = z
+  .number()
+  .int(HOURS)
+  .min(0, HOURS)
+  .max(72, HOURS);
 
 export const thresholdInputSchema = z
   .object({ minHours: weeklyHoursSchema, maxHours: weeklyHoursSchema })

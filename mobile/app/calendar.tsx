@@ -256,7 +256,7 @@ export default function AcademicCalendarScreen() {
                 {overview.upcomingHolidays.map((h, i) => {
                   const d = new Date(h.date);
                   const dateNum = String(d.getUTCDate()).padStart(2, '0');
-                  const dayName = DAY_NAMES[d.getUTCDay()];
+                  const dayName = DAY_NAMES[d.getUTCDay()].slice(0, 3);
                   const badge = getBadgeStyle(h.dayType, h.isWorkingDay);
 
                   return (
@@ -316,7 +316,7 @@ export default function AcademicCalendarScreen() {
                 {overview.upcomingAcademicEvents.map((e, i) => {
                   const d = new Date(e.date);
                   const dateNum = String(d.getUTCDate()).padStart(2, '0');
-                  const dayName = DAY_NAMES[d.getUTCDay()];
+                  const dayName = DAY_NAMES[d.getUTCDay()].slice(0, 3);
                   const badge = getBadgeStyle(e.dayType, e.isWorkingDay);
 
                   return (
@@ -409,7 +409,7 @@ export default function AcademicCalendarScreen() {
                 {days.map((item, i) => {
                   const d = new Date(item.date);
                   const dateNum = String(d.getUTCDate()).padStart(2, '0');
-                  const dayName = DAY_NAMES[d.getUTCDay()];
+                  const dayName = DAY_NAMES[d.getUTCDay()].slice(0, 3);
                   const badge = getBadgeStyle(item.dayType, item.isWorkingDay);
 
                   return (

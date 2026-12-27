@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { createSessionSchema } from '../src/modules/exam-duty/exam-duty.schema.js';
 import { createExamDutyService } from '../src/modules/exam-duty/exam-duty.service.js';
 import { createExamDutyRepository } from '../src/modules/exam-duty/exam-duty.repository.js';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
@@ -300,6 +301,49 @@ test('createDuty enforces leave checks and clash detection', async () => {
       }),
     { code: 'LEAVE_CLASH' },
   );
+});
+
+test('exams end after they start, and duties stay inside them', async () => {
+  const { repo } = createMemoryExamDutyRepository();
+  const service = createExamDutyService(repo);
+  const exam = {
+    name: 'IA-2 ODD Sem',
+    academicYear: '2026-27',
+    startDate: '2027-01-04',
+    endDate: '2027-01-16',
+  };
+  assert.equal(
+    createSessionSchema.safeParse({ ...exam, endDate: '2027-01-03' }).success,
+    false,
+  );
+  const { id: sessionId } = await service.createSession(adminAccess, exam);
+  for (const date of ['2026-12-27', '2027-01-17']) {
+    await assert.rejects(
+      service.createDuty(adminAccess, { sessionId, date, facultyId: FAC_1 }),
+      { status: 400 },
+    );
+    await assert.rejects(
+      service.autoAllot(adminAccess, { sessionId, date, roomIds: [1] }),
+      { status: 400 },
+    );
+  }
+
+  // The reporting time follows the session unless one is given.
+  const afternoon = {
+    sessionId,
+    date: '2027-01-16',
+    sessionTime: 'AFTERNOON' as const,
+  };
+  const {
+    duties: [duty],
+  } = await service.autoAllot(adminAccess, { ...afternoon, roomIds: [1] });
+  assert.equal(duty!.reportingTime, '01:30 PM');
+  const typed = await service.createDuty(adminAccess, {
+    ...afternoon,
+    facultyId: FAC_3,
+    reportingTime: '01:00 PM',
+  });
+  assert.equal(typed.reportingTime, '01:00 PM');
 });
 
 test('autoAllot equitably allocates duties to available faculty and skips faculty on leave', async () => {

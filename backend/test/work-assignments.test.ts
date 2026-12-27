@@ -1,18 +1,24 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { createWorkAssignmentSchema } from '../src/modules/work-assignments/work-assignments.schema.js';
+import {
+  createWorkAssignmentSchema,
+  reviewWorkBodySchema,
+} from '../src/modules/work-assignments/work-assignments.schema.js';
 import { createWorkAssignmentService } from '../src/modules/work-assignments/work-assignments.service.js';
 import type {
   WorkAssignmentRecord,
   WorkAssignmentRepository,
 } from '../src/modules/work-assignments/work-assignments.repository.js';
 import type { Access } from '../src/modules/auth/auth.service.js';
+import { campusDay, campusTime } from '../src/common/campus-time.js';
 import type {
   GroupNotifier,
   Notifier,
 } from '../src/modules/notifications/notifications.service.js';
 
+const DAY_MS = 86_400_000;
+const DUE = new Date(campusDay().getTime() + 30 * DAY_MS).toISOString();
 const EMP_CSE_1 = randomUUID();
 const EMP_CSE_2 = randomUUID();
 const EMP_ECE_1 = randomUUID();
@@ -210,7 +216,7 @@ test('Principal can assign work to any faculty and sends real-time notification'
     category: 'NBA_NAAC',
     priority: 'HIGH',
     assignedToIds: [EMP_CSE_1],
-    dueDate: '2026-11-15T17:00:00Z',
+    dueDate: DUE,
   });
 
   assert.ok(assignment);
@@ -234,7 +240,7 @@ test('HOD can assign work to own department but is forbidden from other departme
     title: 'Finalize 3rd Sem IA Question Papers',
     description: 'Ensure questions follow Bloom taxonomy.',
     assignedToIds: [EMP_CSE_2],
-    dueDate: '2026-11-10T12:00:00Z',
+    dueDate: DUE,
   });
   assert.equal(cseTasks.length, 1);
 
@@ -245,7 +251,7 @@ test('HOD can assign work to own department but is forbidden from other departme
         title: 'Review ECE Lab Manual',
         description: 'Verify experiments.',
         assignedToIds: [EMP_ECE_1],
-        dueDate: '2026-11-10T12:00:00Z',
+        dueDate: DUE,
       }),
     { code: 'FORBIDDEN' },
   );
@@ -256,7 +262,7 @@ test('HOD can assign work to own department but is forbidden from other departme
       title: 'Review lab manuals',
       description: 'Verify experiments.',
       assignedToIds: [EMP_CSE_1, EMP_ECE_1],
-      dueDate: '2026-11-10T12:00:00Z',
+      dueDate: DUE,
     }),
     { code: 'FORBIDDEN' },
   );
@@ -269,7 +275,7 @@ test('HOD can assign work to own department but is forbidden from other departme
         title: 'Review Question Paper',
         description: 'Peer review.',
         assignedToIds: [EMP_CSE_2],
-        dueDate: '2026-11-10T12:00:00Z',
+        dueDate: DUE,
       }),
     { code: 'FORBIDDEN' },
   );
@@ -283,7 +289,7 @@ test('faculty can progress and submit work, and assigner can review and approve'
     title: 'VTU LIC Audit Report',
     description: 'Prepare lab infrastructure report.',
     assignedToIds: [EMP_CSE_1],
-    dueDate: '2026-11-20T17:00:00Z',
+    dueDate: DUE,
   });
 
   // Faculty marks In Progress
@@ -325,7 +331,7 @@ test('assignment totals and items follow the same department and employee scope'
     title: 'Review the lab schedule',
     description: 'Synthetic workload for two departments.',
     assignedToIds: [EMP_CSE_1, EMP_CSE_2, EMP_ECE_1],
-    dueDate: '2026-12-15T17:00:00Z',
+    dueDate: DUE,
   });
   const department = await service.listAssignments(hodCseAccess, {
     view: 'all',
@@ -352,7 +358,7 @@ test('an HOD cannot open, update or review work of another department', async ()
     title: 'Audit file',
     description: 'Prepare the audit file.',
     assignedToIds: [EMP_ECE_1, EMP_CSE_1],
-    dueDate: '2026-12-15T17:00:00Z',
+    dueDate: DUE,
   });
   for (const run of [
     () => service.findAssignment(hodCseAccess, ece!.id),
@@ -370,6 +376,33 @@ test('an HOD cannot open, update or review work of another department', async ()
   assert.equal(reviewed.status, 'IN_PROGRESS');
 });
 
+test('the review body of apps installed earlier means the same decision', () => {
+  const read = (body: unknown) => reviewWorkBodySchema.safeParse(body);
+  assert.deepEqual(
+    read({ status: 'COMPLETED', reviewFeedback: ' Well done ' }).data,
+    { decision: 'APPROVE', feedback: 'Well done' },
+  );
+  assert.equal(
+    read({ status: 'IN_PROGRESS' }).data?.decision,
+    'REQUEST_REVISION',
+  );
+  const current = { decision: 'REQUEST_REVISION', feedback: 'Add marks' };
+  assert.deepEqual(read(current).data, current);
+  assert.equal(
+    read({ ...current, status: 'COMPLETED' }).data?.decision,
+    'REQUEST_REVISION',
+  );
+  for (const wrong of [
+    undefined,
+    {},
+    { status: 'CANCELLED' },
+    { status: 'COMPLETED', reviewFeedback: 'x'.repeat(501) },
+    { status: 'COMPLETED', reviewFeedback: 5 },
+    { decision: 'MAYBE', status: 'COMPLETED' },
+  ])
+    assert.equal(read(wrong).success, false, JSON.stringify(wrong));
+});
+
 test('nobody reviews their own work, and only submitted work is reviewed', async () => {
   const { repo, notifier, assignments } =
     createMemoryWorkAssignmentRepository();
@@ -378,7 +411,7 @@ test('nobody reviews their own work, and only submitted work is reviewed', async
     title: 'Audit file',
     description: 'Prepare the audit file.',
     assignedToIds: [EMP_CSE_1],
-    dueDate: '2026-12-15T17:00:00Z',
+    dueDate: DUE,
   });
   const self = { ...hodCseAccess, employeeId: EMP_CSE_1 };
   const review = (access: Access, decision: 'APPROVE' | 'REQUEST_REVISION') =>
@@ -406,7 +439,7 @@ test('only the person given the work submits it, and the assigner hears', async 
     description: 'Prepare the audit file.',
     // Chosen twice by mistake: still one piece of work.
     assignedToIds: [EMP_CSE_1, EMP_CSE_1],
-    dueDate: '2026-12-15',
+    dueDate: DUE.slice(0, 10),
   });
   assert.equal(notificationsSent.length, 1);
   for (const access of [principalAccess, hodCseAccess])
@@ -436,7 +469,7 @@ test('the assigner can cancel work that is not finished', async () => {
     title: 'Audit file',
     description: 'Prepare the audit file.',
     assignedToIds: [EMP_CSE_1],
-    dueDate: '2026-12-15',
+    dueDate: DUE.slice(0, 10),
   });
   for (const access of [facultyCseAccess, hodCseAccess])
     await assert.rejects(service.cancelAssignment(access, task!.id), {
@@ -461,7 +494,7 @@ test('a review that lands after someone else decided is refused', async () => {
     title: 'Audit file',
     description: 'Prepare the audit file.',
     assignedToIds: [EMP_CSE_1],
-    dueDate: '2026-12-15',
+    dueDate: DUE.slice(0, 10),
   });
   await service.updateStatus(facultyCseAccess, task!.id, {
     status: 'SUBMITTED',
@@ -479,12 +512,36 @@ test('a review that lands after someone else decided is refused', async () => {
   );
 });
 
+test('a due date alone lasts until the end of that day in IST, and past days are refused', async () => {
+  const { repo } = createMemoryWorkAssignmentRepository();
+  const service = createWorkAssignmentService(repo);
+  const assign = (dueDate: string) =>
+    service.createAssignments(principalAccess, {
+      title: 'Lab stock register',
+      description: 'Update the lab stock register',
+      assignedToIds: [EMP_CSE_1],
+      dueDate,
+    });
+  const today = campusDay();
+  const iso = today.toISOString().slice(0, 10);
+  const [task] = await assign(iso);
+  assert.deepEqual(task!.dueDate, campusTime(today, '23:59'));
+  // Earlier today is still today.
+  await assign(campusTime(today, '00:00').toISOString());
+  const yesterday = new Date(today.getTime() - DAY_MS);
+  for (const dueDate of [
+    yesterday.toISOString().slice(0, 10),
+    campusTime(yesterday, '23:59').toISOString(),
+  ])
+    await assert.rejects(assign(dueDate), { status: 400 });
+});
+
 test('work needs a real due date and https links', () => {
   const work = {
     title: 'Audit file',
     description: 'Prepare the audit file.',
     assignedToIds: [EMP_CSE_1],
-    dueDate: '2026-12-15',
+    dueDate: DUE.slice(0, 10),
   };
   const isValid = (input: object) =>
     createWorkAssignmentSchema.safeParse(input).success;

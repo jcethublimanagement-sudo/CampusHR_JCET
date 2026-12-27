@@ -210,13 +210,13 @@ export function createEmployeeRepository(prisma: PrismaClient) {
       return prisma.employee.findFirst({ where, select: employeeSelect });
     },
 
-    /** Role of the employee's login; undefined when they have none. */
-    async loginRole(employeeId: string) {
+    /** Email and role of the employee's login; undefined when they have none. */
+    async login(employeeId: string) {
       const user = await prisma.user.findUnique({
         where: { employeeId },
-        select: { role: { select: { name: true } } },
+        select: { email: true, role: { select: { name: true } } },
       });
-      return user?.role.name;
+      return user ? { email: user.email, role: user.role.name } : undefined;
     },
 
     /** Whether a login other than this employee's own uses the email. */
@@ -298,17 +298,23 @@ export function createEmployeeRepository(prisma: PrismaClient) {
       });
     },
 
+    /**
+     * Also moves the login to `loginEmail` when given; `oldLoginEmail` is the
+     * address it had, or undefined if it did not move.
+     */
     update(
       before: EmployeeRecord,
       data: Prisma.EmployeeUncheckedUpdateInput,
       audit: Audit,
       posting: PostingDetails = {},
+      loginEmail?: string,
     ) {
       return prisma.$transaction(async (tx) => {
         // The login first, as when archiving, so the two cannot lock each other.
-        if (typeof data.email === 'string' && data.email !== before.email) {
-          await changeLoginEmail(tx, before.id, data.email, audit);
-        }
+        const oldLoginEmail =
+          loginEmail === undefined
+            ? undefined
+            : await changeLoginEmail(tx, before.id, loginEmail, audit);
         const updated = await updateUnchanged(tx, before, data);
         // The department decides who approves the exit.
         if (updated.department.id !== before.department.id) {
@@ -332,7 +338,7 @@ export function createEmployeeRepository(prisma: PrismaClient) {
             ? { ...updated, serviceHistory: history.after }
             : updated,
         });
-        return updated;
+        return { updated, oldLoginEmail };
       });
     },
 

@@ -114,7 +114,7 @@ export function AffectedClassCard({
               {coverage.substitute?.name ?? 'Alternative Academic Arrangement'}
             </h3>
             {coverage.note && <p className="text-sm">{coverage.note}</p>}
-            {canAssign && (
+            {canAssign && !coverage.swap && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -164,6 +164,7 @@ export function AffectedClassCard({
                     key={candidate.faculty.id}
                     candidate={candidate}
                     best={candidate === best}
+                    departmentId={entry.department.id}
                     onAssign={(trigger) =>
                       onChoose({ item, candidate }, trigger)
                     }

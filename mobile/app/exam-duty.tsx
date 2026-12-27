@@ -21,6 +21,7 @@ import { Skeleton } from '../components/ui/Skeleton';
 import { Alert } from '../lib/dialogs';
 import { useAuth } from '../lib/auth-context';
 import { canAccessApprovals } from '../lib/roles';
+import { useSheetTopInset } from '../components/ui/useSheetTopInset';
 import { theme } from '../lib/theme';
 import {
   decideDutySwap,
@@ -28,6 +29,7 @@ import {
   fetchExamSessions,
   fetchSwapColleagues,
   requestDutySwap,
+  roomLabel,
   type ExamDutyRole,
   type ExamDutyStatus,
   type MobileExamDuty,
@@ -40,6 +42,7 @@ const DUTY_TABS = [
 ] as const;
 
 export default function ExamDutyScreen() {
+  const sheetTop = useSheetTopInset();
   const router = useRouter();
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -353,7 +356,7 @@ export default function ExamDutyScreen() {
               : 'Assigned Faculty';
 
             const roomText = duty.room
-              ? `Room ${duty.room.name}`
+              ? roomLabel(duty.room.name)
               : 'Main Exam Hall';
 
             return (
@@ -486,7 +489,7 @@ export default function ExamDutyScreen() {
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             accessibilityViewIsModal
           >
-            <View style={styles.modalHeader}>
+            <View style={[styles.modalHeader, { paddingTop: 16 + sheetTop }]}>
               <View style={styles.grow}>
                 <Text accessibilityRole="header" style={styles.modalTitle}>
                   Request Duty Swap
@@ -502,6 +505,9 @@ export default function ExamDutyScreen() {
               </View>
               <Pressable
                 onPress={() => setShowSwapModal(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                hitSlop={6}
                 style={styles.modalCloseButton}
               >
                 <Icon name="close" color={theme.colors.foreground} size={20} />
@@ -612,7 +618,7 @@ export default function ExamDutyScreen() {
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             accessibilityViewIsModal
           >
-            <View style={styles.modalHeader}>
+            <View style={[styles.modalHeader, { paddingTop: 16 + sheetTop }]}>
               <View style={styles.grow}>
                 <Text accessibilityRole="header" style={styles.modalTitle}>
                   Review Duty Swap
@@ -628,6 +634,9 @@ export default function ExamDutyScreen() {
               </View>
               <Pressable
                 onPress={() => setShowReviewModal(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                hitSlop={6}
                 style={styles.modalCloseButton}
               >
                 <Icon name="close" color={theme.colors.foreground} size={20} />

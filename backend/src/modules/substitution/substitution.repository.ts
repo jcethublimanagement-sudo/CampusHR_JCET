@@ -2,6 +2,7 @@ import { writeAudit, type AuditEntry } from '../../common/audit.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { entrySelect } from '../timetable/timetable.repository.js';
+import { swappedClasses } from './class-swaps.js';
 import { overlaps } from './substitution.rules.js';
 
 export const leaveSelect = {
@@ -53,6 +54,7 @@ const staffSelect = {
   },
   timetable: {
     select: {
+      id: true,
       subjectId: true,
       departmentId: true,
       day: true,
@@ -109,6 +111,8 @@ export function createSubstitutionRepository(prisma: PrismaClient) {
         orderBy: [{ startPeriod: 'asc' }],
       });
     },
+    /** Classes that change hands through an approved swap. */
+    swapped: (from: Date, to: Date) => swappedClasses(prisma, from, to),
     coverage(leaveRequestIds: string[]) {
       return prisma.substitution.findMany({
         where: { leaveRequestId: { in: leaveRequestIds } },
@@ -200,13 +204,33 @@ export function createSubstitutionRepository(prisma: PrismaClient) {
       });
     },
 
-    /** Refuses a substitute who took another class in the same periods. */
+    /**
+     * Refuses a class that a swap has since handed on from the person away, and
+     * a substitute who took another class in the same periods.
+     */
     create(
       data: Prisma.SubstitutionUncheckedCreateInput,
       periods: { startPeriod: number; endPeriod: number },
+      awayEmployeeId: string,
       audit: Audit,
     ) {
       return prisma.$transaction(async (tx) => {
+        // Swaps lock the class too, so it cannot get both at once.
+        await tx.$queryRaw`SELECT id FROM timetable_entries WHERE id = ${data.timetableEntryId}::uuid FOR UPDATE`;
+        const day = new Date(data.date);
+        const swapped = await swappedClasses(tx, day, day);
+        if (
+          swapped.some(
+            ({ entry, to }) =>
+              entry.id === data.timetableEntryId && to.id !== awayEmployeeId,
+          )
+        ) {
+          throw new HttpError(
+            409,
+            'ALREADY_COVERED',
+            'This class is already covered. Refresh to see how.',
+          );
+        }
         if (data.substituteId) {
           // One assignment at a time per person, so two HODs cannot both pass.
           await tx.$queryRaw`SELECT id FROM employees WHERE id = ${data.substituteId}::uuid FOR UPDATE`;
@@ -222,7 +246,15 @@ export function createSubstitutionRepository(prisma: PrismaClient) {
               },
             },
           });
-          if (taken.some((row) => overlaps(row.timetableEntry, periods))) {
+          const swappedIn = swapped.filter(
+            ({ to }) => to.id === data.substituteId,
+          );
+          if (
+            [
+              ...taken.map((row) => row.timetableEntry),
+              ...swappedIn.map(({ entry }) => entry),
+            ].some((slot) => overlaps(slot, periods))
+          ) {
             throw new HttpError(
               400,
               'NOT_AVAILABLE',

@@ -1453,6 +1453,10 @@ a:hover .metric-card[data-slot='card'] {
   .page-heading.dashboard-heading {
     grid-template-columns: minmax(0, 1fr) auto;
   }
+  /* Two cards to a row leave no room for a word such as "Completed". */
+  .metric-value {
+    font-size: var(--text-2xl);
+  }
   .page-heading p {
     font-size: var(--text-sm);
   }

@@ -7,7 +7,6 @@ import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { Skeleton } from '../ui/Skeleton';
 import { DataFreshness } from '../ui/DataFreshness';
-import { WebTopbar } from '../layout/WebTopbar';
 import { WebPageHeader } from '../shared/WebPageHeader';
 import { WebWelcomeBanner } from '../shared/WebWelcomeBanner';
 import { WebMetricCard } from '../shared/WebMetricCard';
@@ -131,8 +130,6 @@ export function PrincipalHome() {
         />
       }
     >
-      <WebTopbar breadcrumb="Executive Dashboard" />
-
       <WebPageHeader
         title="Executive Governance"
         subtitle="Institutional overview, pending approvals and On-Duty sanctions."

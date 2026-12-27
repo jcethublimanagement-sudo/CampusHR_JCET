@@ -266,6 +266,50 @@ test('importBiometricRows ingests batch log rows from external attendance system
   assert.equal(record.notes, 'Monthly batch log import');
 });
 
+test('an import leaves out rows with impossible times and says which', async () => {
+  const repo = createMemoryAttendanceRepository();
+  const service = createAttendanceService(repo);
+  const employeeCode = 'JCET-CSE-001';
+  const result = await service.importBiometricRows(hrAccess, {
+    deviceId: 'CSV_IMPORT',
+    rows: [
+      {
+        employeeCode,
+        date: '2026-11-03',
+        checkIn: '2026-11-03T17:00:00+05:30',
+        checkOut: '2026-11-03T09:00:00+05:30',
+      },
+      {
+        employeeCode,
+        date: '2026-11-04',
+        checkIn: '2026-11-03T09:00:00+05:30',
+      },
+      // Left before the college day starts: no invented check-in after it.
+      {
+        employeeCode,
+        date: '2026-11-05',
+        checkOut: '2026-11-05T07:00:00+05:30',
+      },
+    ],
+  });
+  assert.equal(result.importedCount, 1);
+  assert.deepEqual(
+    result.rejectedRows.map(({ date, problem }) => [date, problem]),
+    [
+      ['2026-11-03', 'Check-out is before check-in.'],
+      [
+        '2026-11-04',
+        'Check-in and check-out must be on the same date as the record.',
+      ],
+    ],
+  );
+  const early = await repo.findByEmployeeAndDate(
+    'emp-1',
+    new Date('2026-11-05T00:00:00Z'),
+  );
+  assert.equal(early?.checkIn ?? null, null);
+});
+
 test('only allowed machines are listed, with no contact until one is heard', async () => {
   const service = createAttendanceService(createMemoryAttendanceRepository());
   assert.deepEqual(await service.getBiometricDevices([]), []);

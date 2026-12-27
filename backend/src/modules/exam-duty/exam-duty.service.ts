@@ -9,6 +9,7 @@ import {
   autoAllotSchema,
   createDutySchema,
   createSessionSchema,
+  REPORTING_TIME,
   queryDutiesSchema,
   swapDecideSchema,
   swapRequestSchema,
@@ -93,6 +94,21 @@ export function createExamDutyService(
       );
     }
     return faculty;
+  }
+
+  function assertExamDate(
+    { startDate, endDate }: Pick<ExamSessionRecord, 'startDate' | 'endDate'>,
+    date: string,
+  ) {
+    const [first, last] = [startDate, endDate].map((day) =>
+      day.toISOString().slice(0, 10),
+    ) as [string, string];
+    if (date >= first && date <= last) return;
+    throw new HttpError(
+      400,
+      'VALIDATION_ERROR',
+      `Choose a date within this exam: ${first} to ${last}.`,
+    );
   }
 
   async function assertRoomsExist(roomIds: number[]) {
@@ -208,10 +224,11 @@ export function createExamDutyService(
       if (!session) {
         throw new HttpError(404, 'NOT_FOUND', 'Exam session not found.');
       }
+      assertExamDate(session, input.date);
 
       const dutyDate = new Date(input.date);
       const sessionTime = input.sessionTime;
-      const reportingTime = input.reportingTime;
+      const reportingTime = input.reportingTime || REPORTING_TIME[sessionTime];
       const role = input.role;
 
       // Check if faculty is on leave on dutyDate
@@ -220,7 +237,7 @@ export function createExamDutyService(
         throw new HttpError(
           409,
           'LEAVE_CLASH',
-          'Selected faculty is on approved or pending leave on this date.',
+          'Selected faculty is on leave or official duty on this date.',
         );
       }
 
@@ -301,11 +318,12 @@ export function createExamDutyService(
       if (!session) {
         throw new HttpError(404, 'NOT_FOUND', 'Exam session not found.');
       }
+      assertExamDate(session, input.date);
       await assertRoomsExist(input.roomIds);
 
       const dutyDate = new Date(input.date);
       const sessionTime = input.sessionTime;
-      const reportingTime = input.reportingTime;
+      const reportingTime = input.reportingTime || REPORTING_TIME[sessionTime];
       const [eligibleFaculty, onLeaveSet, dutyCounts] = await Promise.all([
         repo.findEligibleFaculty({
           departmentIds:
@@ -429,7 +447,7 @@ export function createExamDutyService(
         throw new HttpError(
           409,
           'TARGET_ON_LEAVE',
-          'Substitute faculty is on leave on this date.',
+          'Substitute faculty is on leave or official duty on this date.',
         );
       }
 

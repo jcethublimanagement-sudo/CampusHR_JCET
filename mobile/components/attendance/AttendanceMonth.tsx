@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -70,9 +70,10 @@ export function AttendanceMonth({
   records: AttendanceRecord[];
   today: string;
 }) {
-  const { width, fontScale } = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
+  const [available, setAvailable] = useState(0);
   const calendarWidth = Math.max(
-    Math.min(width, theme.sizes.contentMax) - theme.spacing.page * 2,
+    available,
     (theme.spacing.xl + theme.spacing.sm) * 7 * Math.max(fontScale, 1),
   );
   const first = new Date(`${month}-01T12:00:00Z`);
@@ -82,7 +83,10 @@ export function AttendanceMonth({
   const leading = (first.getUTCDay() + 6) % 7;
   const cells = Math.ceil((count + leading) / 7) * 7;
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onLayout={(event) => setAvailable(event.nativeEvent.layout.width)}
+    >
       <ScrollView horizontal>
         <View style={[styles.grid, { width: calendarWidth }]}>
           {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((weekday) => (

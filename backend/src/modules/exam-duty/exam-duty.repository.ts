@@ -164,6 +164,7 @@ export interface ExamDutyRepository {
     id: string,
   ): Promise<{ departmentId: number; status: EmployeeStatus } | null>;
 
+  /** Anyone on leave or On Duty that day, approved or waiting. */
   findFacultyOnLeave(date: Date): Promise<Set<string>>;
 }
 
@@ -409,15 +410,21 @@ export function createExamDutyRepository(
     },
 
     async findFacultyOnLeave(date: Date) {
-      const leaves = await prisma.leaveRequest.findMany({
-        where: {
-          status: { in: ['APPROVED', 'PENDING'] },
-          startDate: { lte: date },
-          endDate: { gte: date },
-        },
-        select: { employeeId: true },
-      });
-      return new Set(leaves.map((l) => l.employeeId));
+      const onDate = { startDate: { lte: date }, endDate: { gte: date } };
+      const away = await Promise.all([
+        prisma.leaveRequest.findMany({
+          where: { ...onDate, status: { in: ['APPROVED', 'PENDING'] } },
+          select: { employeeId: true },
+        }),
+        prisma.onDutyRequest.findMany({
+          where: {
+            ...onDate,
+            status: { in: ['APPROVED', 'RECOMMENDED', 'PENDING'] },
+          },
+          select: { employeeId: true },
+        }),
+      ]);
+      return new Set(away.flat().map((row) => row.employeeId));
     },
   };
 }

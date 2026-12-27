@@ -42,6 +42,8 @@ import {
   type Department,
 } from '../api/departments';
 
+const NO_HOD_ACCESS =
+  'Their login does not have the HOD role yet. Ask the Principal or a Super Admin to change it.';
 const NO_HOD = 'NONE';
 
 const message = (error: unknown) =>
@@ -176,6 +178,7 @@ function EditDepartmentDialog({
       void queryClient.invalidateQueries({ queryKey: ['departments'] });
       void queryClient.invalidateQueries({ queryKey: ['employees'] });
       toast.success(`Saved ${saved.name}.`);
+      if (saved.hod?.hasHodAccess === false) toast.warning(NO_HOD_ACCESS);
       onClose();
     },
   });
@@ -373,6 +376,11 @@ export default function DepartmentsPage() {
                           <span className="font-mono text-xs text-muted-foreground">
                             {department.hod.employeeCode}
                           </span>
+                          {department.hod.hasHodAccess === false && (
+                            <span className="max-w-64 text-xs text-warning-ink">
+                              {NO_HOD_ACCESS}
+                            </span>
+                          )}
                         </div>
                       ) : (
                         <span className="text-muted-foreground">

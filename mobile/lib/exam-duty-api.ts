@@ -14,6 +14,10 @@ export interface MobileExamSession {
   _count?: { duties: number };
 }
 
+/** Room names are typed by HR as "301" or as "Room 301". */
+export const roomLabel = (name: string) =>
+  /^room\b/i.test(name) ? name : `Room ${name}`;
+
 export type ExamDutyRole =
   | 'CHIEF_SUPERINTENDENT'
   | 'DEPUTY_CHIEF'

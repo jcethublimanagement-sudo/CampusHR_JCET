@@ -1,5 +1,7 @@
 // Central API client: base URL, credentials, access token, refresh handling
 // and error normalization (frontend/STATE_AND_API.md).
+import { plainMessage } from './plainMessage';
+
 const baseUrl: string | undefined = import.meta.env.VITE_API_URL;
 if (!baseUrl) {
   throw new Error(
@@ -93,7 +95,9 @@ export async function apiRequest(
       response.status,
       typeof error?.code === 'string' ? error.code : 'UNKNOWN_ERROR',
       typeof error?.message === 'string'
-        ? error.message
+        ? error.code === 'VALIDATION_ERROR'
+          ? plainMessage(error.message)
+          : error.message
         : 'Something went wrong. Try again.',
     );
   }

@@ -26,7 +26,8 @@ import {
 } from 'lucide-react';
 import { useCan } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
-import { campusDayFromNow } from '@/lib/campusDate';
+import { campusDateTime } from '@/features/attendance/api/attendance-summary';
+import { campusDayFromNow, showCampusTime } from '@/lib/campusDate';
 import { cn } from '@/lib/utils';
 import { listEmployees } from '@/features/employees/api/employees';
 import {
@@ -158,7 +159,9 @@ export default function WorkAssignmentsPage() {
     try {
       await createWorkAssignments({
         ...assignForm,
-        dueDate: new Date(assignForm.dueDate).toISOString(),
+        dueDate: campusDateTime(
+          ...(assignForm.dueDate.split('T') as [string, string]),
+        ),
       });
       setShowAssignModal(false);
       setAssignForm({
@@ -459,9 +462,7 @@ export default function WorkAssignmentsPage() {
                   <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-muted-foreground">
                     <div className="flex items-center gap-1 tabular-nums">
                       <Clock className="size-3.5" />
-                      <span>
-                        Due: {new Date(task.dueDate).toLocaleString('en-IN')}
-                      </span>
+                      <span>Due: {showCampusTime(task.dueDate)}</span>
                     </div>
 
                     <div className="flex items-center gap-1">
@@ -795,6 +796,7 @@ export default function WorkAssignmentsPage() {
                 <input
                   id="work-assignments-field-6"
                   type="datetime-local"
+                  min={`${campusDayFromNow()}T00:00`}
                   value={assignForm.dueDate}
                   onChange={(e) =>
                     setAssignForm({ ...assignForm, dueDate: e.target.value })

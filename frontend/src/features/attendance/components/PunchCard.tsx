@@ -1,19 +1,18 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { LogIn, LogOut, Clock, AlertCircle } from 'lucide-react';
-import { toast } from 'sonner';
 import { useCan } from '@/features/auth/hooks/useCan';
-import { getTodayAttendance, punchAttendance } from '../api/attendance';
+import { getTodayAttendance } from '../api/attendance';
 import { campusClock, campusToday } from '../api/attendance-summary';
+import { usePunch } from '../hooks/usePunch';
 import { AttendanceStatusBadge } from './AttendanceStatusBadge';
 import { CorrectionRequestDialog } from './CorrectionRequestDialog';
 
 export function PunchCard() {
   const can = useCan();
   const canCheckIn = can('attendance.check_in');
-  const queryClient = useQueryClient();
   const [correctionOpen, setCorrectionOpen] = useState(false);
 
   const {
@@ -27,22 +26,7 @@ export function PunchCard() {
     enabled: canCheckIn,
   });
 
-  const punchMutation = useMutation({
-    mutationFn: () => punchAttendance({ source: 'WEB' }),
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['attendance'] });
-      if (data?.checkOut) {
-        toast.success('Successfully punched out. Have a great evening!');
-      } else {
-        toast.success('Successfully punched in. Have a productive day!');
-      }
-    },
-    onError: (err: unknown) => {
-      toast.error(
-        err instanceof Error ? err.message : 'Failed to record punch.',
-      );
-    },
-  });
+  const { punch, isPending } = usePunch(today);
 
   const isCheckedIn = Boolean(today?.checkIn);
   const isCheckedOut = Boolean(today?.checkOut);
@@ -105,8 +89,8 @@ export function PunchCard() {
               {!isCheckedOut && (
                 <Button
                   size="sm"
-                  onClick={() => punchMutation.mutate()}
-                  disabled={punchMutation.isPending || isLoading || isError}
+                  onClick={punch}
+                  disabled={isPending || isLoading || isError}
                   className={
                     isCheckedIn
                       ? 'bg-amber-600 hover:bg-amber-700 text-white'

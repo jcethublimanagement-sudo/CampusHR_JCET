@@ -100,6 +100,9 @@ export const correctionRecordSchema = z.object({
 export type AttendanceCorrection = z.infer<typeof correctionRecordSchema>;
 
 export interface PunchInput {
+  action?: 'CHECK_IN' | 'CHECK_OUT';
+  /** The day the button was shown for, `YYYY-MM-DD`. */
+  date?: string;
   source?: 'WEB' | 'MOBILE' | 'BIOMETRIC' | 'MANUAL';
   notes?: string;
 }
@@ -292,6 +295,8 @@ export interface BiometricImportResult {
   outsideDatesCount: number;
   /** Rows of the signed-in person, who cannot import their own. */
   ownCount: number;
+  /** Rows whose times cannot be right. */
+  rejectedRows?: { employeeCode: string; date: string; problem: string }[];
 }
 
 export interface BiometricDevice {

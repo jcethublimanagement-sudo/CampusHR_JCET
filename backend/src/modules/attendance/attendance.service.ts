@@ -14,6 +14,7 @@ import {
   type MachineDay,
   type StoredDay,
 } from './attendance.repository.js';
+import { CHECK_OUT_ORDER, endsBeforeItStarts } from './attendance.schema.js';
 import type {
   AttendanceSettingsInput,
   BiometricImportPayload,
@@ -74,6 +75,8 @@ export interface BiometricImportResult {
   skippedCount: number;
   /** Rows dated in the future or before the attendance start date. */
   outsideDatesCount: number;
+  /** Rows with impossible times, left out. */
+  rejectedRows: { employeeCode: string; date: string; problem: string }[];
   /** Rows of the signed-in person, who cannot import their own. */
   ownCount: number;
 }
@@ -200,6 +203,19 @@ function statusFor(
     campusTime(date, settings.workDayStart, settings.gracePeriodMinutes)
     ? 'LATE'
     : 'PRESENT';
+}
+
+/** What makes a day's times impossible, or null. Used for HR entry and files. */
+function timeProblem(date: Date, checkIn: Date | null, checkOut: Date | null) {
+  if (date > startOfDate()) return 'The date is in the future.';
+  const times = [checkIn, checkOut].filter((time) => time !== null);
+  if (times.some((time) => startOfDate(time).getTime() !== date.getTime()))
+    return 'Check-in and check-out must be on the same date as the record.';
+  if (times.some((time) => time > new Date()))
+    return 'A check-in or check-out time has not happened yet.';
+  if (checkIn && checkOut && checkOut < checkIn)
+    return 'Check-out is before check-in.';
+  return null;
 }
 
 export function createAttendanceService(
@@ -388,6 +404,8 @@ export function createAttendanceService(
       const date = startOfDate(input.date);
       const checkIn = input.checkIn ? new Date(input.checkIn) : undefined;
       const checkOut = input.checkOut ? new Date(input.checkOut) : undefined;
+      const problem = timeProblem(date, checkIn ?? null, checkOut ?? null);
+      if (problem) throw new HttpError(400, 'VALIDATION_ERROR', problem);
 
       return repo.recordPunch({
         employeeId: input.employeeId,
@@ -621,6 +639,19 @@ export function createAttendanceService(
           'This date is in the future or before attendance starts. Reject the request.',
         );
       }
+      if (
+        input.status === 'APPROVED' &&
+        endsBeforeItStarts(
+          correction.requestedCheckIn,
+          correction.requestedCheckOut,
+        )
+      ) {
+        throw new HttpError(
+          409,
+          'INVALID_TIMES',
+          `${CHECK_OUT_ORDER} Reject the request.`,
+        );
+      }
 
       const updated = await repo.decideCorrection(id, input, {
         actorUserId: access.userId,
@@ -794,6 +825,7 @@ export function createAttendanceService(
       let importedCount = 0;
       let outsideDatesCount = 0;
       let ownCount = 0;
+      const rejectedRows: BiometricImportResult['rejectedRows'] = [];
       const fromFile = new Map<string, { away: boolean; times: Date[] }>();
       for (const row of payload.rows) {
         const employee = employees.get(row.employeeCode.trim().toUpperCase());
@@ -810,14 +842,26 @@ export function createAttendanceService(
           outsideDatesCount++;
           continue;
         }
+        const givenIn = row.checkIn ? new Date(row.checkIn) : null;
+        const checkOut = row.checkOut ? new Date(row.checkOut) : null;
+        const problem = timeProblem(date, givenIn, checkOut);
+        if (problem) {
+          rejectedRows.push({
+            employeeCode: row.employeeCode,
+            date: row.date,
+            problem,
+          });
+          continue;
+        }
         importedCount++;
         const away = row.status === 'ABSENT' || isOfficialDay(row.status);
-        const checkIn = row.checkIn
-          ? new Date(row.checkIn)
-          : away
+        const dayStart = campusTime(date, settings.workDayStart);
+        // Without a check-in the day start stands in, if it fits.
+        const checkIn =
+          givenIn ??
+          (away || dayStart > new Date() || (checkOut && checkOut < dayStart)
             ? null
-            : campusTime(date, settings.workDayStart);
-        const checkOut = row.checkOut ? new Date(row.checkOut) : null;
+            : dayStart);
         const day: MachineDay = {
           employeeId: employee.id,
           date,
@@ -873,6 +917,7 @@ export function createAttendanceService(
         skippedCount: byDay.size - saved,
         outsideDatesCount,
         ownCount,
+        rejectedRows,
       };
     },
 

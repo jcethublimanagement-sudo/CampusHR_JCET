@@ -32,6 +32,12 @@ const typeId = (req: Request) => {
   return id.data;
 };
 
+// Android apps installed before December 2026 send an HOD's approval to the
+// last two. Remove them once MIN_MOBILE_VERSION shuts those apps out.
+const APPROVE_PATHS = ['approve', 'recommend', 'recommend_coverage'].map(
+  (action) => `/requests/:id/${action}`,
+);
+
 // Thin handlers: validation here, rules in the service.
 export function createLeaveRouter(auth: AuthService, leave: LeaveService) {
   const canRead = requirePermission(auth, 'leave.read');
@@ -82,7 +88,12 @@ export function createLeaveRouter(auth: AuthService, leave: LeaveService) {
     .get('/requests/:id', ...canRead, async (req, res) => {
       res.json({ data: await leave.get(access(res), requestId(req)) });
     })
-    .patch('/requests/:id/approve', ...canApprove, async (req, res) => {
+    .get('/requests/:id/classes', ...canRead, async (req, res) => {
+      res.json({
+        data: await leave.applicantClasses(access(res), requestId(req)),
+      });
+    })
+    .patch(APPROVE_PATHS, ...canApprove, async (req, res) => {
       const { note } = parse(approveSchema, req.body ?? {});
       res.json({
         data: await leave.decide(

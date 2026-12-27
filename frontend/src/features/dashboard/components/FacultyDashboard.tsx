@@ -1,7 +1,6 @@
 import { useState, useMemo } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Clock, Check } from 'lucide-react';
-import { toast } from 'sonner';
 
 import { Card, CardHeader, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -9,10 +8,8 @@ import { MetricCard } from '@/components/shared/MetricCard';
 import { SectionHeader } from '@/components/shared/PageHeader';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { useSession } from '@/features/auth/hooks/useSession';
-import {
-  getTodayAttendance,
-  punchAttendance,
-} from '@/features/attendance/api/attendance';
+import { getTodayAttendance } from '@/features/attendance/api/attendance';
+import { usePunch } from '@/features/attendance/hooks/usePunch';
 import { CorrectionRequestDialog } from '@/features/attendance/components/CorrectionRequestDialog';
 import { listEntries, listPeriods } from '@/features/timetable/api/timetable';
 import { useLeaveWaiting } from '@/features/leave/hooks/useLeaveWaiting';
@@ -32,7 +29,6 @@ export function FacultyDashboard() {
   const can = useCan();
   const work = useAssignedWorkSummary();
   const waiting = useLeaveWaiting();
-  const queryClient = useQueryClient();
   const [correctionOpen, setCorrectionOpen] = useState(false);
 
   const user = session.status === 'signedIn' ? session.user : null;
@@ -49,21 +45,8 @@ export function FacultyDashboard() {
     enabled: can('attendance.read'),
   });
 
-  // 2. Punch Mutation
-  const punchMutation = useMutation({
-    mutationFn: () => punchAttendance({ source: 'WEB' }),
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['attendance'] });
-      if (data?.checkOut) {
-        toast.success('Punched out successfully. Have a pleasant evening!');
-      } else {
-        toast.success('Punched in successfully. Have a productive day!');
-      }
-    },
-    onError: (err: unknown) => {
-      toast.error(err instanceof Error ? err.message : 'Punch action failed.');
-    },
-  });
+  // 2. Punch
+  const { punch, isPending: punching } = usePunch(todayAttendance);
 
   // 3. Timetable Query
   const { data: periods, isError: periodsError } = useQuery({
@@ -481,12 +464,8 @@ export function FacultyDashboard() {
               {!isCheckedOut ? (
                 <Button
                   className="flex-1 text-xs font-semibold"
-                  onClick={() => punchMutation.mutate()}
-                  disabled={
-                    punchMutation.isPending ||
-                    loadingAttendance ||
-                    attendanceError
-                  }
+                  onClick={punch}
+                  disabled={punching || loadingAttendance || attendanceError}
                 >
                   <Clock className="mr-1.5 h-3.5 w-3.5" />
                   {isCheckedIn ? 'Punch Out' : 'Punch In Now'}

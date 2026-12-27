@@ -1,3 +1,4 @@
+import { campusDay, campusTime } from '../../common/campus-time.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Access } from '../auth/auth.service.js';
 import type {
@@ -63,6 +64,8 @@ const OPEN_STATUSES: WorkAssignmentRecord['status'][] = [
   'IN_PROGRESS',
 ];
 
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
 export function createWorkAssignmentService(
   repo: WorkAssignmentRepository,
   notifier?: Notifier & GroupNotifier,
@@ -104,7 +107,18 @@ export function createWorkAssignmentService(
         );
       }
 
-      const dueDate = new Date(input.dueDate);
+      // A date alone (the mobile app) means until the end of that day in IST.
+      const dueDate = DATE_ONLY.test(input.dueDate)
+        ? campusTime(campusDay(input.dueDate), '23:59')
+        : new Date(input.dueDate);
+      // By day, not time: something due today can still be given out.
+      if (campusDay(dueDate) < campusDay()) {
+        throw new HttpError(
+          400,
+          'VALIDATION_ERROR',
+          'Choose a due date of today or later.',
+        );
+      }
 
       // Check everyone first, so a refusal never leaves half the list assigned.
       for (const employeeId of input.assignedToIds) {

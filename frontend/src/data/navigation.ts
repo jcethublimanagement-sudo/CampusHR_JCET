@@ -675,7 +675,8 @@ export const nonTeachingNavigation: {
   },
   {
     path: '/on-duty',
-    permission: 'on_duty.read',
+    // They cannot apply, so only an Acting HOD has anything to do there.
+    permission: 'on_duty.approve',
     label: 'On-Duty (OD)',
     icon: Briefcase,
     group: 'My Services & Duties',

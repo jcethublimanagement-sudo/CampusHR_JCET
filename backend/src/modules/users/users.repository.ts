@@ -28,7 +28,8 @@ async function endAllSessions(tx: Prisma.TransactionClient, userId: string) {
 
 /**
  * Moves the employee's login, if they have one, to their new email. Whoever
- * holds the old address loses open reset codes and every session.
+ * holds the old address loses open reset codes and every session. Returns the
+ * old address, or undefined if nothing moved.
  */
 export async function changeLoginEmail(
   tx: Prisma.TransactionClient,
@@ -40,7 +41,7 @@ export async function changeLoginEmail(
     where: { employeeId },
     select: loginSelect,
   });
-  if (!before || before.email === email) return;
+  if (!before || before.email === email) return undefined;
   const after = await tx.user.update({
     where: { id: before.id },
     data: { email, authVersion: { increment: 1 } },
@@ -59,6 +60,7 @@ export async function changeLoginEmail(
     before,
     after,
   });
+  return before.email;
 }
 
 export function createUserRepository(prisma: PrismaClient) {

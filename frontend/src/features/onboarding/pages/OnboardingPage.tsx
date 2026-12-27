@@ -132,6 +132,13 @@ const emptyForm = () => ({
   notes: '',
 });
 
+/** Stages reached only through an issued letter. */
+const LETTER_STAGES: CandidateStatus[] = [
+  'OFFER_ISSUED',
+  'OFFER_ACCEPTED',
+  'DOCUMENTS_SUBMITTED',
+];
+
 export default function OnboardingPage() {
   const { pending: actionPending, run: runAction } = usePendingAction();
   const can = useCan();
@@ -330,6 +337,15 @@ export default function OnboardingPage() {
     });
     setShowChecklistModal(true);
   };
+
+  // The server refuses these stages too; saying so first keeps the ticks and
+  // the stage together.
+  const stageBlocked =
+    selectedCandidate?.approvalStatus !== 'APPROVED'
+      ? 'The HOD or Principal must approve this hire before it can move on.'
+      : !LETTER_STAGES.includes(selectedCandidate.status)
+        ? 'Issue the appointment letter before moving this hire on.'
+        : null;
 
   const handleSaveChecklist = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1513,16 +1529,38 @@ ${institution.authorizedSignatory}
                       status: e.target.value as CandidateStatus,
                     })
                   }
+                  aria-describedby={
+                    stageBlocked ? 'onboarding-stage-help' : undefined
+                  }
                   className="mt-1 w-full rounded-lg border border-border p-2 text-xs"
                 >
-                  <option value="OFFER_ACCEPTED">Offer Accepted</option>
-                  <option value="DOCUMENTS_SUBMITTED">
+                  <option value="OFFER_ISSUED" disabled={Boolean(stageBlocked)}>
+                    Letter Issued
+                  </option>
+                  <option
+                    value="OFFER_ACCEPTED"
+                    disabled={Boolean(stageBlocked)}
+                  >
+                    Offer Accepted
+                  </option>
+                  <option
+                    value="DOCUMENTS_SUBMITTED"
+                    disabled={Boolean(stageBlocked)}
+                  >
                     Documents Submitted & Verified
                   </option>
                   <option value="OFFER_PENDING">Offer Pending</option>
                   <option value="REJECTED">Offer Rejected</option>
                   <option value="WITHDRAWN">Candidate Withdrawn</option>
                 </select>
+                {stageBlocked && (
+                  <p
+                    id="onboarding-stage-help"
+                    className="mt-1 text-xs text-muted-foreground"
+                  >
+                    {stageBlocked}
+                  </p>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 border-t border-border pt-3">

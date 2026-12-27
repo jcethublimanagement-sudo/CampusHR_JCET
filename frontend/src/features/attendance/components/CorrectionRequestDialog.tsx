@@ -47,7 +47,7 @@ export function CorrectionRequestDialog({
     mutationFn: requestAttendanceCorrection,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['attendance'] });
-      toast.success('Correction request submitted to your HOD.');
+      toast.success('Correction request submitted for approval.');
       onOpenChange(false);
       setReason('');
     },
@@ -67,6 +67,10 @@ export function CorrectionRequestDialog({
     e.preventDefault();
     if (!date) {
       toast.error('Please pick a date.');
+      return;
+    }
+    if (checkIn && checkOut && checkOut <= checkIn) {
+      toast.error('Check-out must be later than check-in.');
       return;
     }
     if (!reason.trim()) {

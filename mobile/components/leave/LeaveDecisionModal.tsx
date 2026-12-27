@@ -224,7 +224,7 @@ export function LeaveDecisionModal({
         <SafeAreaView style={styles.screen}>
           <KeyboardAvoidingView
             style={styles.screen}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           >
             <View style={styles.nav}>
               <Button
@@ -482,7 +482,9 @@ export function LeaveDecisionModal({
                   label={
                     isReject
                       ? 'Rejection reason (required)'
-                      : 'Recommendation note (optional)'
+                      : choice === 'APPROVE'
+                        ? 'Approval note (optional)'
+                        : 'Recommendation note (optional)'
                   }
                   placeholder={
                     isReject
@@ -745,7 +747,11 @@ const styles = StyleSheet.create({
   },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm },
   rejectAction: { flexGrow: 1 },
-  stackedActions: { flexDirection: 'column', alignItems: 'stretch' },
+  stackedActions: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: theme.spacing.sm,
+  },
   stackedAction: { flex: 0, flexGrow: 0, width: '100%' },
   footerNote: {
     fontSize: theme.typography.caption,

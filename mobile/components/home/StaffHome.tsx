@@ -7,7 +7,6 @@ import { Button } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 import { Skeleton } from '../ui/Skeleton';
 import { DataFreshness } from '../ui/DataFreshness';
-import { WebTopbar } from '../layout/WebTopbar';
 import { WebPageHeader } from '../shared/WebPageHeader';
 import { WebWelcomeBanner } from '../shared/WebWelcomeBanner';
 import { WebMetricCard } from '../shared/WebMetricCard';
@@ -117,8 +116,6 @@ export function StaffHome() {
         />
       }
     >
-      <WebTopbar breadcrumb="Dashboard" />
-
       <WebPageHeader
         title="Staff Workspace"
         subtitle="Attendance, leave balances, official requests and institutional notices."

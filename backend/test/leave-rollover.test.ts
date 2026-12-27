@@ -333,3 +333,40 @@ test('a rollover can only move leave into the next year', () => {
     rolloverExecuteSchema.safeParse({ fromYear: 2026, toYear }).success;
   assert.deepEqual([2026, 2027, 2028].map(valid), [false, true, false]);
 });
+
+test('a year with no leave to move has nothing to roll over', async () => {
+  const repo = createMockLeaveRepo();
+  const service = createLeaveService({
+    ...repo,
+    types: async () => [],
+  } as LeaveRepository);
+  const summary = await service.previewRollover(adminAccess, {
+    year: 2025,
+    targetYear: 2026,
+  });
+  assert.equal(summary.nothingLeft, true);
+  await assert.rejects(
+    service.executeRollover(adminAccess, { fromYear: 2025, toYear: 2026 }),
+    { code: 'NOTHING_TO_ROLL_OVER' },
+  );
+});
+
+test('rollover totals have no long decimals', async () => {
+  const repo = createMockLeaveRepo();
+  const types = await repo.types();
+  const service = createLeaveService({
+    ...repo,
+    types: async () => types.map((type) => ({ ...type, yearlyQuota: 12.3 })),
+  } as LeaveRepository);
+  const summary = await service.previewRollover(adminAccess, {
+    year: 2026,
+    targetYear: 2027,
+  });
+  for (const days of [
+    summary.totalDaysLapsed,
+    summary.totalDaysCarriedForward,
+    ...summary.departmentSummaries.map(({ lapsed }) => lapsed),
+  ])
+    assert.equal(days, Math.round(days * 100) / 100);
+  assert.ok(summary.totalDaysLapsed > 0);
+});

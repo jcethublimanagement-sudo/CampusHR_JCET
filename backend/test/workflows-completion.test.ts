@@ -207,6 +207,7 @@ test('Smart Substitution: detects Exam Duty & On-Duty conflicts with clear reaso
         endPeriod: 1,
       },
     ],
+    swapped: async () => [],
     findApprovedLeave: async () => ({
       id: 'leave-1',
       employeeId: 'f-onleave',
@@ -325,6 +326,7 @@ test('Substitution loads the calendar once for a whole leave', async () => {
         leaveType: { id: 1, code: 'MATERNITY', name: 'Maternity Leave' },
       }),
       coverage: async () => [],
+      swapped: async () => [],
     } as unknown as SubstitutionRepository,
     {} as Notifier,
     {

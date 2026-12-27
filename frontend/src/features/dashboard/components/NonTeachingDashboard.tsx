@@ -132,15 +132,14 @@ export function NonTeachingDashboard() {
                 Staff Quick Actions & Self-Service
               </h3>
               <p className="text-xs text-muted-foreground">
-                Direct shortcuts for leave requests, document submissions, and
-                campus services
+                Direct shortcuts for leave requests and campus services
               </p>
             </CardHeader>
             <CardContent className="pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Button
                 asChild
                 variant="outline"
-                className="h-auto p-3 flex-col items-start gap-1"
+                className="h-auto p-3 flex-col items-start gap-1 whitespace-normal text-left"
               >
                 <Link to="/leave">
                   <div className="flex items-center gap-2 font-semibold text-xs text-foreground">
@@ -148,7 +147,7 @@ export function NonTeachingDashboard() {
                     Apply for Leave
                   </div>
                   <span className="text-[11px] text-muted-foreground font-normal">
-                    Submit casual or medical leave for HOD sign-off
+                    Send casual or medical leave to HR Admin
                   </span>
                 </Link>
               </Button>
@@ -156,7 +155,7 @@ export function NonTeachingDashboard() {
               <Button
                 asChild
                 variant="outline"
-                className="h-auto p-3 flex-col items-start gap-1"
+                className="h-auto p-3 flex-col items-start gap-1 whitespace-normal text-left"
               >
                 <Link to="/attendance">
                   <div className="flex items-center gap-2 font-semibold text-xs text-foreground">
@@ -164,7 +163,7 @@ export function NonTeachingDashboard() {
                     Attendance Correction
                   </div>
                   <span className="text-[11px] text-muted-foreground font-normal">
-                    Request punch correction or regularize miss
+                    Ask for a missed punch to be corrected
                   </span>
                 </Link>
               </Button>
@@ -173,7 +172,7 @@ export function NonTeachingDashboard() {
                 <Button
                   asChild
                   variant="outline"
-                  className="h-auto p-3 flex-col items-start gap-1"
+                  className="h-auto p-3 flex-col items-start gap-1 whitespace-normal text-left"
                 >
                   <Link to="/helpdesk">
                     <div className="flex items-center gap-2 font-semibold text-xs text-foreground">

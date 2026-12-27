@@ -87,7 +87,8 @@ rest of the employee record of these people; that change is audit-logged.
 
 Changing the email on a staff record also changes the login's email. The person
 is signed out everywhere and open reset codes stop working, so whoever holds the
-old address cannot reset the password.
+old address cannot reset the password. The old address gets an email with the
+time, without the new address (needs `RESEND_API_KEY`).
 
 ## Password reset and notices
 

@@ -20,6 +20,7 @@ import { Icon } from '../components/ui/Icon';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Alert } from '../lib/dialogs';
 import { useAuth } from '../lib/auth-context';
+import { useSheetTopInset } from '../components/ui/useSheetTopInset';
 import { theme } from '../lib/theme';
 import {
   acknowledgeCircular,
@@ -44,6 +45,7 @@ const CATEGORY_TABS: Array<{ key: string; label: string }> = [
 ];
 
 export default function CircularsScreen() {
+  const sheetTop = useSheetTopInset();
   const router = useRouter();
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -262,6 +264,7 @@ export default function CircularsScreen() {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={styles.filterStrip}
         contentContainerStyle={styles.filterScroll}
       >
         {CATEGORY_TABS.map((tab) => {
@@ -432,7 +435,7 @@ export default function CircularsScreen() {
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             accessibilityViewIsModal
           >
-            <View style={styles.modalHeader}>
+            <View style={[styles.modalHeader, { paddingTop: 16 + sheetTop }]}>
               <View style={styles.grow}>
                 <Text style={styles.modalRefText}>
                   {activeCircular.circularNumber}
@@ -443,6 +446,9 @@ export default function CircularsScreen() {
               </View>
               <Pressable
                 onPress={() => setActiveCircular(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                hitSlop={6}
                 style={styles.modalCloseButton}
               >
                 <Icon name="close" color={theme.colors.foreground} size={20} />
@@ -671,6 +677,7 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.body,
     color: theme.colors.foreground,
   },
+  filterStrip: { flexGrow: 0 },
   filterScroll: {
     flexDirection: 'row',
     gap: 8,

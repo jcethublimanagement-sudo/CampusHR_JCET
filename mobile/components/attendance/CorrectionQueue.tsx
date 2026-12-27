@@ -233,7 +233,7 @@ export function CorrectionQueue({
       >
         <KeyboardAvoidingView
           style={styles.overlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View accessibilityViewIsModal style={styles.sheet}>
             <Text accessibilityRole="header" style={styles.title}>
@@ -349,7 +349,7 @@ export function CorrectionQueue({
             <SafeAreaView accessibilityViewIsModal style={styles.reviewScreen}>
               <KeyboardAvoidingView
                 style={styles.reviewScreen}
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
               >
                 <ScrollView
                   keyboardShouldPersistTaps="handled"

@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ColorValue } from 'react-native';
+import { useWindowDimensions, Platform, type ColorValue } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { theme } from '../../lib/theme';
 
@@ -79,6 +79,10 @@ export function Icon({
   size?: number;
   selected?: boolean;
 }) {
+  const { fontScale } = useWindowDimensions();
+  // Android draws the symbol as text, which grows with the phone's text size and
+  // would be cut off by its fixed box.
+  const glyphSize = Platform.OS === 'android' ? size / fontScale : size;
   return (
     <SymbolView
       name={{
@@ -97,7 +101,7 @@ export function Icon({
             ] ?? names[name].ios)
           : names[name].ios,
       }}
-      size={size}
+      size={glyphSize}
       tintColor={color}
       weight="regular"
       accessibilityElementsHidden

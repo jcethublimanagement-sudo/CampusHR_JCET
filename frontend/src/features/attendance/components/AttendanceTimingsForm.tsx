@@ -138,7 +138,8 @@ export function AttendanceTimingsForm() {
             Used to mark new punches as present, late or half day. Days already
             recorded do not change. Nobody is absent before the date attendance
             is counted from. That date can be at most 60 days ahead, and machine
-            scans before it are not kept.
+            scans before it are not kept. Full day hours are saved but do not
+            change anyone’s status yet.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
