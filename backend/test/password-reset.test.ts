@@ -62,6 +62,11 @@ test('Google relay signs the exact payload, rejects false acknowledgements and l
         /could not be confirmed/,
       );
     }
+    globalThis.fetch = async () =>
+      Response.json({ ok: false, error: 'MAIL_LIMIT_REACHED' });
+    await assert.rejects(sendResetMail(url, secret, payload), {
+      reason: 'MAIL_LIMIT_REACHED',
+    });
   } finally {
     globalThis.fetch = original;
   }

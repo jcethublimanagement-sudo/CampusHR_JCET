@@ -30,6 +30,15 @@ interface RelayMail {
   body?: string;
 }
 
+/** Why the Google script did not send, when it says so. */
+export class RelayMailError extends Error {
+  constructor(readonly reason?: string) {
+    super(
+      `Email delivery through Google could not be confirmed${reason ? ` (${reason})` : ''}.`,
+    );
+  }
+}
+
 /** One signed email through the Google script (integrations/google-apps-script). */
 export async function sendRelayMail(
   url: string,
@@ -78,15 +87,19 @@ export async function sendRelayMail(
     const result = (await response.json()) as {
       ok?: boolean;
       requestId?: string;
+      error?: unknown;
     };
+    // The script's own codes only, such as MAIL_LIMIT_REACHED.
+    if (typeof result.error === 'string' && /^[A-Z_]{1,40}$/.test(result.error))
+      throw new RelayMailError(result.error);
     if (
       !response.ok ||
       result.ok !== true ||
       result.requestId !== mail.requestId
     )
       throw new Error();
-  } catch {
-    throw new Error('Email delivery through Google could not be confirmed.');
+  } catch (error) {
+    throw error instanceof RelayMailError ? error : new RelayMailError();
   }
 }
 
