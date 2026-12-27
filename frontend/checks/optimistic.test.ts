@@ -24,7 +24,7 @@ test('a change shows at once, and the undo puts every list back', async () => {
 test('an older answer still on its way does not put the old value back', async () => {
   const client = new QueryClient();
   client.setQueryData(['items'], ['a', 'b']);
-  let answer = (_items: string[]) => {};
+  let answer: (items: string[]) => void = () => {};
   const loading = client
     .fetchQuery({
       queryKey: ['items'],
