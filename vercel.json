@@ -4,7 +4,7 @@
   "installCommand": "npm ci --workspace @campushr/web --workspace @campushr/api --include-workspace-root",
   "buildCommand": "node scripts/vercel-build.mjs",
   "outputDirectory": "frontend/dist",
-  "regions": ["fra1"],
+  "regions": ["sin1"],
   "functions": {
     "api/index.js": {
       "includeFiles": "backend/dist/**",
