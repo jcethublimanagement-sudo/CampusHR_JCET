@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { useScope } from '@/features/auth/hooks/useCan';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { getEmployee } from '@/features/employees/api/employees';
+import { showAtOnce } from '@/lib/optimistic';
 import { ApiError } from '@/services/api';
 import {
   EXIT_SECTIONS,
@@ -123,7 +124,21 @@ export function ExitClearances({ exit }: { exit: ExitDetail }) {
   const undo = useMutation({
     mutationFn: (section: ExitSection) =>
       setExitClearance(exit.id, section, { cleared: false, note: null }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['exits'] }),
+    onMutate: (section) =>
+      showAtOnce<ExitDetail>(
+        queryClient,
+        ['exits', 'detail', exit.id],
+        (shown) => ({
+          ...shown,
+          clearances: shown.clearances.map((item) =>
+            item.section === section
+              ? { ...item, clearedAt: null, clearedByName: null, note: null }
+              : item,
+          ),
+        }),
+      ),
+    onError: (_error, _section, restore) => restore?.(),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['exits'] }),
   });
 
   const row = ({ section, clearedAt, clearedByName, note }: ExitClearance) => {

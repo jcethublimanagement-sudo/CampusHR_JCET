@@ -31,6 +31,7 @@ import { NotificationsPreview } from './NotificationsPreview';
 import { PunchCard } from '@/features/attendance/components/PunchCard';
 import { useCan } from '@/features/auth/hooks/useCan';
 import { fetchCalendarOverview } from '@/features/academic-calendar/api/academicCalendar';
+import { DashboardSkeleton } from './DashboardSkeleton';
 import { TodayAtJcet } from './TodayAtJcet';
 import { queueDetail } from './queueDetail';
 import { useReportsSummary } from '@/features/reports/api/reports';
@@ -191,11 +192,12 @@ export function PrincipalDashboard() {
           to retry.
         </p>
       )}
-      {can('report.read') && executiveSummaryQuery.isPending && (
-        <p role="status">Loading campus summary…</p>
-      )}
       {/* 2. Web Attendance Punch Card for Principal */}
       {can('attendance.check_in') && <PunchCard />}
+
+      {can('report.read') && executiveSummaryQuery.isPending && (
+        <DashboardSkeleton />
+      )}
 
       {summary && can('report.read') && (
         <>
@@ -231,6 +233,7 @@ export function PrincipalDashboard() {
               href="/departments"
             />
             <MetricCard
+              loading={leaveWaitingQuery.isPending}
               label="Executive Leave Sign-Offs"
               value={leaveWaitingQuery.data?.length ?? '—'}
               detail="Pending institutional & HOD escalations"
@@ -248,6 +251,7 @@ export function PrincipalDashboard() {
               href="/reports"
             />
             <MetricCard
+              loading={departmentsQuery.isPending}
               label="Academic Departments"
               value={departmentsQuery.data?.length ?? '—'}
               detail="Departments registered in CampusHR"

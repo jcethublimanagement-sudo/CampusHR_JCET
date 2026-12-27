@@ -28,6 +28,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { listSwapOptions } from '@/features/timetable/api/timetable';
+import { showAtOnce } from '@/lib/optimistic';
 import { ApiError, apiRequest } from '@/services/api';
 
 interface SwapItem {
@@ -195,15 +196,21 @@ export function ClassSwapsPanel({ canReview }: { canReview: boolean }) {
   });
 
   const cancelSwap = useMutation({
-    onError: actionFailed,
+    onMutate: (id) =>
+      showAtOnce<SwapItem[]>(queryClient, ['substitution', 'swaps'], (shown) =>
+        shown.map((swap) =>
+          swap.id === id ? { ...swap, status: 'CANCELLED' } : swap,
+        ),
+      ),
+    onError: (error, _id, undo) => {
+      undo?.();
+      actionFailed(error);
+    },
     mutationFn: (id: string) =>
       apiRequest(`/substitution/swaps/${id}/cancel`, { method: 'PATCH' }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ['substitution', 'swaps'],
-      });
-      toast.success('Swap request cancelled.');
-    },
+    onSuccess: () => toast.success('Swap request cancelled.'),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: ['substitution', 'swaps'] }),
   });
 
   function handleSubmit(e: FormEvent) {

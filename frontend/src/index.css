@@ -659,7 +659,8 @@
   height: 1.125rem;
   flex-shrink: 0;
 }
-.sidebar-link:hover {
+.sidebar-link:hover,
+.sidebar-link.pending {
   color: var(--sidebar-foreground);
   background: var(--sidebar-accent);
 }
@@ -806,7 +807,9 @@
 }
 .global-search [data-slot='input-group']:focus-within {
   background: var(--card);
-  border-color: rgba(0, 113, 227, 0.35);
+  border-color: transparent;
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
 }
 .global-search [data-slot='input-group-control'] {
   font-size: var(--text-sm);
@@ -960,6 +963,8 @@
 .main-content {
   padding: var(--workspace-padding);
   flex: 1;
+  /* Keeps the footer and the scrollbar still while a page loads. */
+  min-height: 100svh;
   min-width: 0;
 }
 .main-content:focus {
@@ -968,6 +973,23 @@
 .main-content:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -4px;
+}
+.route-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 60;
+  height: 3px;
+  background: var(--brand-orange);
+  transform-origin: left;
+  animation: route-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) 120ms both;
+}
+@keyframes route-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.92);
+  }
 }
 .workspace-footer {
   display: flex;

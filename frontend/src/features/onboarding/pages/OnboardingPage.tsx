@@ -1,6 +1,8 @@
 import { campusDayFromNow } from '@/lib/campusDate';
 import { generatePassword } from '@/lib/generatePassword';
 import { usePendingAction } from '@/lib/usePendingAction';
+import { LoadingRows } from '@/components/shared/LoadingRows';
+import { NumberOrSkeleton } from '@/components/shared/MetricCard';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { PageTransition } from '@/components/shared/PageTransition';
 import { WorkflowDialog } from '@/components/shared/WorkflowDialog';
@@ -524,7 +526,9 @@ ${institution.authorizedSignatory}
               <ScrollText className="h-4 w-4 text-muted-foreground" />
             </div>
             <div className="mt-2 text-2xl font-bold text-foreground">
-              {metrics?.total ?? '—'}
+              <NumberOrSkeleton loading={candidateList.isPending}>
+                {metrics?.total ?? '—'}
+              </NumberOrSkeleton>
             </div>
             <span className="text-xs text-muted-foreground">
               Selected recruits
@@ -539,7 +543,9 @@ ${institution.authorizedSignatory}
               <Clock className="h-4 w-4 text-warning-ink" />
             </div>
             <div className="mt-2 text-2xl font-bold text-warning-ink">
-              {metrics?.pending ?? '—'}
+              <NumberOrSkeleton loading={candidateList.isPending}>
+                {metrics?.pending ?? '—'}
+              </NumberOrSkeleton>
             </div>
             <span className="text-xs text-warning-ink">
               Letters to generate
@@ -554,7 +560,9 @@ ${institution.authorizedSignatory}
               <FileBadge className="h-4 w-4 text-interactive" />
             </div>
             <div className="mt-2 text-2xl font-bold text-interactive">
-              {metrics?.issued ?? '—'}
+              <NumberOrSkeleton loading={candidateList.isPending}>
+                {metrics?.issued ?? '—'}
+              </NumberOrSkeleton>
             </div>
             <span className="text-xs text-interactive">Awaiting candidate</span>
           </div>
@@ -567,7 +575,9 @@ ${institution.authorizedSignatory}
               <FileCheck2 className="h-4 w-4 text-interactive" />
             </div>
             <div className="mt-2 text-2xl font-bold text-interactive">
-              {metrics?.accepted ?? '—'}
+              <NumberOrSkeleton loading={candidateList.isPending}>
+                {metrics?.accepted ?? '—'}
+              </NumberOrSkeleton>
             </div>
             <span className="text-xs text-interactive">Doc verification</span>
           </div>
@@ -580,7 +590,9 @@ ${institution.authorizedSignatory}
               <CheckCircle2 className="h-4 w-4 text-positive-ink" />
             </div>
             <div className="mt-2 text-2xl font-bold text-positive-ink">
-              {metrics?.onboarded ?? '—'}
+              <NumberOrSkeleton loading={candidateList.isPending}>
+                {metrics?.onboarded ?? '—'}
+              </NumberOrSkeleton>
             </div>
             <span className="text-xs text-positive-ink">Active employees</span>
           </div>
@@ -642,11 +654,8 @@ ${institution.authorizedSignatory}
         {/* Candidate Table */}
         <div className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
           {loading ? (
-            <div className="flex items-center justify-center p-12 text-muted-foreground">
-              <Clock className="h-6 w-6 animate-spin text-positive-ink" />
-              <span className="ml-2 text-sm font-medium">
-                Loading recruits...
-              </span>
+            <div className="p-4">
+              <LoadingRows label="Loading candidates…" className="h-14" />
             </div>
           ) : candidateList.isError ? (
             <div

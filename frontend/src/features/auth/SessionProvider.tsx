@@ -12,7 +12,9 @@ import type { SessionUser } from './api/auth';
 import { SessionContext, type Session } from './hooks/useSession';
 import { isLogoutPending, setLogoutPending } from './utils/logoutPending';
 
-const CONCURRENT_REFRESH_RETRY_MS = 1_000;
+// Tabs opened together renew one at a time, so a later one waits a few turns.
+const REFRESH_TRIES = 6;
+const REFRESH_WAIT_MS = 700;
 
 type Restored =
   | { status: 'signedIn'; user: SessionUser; accessToken: string }
@@ -37,7 +39,7 @@ async function endServerSession(): Promise<boolean> {
 
 // Gets a fresh session from the HttpOnly refresh cookie. Only the server's
 // refusal means signed out; any other failure is thrown.
-async function restore(retried = false): Promise<Restored> {
+async function restore(triesLeft = REFRESH_TRIES): Promise<Restored> {
   if (isLogoutPending()) {
     await endServerSession();
     return { status: 'signedOut', loggedOut: true };
@@ -48,14 +50,14 @@ async function restore(retried = false): Promise<Restored> {
   } catch (error) {
     // Another tab is refreshing the same cookie; its new cookie arrives shortly.
     if (
-      !retried &&
+      triesLeft > 1 &&
       error instanceof ApiError &&
       error.code === 'REFRESH_IN_PROGRESS'
     ) {
       await new Promise((resolve) =>
-        setTimeout(resolve, CONCURRENT_REFRESH_RETRY_MS),
+        setTimeout(resolve, REFRESH_WAIT_MS * (1 + Math.random())),
       );
-      return restore(true);
+      return restore(triesLeft - 1);
     }
     if (!hasStatus(error, 401, 403)) throw error;
     return { status: 'signedOut' };

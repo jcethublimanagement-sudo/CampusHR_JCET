@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, LoaderCircle, Save } from 'lucide-react';
 import { toast } from 'sonner';
+import { LoadingRows } from '@/components/shared/LoadingRows';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -157,9 +158,7 @@ export function AttendanceTimingsForm() {
               </Button>
             </div>
           ) : !values ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              Loading timings…
-            </p>
+            <LoadingRows label="Loading timings…" rows={1} className="h-28" />
           ) : (
             <>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">

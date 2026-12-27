@@ -190,7 +190,7 @@ export function EntryDialog({
         </DialogHeader>
         <form
           id="entry-form"
-          className="grid gap-4 sm:grid-cols-2"
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2"
           onSubmit={(event) => {
             event.preventDefault();
             if (incomplete) {

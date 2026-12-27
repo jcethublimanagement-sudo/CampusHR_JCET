@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, X, Clock, Calendar, Ban } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { LoadingRows } from '@/components/shared/LoadingRows';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import {
@@ -134,8 +135,12 @@ export function CorrectionsQueueDrawer({
         )}
 
         {isLoading ? (
-          <div className="py-12 text-center text-sm text-muted-foreground">
-            Loading correction requests...
+          <div className="px-4">
+            <LoadingRows
+              label="Loading correction requests…"
+              rows={3}
+              className="h-48"
+            />
           </div>
         ) : !data ? null : pendingItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-center">

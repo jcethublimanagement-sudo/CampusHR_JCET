@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LoaderCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { showAtOnce } from '@/lib/optimistic';
 import { ApiError } from '@/services/api';
 import { readSignupSwitch, setSignupSwitch } from '../api/account-requests';
 
@@ -18,6 +18,12 @@ export function SignupSwitch() {
   const state = useQuery({ queryKey, queryFn: readSignupSwitch });
   const change = useMutation({
     mutationFn: setSignupSwitch,
+    onMutate: (open) =>
+      showAtOnce<Awaited<ReturnType<typeof readSignupSwitch>>>(
+        queryClient,
+        queryKey,
+        (shown) => ({ ...shown, open }),
+      ),
     onSuccess: (saved) => {
       queryClient.setQueryData(queryKey, saved);
       toast.success(
@@ -26,7 +32,11 @@ export function SignupSwitch() {
           : 'Creating accounts is turned off.',
       );
     },
-    onError: (error) => toast.error(errorText(error)),
+    onError: (error, _open, undo) => {
+      undo?.();
+      toast.error(errorText(error));
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
 
   if (state.isPending) return <Skeleton className="h-20 w-full" />;
@@ -63,9 +73,6 @@ export function SignupSwitch() {
         aria-busy={change.isPending}
         onClick={() => change.mutate(!open)}
       >
-        {change.isPending && (
-          <LoaderCircle className="animate-spin" aria-hidden="true" />
-        )}
         {open ? 'Turn off' : 'Turn on'}
         <span className="sr-only"> creating accounts</span>
       </Button>

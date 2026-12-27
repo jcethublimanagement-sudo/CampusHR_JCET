@@ -238,6 +238,7 @@ export function FacultyDashboard() {
       {/* 2. 4-Card Faculty Metrics Grid */}
       <section aria-label="Faculty key indicators" className="metrics-grid">
         <MetricCard
+          loading={loadingAttendance}
           label="Today's attendance"
           value={
             isCheckedOut
