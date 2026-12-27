@@ -21,6 +21,8 @@ import {
   coverageUnavailable,
 } from '../../lib/substitution-api';
 import { theme } from '../../lib/theme';
+import { leaveDates } from '../leave/LeavePresentation';
+import { shortDate } from '../../lib/format';
 import { attendanceStatus } from '../attendance/AttendanceMonth';
 import { DataFreshness } from '../ui/DataFreshness';
 import { WebPageHeader } from '../shared/WebPageHeader';
@@ -197,7 +199,7 @@ export function HodHome() {
     >
       <WebPageHeader
         title="Today at JCET"
-        subtitle={`Department operations · ${clock.date}`}
+        subtitle={`Department operations · ${shortDate(clock.date)}`}
       >
         <Button
           variant="secondary"
@@ -379,7 +381,7 @@ export function HodHome() {
                     : 'Employee';
                   return (
                     <Text key={corr.id} style={styles.detail}>
-                      • {name} · {corr.date.slice(0, 10)} ·{' '}
+                      • {name} · {shortDate(corr.date)} ·{' '}
                       {attendanceStatus[corr.requestedStatus].label} requested
                     </Text>
                   );
@@ -462,7 +464,7 @@ export function HodHome() {
                     : 'Faculty';
                   const submittedDate = task.submittedAt
                     ? `submitted ${attendanceDay(new Date(task.submittedAt))}`
-                    : `due ${task.dueDate.slice(0, 10)}`;
+                    : `due ${shortDate(task.dueDate)}`;
                   return (
                     <Text key={task.id} style={styles.detail}>
                       • {task.title} · {assignee} · {submittedDate}
@@ -531,8 +533,9 @@ export function HodHome() {
             <View key={request.id} style={styles.request}>
               <Text style={styles.heading}>{request.employee.name}</Text>
               <Text style={styles.detail}>
-                {request.leaveType.name} · {request.startDate} · {request.days}{' '}
-                {request.days === 1 ? 'day' : 'days'}
+                {request.leaveType.name} ·{' '}
+                {leaveDates(request.startDate, request.endDate)} ·{' '}
+                {request.days} {request.days === 1 ? 'day' : 'days'}
               </Text>
               <Text style={styles.body}>{request.reason}</Text>
               <Button

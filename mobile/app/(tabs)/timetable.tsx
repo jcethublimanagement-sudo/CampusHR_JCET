@@ -44,6 +44,7 @@ import { ClassFormModal } from '../../components/timetable/ClassFormModal';
 import { WebPageHeader } from '../../components/shared/WebPageHeader';
 import { WebMetricCard } from '../../components/shared/WebMetricCard';
 import { theme } from '../../lib/theme';
+import { shortDate } from '../../lib/format';
 
 const label = (value: string, options: Intl.DateTimeFormatOptions) =>
   new Date(`${value}T12:00:00Z`).toLocaleDateString('en-GB', {
@@ -550,7 +551,7 @@ export default function TimetableScreen() {
                           <View style={styles.coverage}>
                             <Text style={styles.coverageLabel}>
                               {entry.isSwap ? 'Class swap' : 'Substitution'} ·{' '}
-                              {entry.dutyDate}
+                              {shortDate(entry.dutyDate ?? '')}
                             </Text>
                             <Text style={styles.supporting}>
                               {entry.substituteNote}

@@ -13,6 +13,7 @@ import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Alert } from '../lib/dialogs';
 import { theme } from '../lib/theme';
+import { codeLabel } from '../lib/format';
 import {
   addHelpdeskComment,
   createHelpdeskTicket,
@@ -228,7 +229,7 @@ export default function HelpdeskScreen() {
               <Text style={styles.meta}>
                 {HELPDESK_STATUS_LABELS[detailQuery.data.status]} ·{' '}
                 {HELPDESK_CATEGORY_LABELS[detailQuery.data.category]} ·{' '}
-                {detailQuery.data.priority}
+                {codeLabel(detailQuery.data.priority)}
               </Text>
               <Text style={styles.body}>{detailQuery.data.description}</Text>
               {!!detailQuery.data.resolutionNote && (
@@ -310,8 +311,8 @@ export default function HelpdeskScreen() {
               </View>
               <Text style={styles.ticketSubject}>{ticket.subject}</Text>
               <Text style={styles.meta}>
-                {HELPDESK_CATEGORY_LABELS[ticket.category]} · {ticket.priority}{' '}
-                · {ticket.commentCount}{' '}
+                {HELPDESK_CATEGORY_LABELS[ticket.category]} ·{' '}
+                {codeLabel(ticket.priority)} · {ticket.commentCount}{' '}
                 {ticket.commentCount === 1 ? 'comment' : 'comments'}
               </Text>
             </Pressable>

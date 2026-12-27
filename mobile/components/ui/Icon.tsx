@@ -65,6 +65,17 @@ const names = {
   },
   refresh: { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' },
   school: { ios: 'graduationcap', android: 'school', web: 'school' },
+  search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
+  personAdd: {
+    ios: 'person.badge.plus',
+    android: 'person_add',
+    web: 'person_add',
+  },
+  textSize: {
+    ios: 'textformat.size',
+    android: 'format_size',
+    web: 'format_size',
+  },
   info: { ios: 'info.circle', android: 'info', web: 'info' },
 } as const;
 export type IconName = keyof typeof names;

@@ -25,6 +25,8 @@ import {
   principalSummaryUnavailable,
 } from '../../lib/principal-api';
 import { theme } from '../../lib/theme';
+import { leaveDates } from '../leave/LeavePresentation';
+import { codeLabel, shortDate } from '../../lib/format';
 import { useAccountRequests } from '../../lib/use-account-requests';
 
 export function PrincipalHome() {
@@ -151,7 +153,7 @@ export function PrincipalHome() {
 
       <WebWelcomeBanner
         title={`Good ${greetingHour < 12 ? 'morning' : greetingHour < 17 ? 'afternoon' : 'evening'}, ${displayName}`}
-        subtitle={`${user?.role || 'Principal'} · JCET Hubballi · ${clock.date}`}
+        subtitle={`${user?.role || 'Principal'} · JCET Hubballi · ${shortDate(clock.date)}`}
       />
 
       {/* 2x2 Institutional KPI Grid */}
@@ -258,10 +260,10 @@ export function PrincipalHome() {
           totalAwaiting === 0 && (
             <View style={styles.emptyBox}>
               <Icon name="attendance" color={theme.colors.mintInk} size={24} />
-              <Text style={styles.body}>
+              <Text style={[styles.body, styles.centered]}>
                 No leave, On-Duty or account requests waiting
               </Text>
-              <Text style={styles.detail}>
+              <Text style={[styles.detail, styles.centered]}>
                 Attendance corrections are counted under Approvals.
               </Text>
             </View>
@@ -289,7 +291,7 @@ export function PrincipalHome() {
             <Text style={styles.requestTitle}>{request.employee.name}</Text>
             <Text style={styles.detail}>
               {request.department.code} · {request.leaveType.name} ·{' '}
-              {request.startDate} to {request.endDate} ({request.days}d)
+              {leaveDates(request.startDate, request.endDate)} ({request.days}d)
             </Text>
             <Text style={styles.body} numberOfLines={2}>
               {request.reason}
@@ -311,8 +313,9 @@ export function PrincipalHome() {
                 : 'Faculty Member'}
             </Text>
             <Text style={styles.detail}>
-              On-Duty ({od.status}) · {od.title} · {od.startDate.slice(0, 10)}{' '}
-              to {od.endDate.slice(0, 10)} ({od.totalDays}d)
+              On-Duty ({codeLabel(od.status)}) · {od.title} ·{' '}
+              {shortDate(od.startDate)} to {shortDate(od.endDate)} (
+              {od.totalDays}d)
             </Text>
             <Text style={styles.body} numberOfLines={2}>
               {od.venue}
@@ -513,6 +516,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
+  centered: { textAlign: 'center' },
   deptRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

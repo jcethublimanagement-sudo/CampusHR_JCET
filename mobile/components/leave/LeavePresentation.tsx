@@ -3,24 +3,15 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Icon } from '../ui/Icon';
 import { attendanceDay } from '../../lib/attendance-api';
 import { theme } from '../../lib/theme';
+import { leaveCodeLabel, shortDate } from '../../lib/format';
 import type { LeaveRequestDto } from '../../lib/leave-api';
 
-export function leaveDate(value: string) {
-  const date = new Date(`${value.slice(0, 10)}T12:00:00Z`);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleDateString('en-IN', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        timeZone: 'UTC',
-      });
-}
+export { shortDate as leaveDate };
 
 export function leaveDates(start: string, end: string) {
   return start === end
-    ? leaveDate(start)
-    : `${leaveDate(start)} – ${leaveDate(end)}`;
+    ? shortDate(start)
+    : `${shortDate(start)} – ${shortDate(end)}`;
 }
 
 export function getLeaveBadgeTheme(code: string) {
@@ -97,7 +88,7 @@ export function LeaveTypeBadge({ code }: { code: string; name?: string }) {
       ]}
     >
       <Text style={[styles.typeBadgeText, { color: badgeTheme.ink }]}>
-        {code}
+        {leaveCodeLabel(code)}
       </Text>
     </View>
   );
@@ -182,7 +173,7 @@ export function ApprovalPath({ request }: { request: LeaveRequestDto }) {
           <Text style={styles.pathTitle}>Request submitted</Text>
           <Text style={styles.detail}>
             {request.createdAt
-              ? leaveDate(attendanceDay(new Date(request.createdAt)))
+              ? shortDate(attendanceDay(new Date(request.createdAt)))
               : 'Submission recorded'}
           </Text>
         </View>
@@ -223,7 +214,7 @@ export function ApprovalPath({ request }: { request: LeaveRequestDto }) {
               </Text>
               <Text style={styles.detail}>
                 {decision
-                  ? `${rejected ? 'Rejected' : 'Recorded'}${decision.decidedBy ? ` by ${decision.decidedBy}` : ''} · ${leaveDate(attendanceDay(new Date(decision.decidedAt)))}`
+                  ? `${rejected ? 'Rejected' : 'Recorded'}${decision.decidedBy ? ` by ${decision.decidedBy}` : ''} · ${shortDate(attendanceDay(new Date(decision.decidedAt)))}`
                   : pending
                     ? 'Awaiting review'
                     : request.status === 'CANCELLED'

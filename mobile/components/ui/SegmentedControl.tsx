@@ -106,6 +106,7 @@ const createStyles = () =>
       fontFamily: theme.typography.bodyFamily,
       fontSize: theme.typography.caption,
       fontWeight: '500',
+      textAlign: 'center',
       color: theme.colors.mutedForeground,
     },
     selectedLabel: {

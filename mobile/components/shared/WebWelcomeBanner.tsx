@@ -8,7 +8,11 @@ const campusImg = require('../../assets/jcet-campus.png');
 export function WebWelcomeBanner({
   title = 'Welcome to CampusHR',
   subtitle = 'Jain College of Engineering and Technology, Hubballi',
-  bullets = ['Manage People', 'Simplify Processes', 'Enable Academic Excellence'],
+  bullets = [
+    'Manage People',
+    'Simplify Processes',
+    'Enable Academic Excellence',
+  ],
 }: {
   title?: string;
   subtitle?: string;
@@ -16,6 +20,12 @@ export function WebWelcomeBanner({
 }) {
   return (
     <View style={styles.banner}>
+      <Image
+        source={campusImg}
+        style={styles.image}
+        resizeMode="cover"
+        accessibilityLabel="JCET campus building visual"
+      />
       <View style={styles.content}>
         <Text style={styles.title} numberOfLines={1}>
           {title}
@@ -32,11 +42,6 @@ export function WebWelcomeBanner({
           ))}
         </View>
       </View>
-      <Image
-        source={campusImg}
-        style={styles.image}
-        accessibilityLabel="JCET campus building visual"
-      />
     </View>
   );
 }
@@ -98,10 +103,9 @@ const styles = StyleSheet.create({
   },
   image: {
     position: 'absolute',
-    right: 0,
+    left: 0,
     top: 0,
-    bottom: 0,
-    width: 140,
+    width: '100%',
     height: '100%',
     opacity: 0.28,
   },

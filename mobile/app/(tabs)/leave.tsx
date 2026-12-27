@@ -63,6 +63,7 @@ import {
   getDepartmentCorrections,
   type Correction,
 } from '../../lib/attendance-api';
+import { leaveCodeLabel } from '../../lib/format';
 
 export default function LeaveScreen() {
   const { user, accessToken } = useAuth();
@@ -980,7 +981,7 @@ function LeaveRecords({
                         .filter((type) => !['OOD', 'ODE'].includes(type.code))
                         .map((type) => ({
                           value: type.code,
-                          label: type.code,
+                          label: leaveCodeLabel(type.code),
                         })),
                     ]}
                   />

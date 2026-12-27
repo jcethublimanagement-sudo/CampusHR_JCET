@@ -35,6 +35,7 @@ import { FacultyInitials, LeaveStatus } from '../leave/LeavePresentation';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Skeleton } from '../ui/Skeleton';
+import { shortDate } from '../../lib/format';
 
 const time = (value: string | null) =>
   value
@@ -326,7 +327,7 @@ export function CorrectionQueue({
                   {record.employee.department.name}
                 </Text>
                 <Text style={styles.body}>
-                  {record.date.slice(0, 10)} · Review ›
+                  {shortDate(record.date)} · Review ›
                 </Text>
               </View>
               <LeaveStatus status={record.status} />
@@ -370,7 +371,7 @@ export function CorrectionQueue({
                     </Text>
                     <Text style={styles.body}>
                       {review.employee.department.name} ·{' '}
-                      {review.date.slice(0, 10)}
+                      {shortDate(review.date)}
                     </Text>
                     <LeaveStatus status={review.status} />
                     <CorrectionFacts

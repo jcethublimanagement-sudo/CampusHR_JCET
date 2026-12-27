@@ -21,6 +21,7 @@ import {
   homeUnavailable,
 } from '../../lib/home-api';
 import { theme } from '../../lib/theme';
+import { shortDate } from '../../lib/format';
 
 export function StaffHome() {
   const { user, accessToken } = useAuth();
@@ -132,7 +133,7 @@ export function StaffHome() {
 
       <WebWelcomeBanner
         title={`Good ${greetingHour < 12 ? 'morning' : greetingHour < 17 ? 'afternoon' : 'evening'}, ${displayName}`}
-        subtitle={`Non-Teaching Staff · JCET Hubballi · ${clock.date}`}
+        subtitle={`Non-Teaching Staff · JCET Hubballi · ${shortDate(clock.date)}`}
       />
 
       <View style={styles.metricsGrid}>

@@ -96,7 +96,7 @@ The protected notification inbox now provides own pagination, confirmed read/rea
 
 ## Release builds
 
-- Version `1.1.2`, `versionCode` `10`. The last recorded EAS build used `versionCode` `7`, and Android refuses a lower number. EAS keeps its own counter (`appVersionSource: remote`).
+- Version `1.1.3`, `versionCode` `11`. The last recorded EAS build used `versionCode` `7`, and Android refuses a lower number. EAS keeps its own counter (`appVersionSource: remote`).
 - A local Gradle build does not read `eas.json`. Export both values for `expo prebuild` and Gradle:
 
 ```sh
