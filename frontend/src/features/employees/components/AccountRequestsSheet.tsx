@@ -48,7 +48,7 @@ const formSchema = z.object({
   departmentId: z.string().min(1, 'Choose a department.'),
   designationId: z.string().min(1, 'Choose a designation.'),
   employmentType: z.enum(['PERMANENT', 'CONTRACT', 'PROBATIONARY', 'VISITING']),
-  joiningDate: z.iso.date('Enter the joining date.'),
+  joiningDate: z.literal('').or(z.iso.date('Enter a valid date.')),
   biometricPin: z
     .string()
     .trim()
@@ -86,7 +86,10 @@ export function AccountRequestsSheet({
         onOpenChange(next);
       }}
     >
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
+      <SheetContent
+        side="right"
+        className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg"
+      >
         <SheetHeader>
           <SheetTitle>
             {chosen ? nameOf(chosen) : 'Account requests'}
@@ -310,6 +313,7 @@ function ApprovalForm({
     register,
     control,
     handleSubmit,
+    setError,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -324,15 +328,24 @@ function ApprovalForm({
       biometricPin: '',
     },
   });
-  const submit = handleSubmit((values) =>
+  const submit = handleSubmit((values, event) => {
+    // A half-typed date reads as blank, so it would be saved as today.
+    const form = event?.target as HTMLFormElement;
+    if (form.querySelector<HTMLInputElement>('[type=date]')?.validity.badInput)
+      return setError(
+        'joiningDate',
+        { message: 'Finish the date, or clear it.' },
+        { shouldFocus: true },
+      );
     onApprove({
       ...values,
       phone: values.phone || null,
+      joiningDate: values.joiningDate || null,
       biometricPin: values.biometricPin || null,
       departmentId: Number(values.departmentId),
       designationId: Number(values.designationId),
-    }),
-  );
+    });
+  });
   const fieldError = (name: keyof FormValues) =>
     errors[name] && (
       <FieldError id={`request-${name}-error`}>
@@ -379,8 +392,8 @@ function ApprovalForm({
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-5">
       <p className="text-sm text-muted-foreground">
-        Check what they entered, then add the joining date. CampusHR gives them
-        the next employee ID and an ordinary staff login.
+        Check what they entered, then approve. CampusHR gives them the next
+        employee ID and an ordinary staff login.
       </p>
       {request.possibleDuplicates.length > 0 && (
         <div className="flex flex-col gap-1 rounded-xl border border-destructive/40 p-4 text-sm">
@@ -399,16 +412,19 @@ function ApprovalForm({
           </p>
         </div>
       )}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field data-invalid={Boolean(errors.joiningDate)}>
-          <FieldLabel htmlFor="request-joiningDate">Joining date</FieldLabel>
+          <FieldLabel htmlFor="request-joiningDate">
+            Joining date (optional)
+          </FieldLabel>
           <Input
             type="date"
             {...described('joiningDate', 'request-joiningDate-hint')}
             {...register('joiningDate')}
           />
           <FieldDescription id="request-joiningDate-hint">
-            The day they joined JCET. Leave depends on it.
+            If blank, today’s date is used. Leave and certificates depend on it,
+            so correct it later in their profile.
           </FieldDescription>
           {fieldError('joiningDate')}
         </Field>

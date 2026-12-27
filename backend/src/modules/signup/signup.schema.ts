@@ -37,7 +37,8 @@ export const approveSchema = z
     departmentId: shape.departmentId,
     designationId: shape.designationId,
     employmentType: shape.employmentType,
-    joiningDate: shape.joiningDate,
+    // Left blank, the approval day stands in until the record is edited.
+    joiningDate: shape.joiningDate.nullish(),
     biometricPin: shape.biometricPin,
   })
   .strict();

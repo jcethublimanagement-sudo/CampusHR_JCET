@@ -1,5 +1,6 @@
 // Runs only through `npm run test:db` (see test/db/run.ts).
 import assert from 'node:assert/strict';
+import { campusDay } from '../../src/common/campus-time.js';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import type { EmailService } from '../../src/modules/email/email.service.js';
 import { createSignupService } from '../../src/modules/signup/signup.service.js';
@@ -161,6 +162,26 @@ describe('create account (PostgreSQL)', () => {
       service().approve(adminUserId, requestId, approval()),
       isError('NOT_FOUND'),
     );
+  });
+
+  test('a blank joining date becomes the approval day', async () => {
+    const requestId = await confirmed('undated@jcet.test');
+    const { employeeId } = await service().approve(
+      adminUserId,
+      requestId,
+      approval({ joiningDate: null }),
+    );
+    const saved = await t.prisma.employee.findUniqueOrThrow({
+      where: { id: employeeId },
+      include: { serviceEvents: true },
+    });
+    assert.deepEqual(saved.joiningDate, campusDay());
+    assert.deepEqual(saved.serviceEvents[0]?.effectiveDate, campusDay());
+    // Later files rank every active faculty member.
+    await t.prisma.employee.update({
+      where: { id: employeeId },
+      data: { status: 'ARCHIVED' },
+    });
   });
 
   test('someone already in the staff list only gets a login', async () => {

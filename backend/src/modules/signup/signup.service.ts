@@ -2,6 +2,7 @@
 // Principal or a Super Admin approves. Approval creates the employee record and the login
 // together, always with an ordinary staff role.
 import { randomInt, randomUUID } from 'node:crypto';
+import { campusDay } from '../../common/campus-time.js';
 import bcrypt from 'bcrypt';
 import { writeAudit } from '../../common/audit.js';
 import { HttpError } from '../../common/http-error.js';
@@ -157,7 +158,7 @@ export function createSignupService(
       where: { employeeCode: { startsWith: `JCET-${department.code}-` } },
       select: { employeeCode: true },
     });
-    const joiningDate = new Date(`${input.joiningDate}T00:00:00Z`);
+    const joiningDate = campusDay(input.joiningDate ?? undefined);
     return tx.employee.create({
       data: {
         employeeCode: nextEmployeeCode(

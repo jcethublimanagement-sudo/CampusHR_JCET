@@ -41,7 +41,7 @@ export interface ApprovalInput {
   departmentId: number;
   designationId: number;
   employmentType: Employee['employmentType'];
-  joiningDate: string;
+  joiningDate: string | null;
   biometricPin: string | null;
 }
 
