@@ -8,6 +8,7 @@ import { writeAudit } from '../../common/audit.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { otpDigest, resetKey } from '../auth/password-reset.crypto.js';
+import { RelayMailError } from '../auth/password-reset.mail.js';
 import { reserve } from '../auth/password-reset.service.js';
 import { nextEmployeeCode } from '../employees/employee.service.js';
 import { joinedEvent } from '../employees/service-history.js';
@@ -26,6 +27,13 @@ const REQUESTS_PER_IP = 200;
 const VERIFIES_PER_IP = 500;
 // The row of institution_config that holds the page's on/off switch.
 const SWITCH_ID = 'signup';
+const LIMIT_REACHED =
+  'Today’s limit for new accounts is reached. Try again tomorrow.';
+// What to do next, by the reason the Google script gives.
+const NOT_SENT: Record<string, string> = {
+  MAIL_LIMIT_REACHED: LIMIT_REACHED,
+  BUSY: 'Many people are signing up right now. Try again in a minute.',
+};
 const TRANSACTION = { timeout: 20000, maxWait: 10000 };
 // The Super Admin adds the Principal; nobody signs up as one.
 const NOT_OFFERED = ['Principal'];
@@ -275,8 +283,7 @@ export function createSignupService(
               max: env.PASSWORD_RESET_DAILY_LIMIT,
               window: 24 * HOUR,
               cooldown: 0,
-              message:
-                'Today’s limit for new accounts is reached. Try again tomorrow.',
+              message: LIMIT_REACHED,
             },
           ],
           now,
@@ -310,7 +317,8 @@ export function createSignupService(
         throw new HttpError(
           502,
           'EMAIL_FAILED',
-          'We could not send the code. Check the email address and try again in a minute.',
+          (error instanceof RelayMailError && NOT_SENT[error.reason ?? '']) ||
+            'We could not send the code. Check the email address and try again in a minute.',
         );
       }
       return {

@@ -1,4 +1,5 @@
 // Runs only through `npm run test:db` (see test/db/run.ts).
+import { RelayMailError } from '../../src/modules/auth/password-reset.mail.js';
 import assert from 'node:assert/strict';
 import { campusDay } from '../../src/common/campus-time.js';
 import { after, before, beforeEach, describe, test } from 'node:test';
@@ -19,13 +20,14 @@ describe('create account (PostgreSQL)', () => {
   const codes: { to: string; otp: string }[] = [];
   const notices: { to: string; title: string; body: string }[] = [];
   const alerts: string[] = [];
-  let mailIsDown = false;
+  let mailIsDown: boolean | Error = false;
   const mailbox: EmailService = {
     isConfigured: () => true,
     send: async () => ({ id: 'x' }),
     sendPasswordReset: async () => ({ id: 'x' }),
     async sendCode(to, otp) {
-      if (mailIsDown) throw new Error('down');
+      if (mailIsDown)
+        throw mailIsDown === true ? new Error('down') : mailIsDown;
       codes.push({ to, otp });
       return { id: 'x' };
     },
@@ -400,6 +402,21 @@ describe('create account (PostgreSQL)', () => {
       service().request(details('down@jcet.test'), 'ip'),
       isError('EMAIL_FAILED'),
     );
+    assert.equal(await t.prisma.accountRequest.count(), 0);
+  });
+
+  test('says why the script did not send the code', async () => {
+    for (const [reason, message] of [
+      ['MAIL_LIMIT_REACHED', /Try again tomorrow/],
+      ['BUSY', /Many people are signing up/],
+      ['UNAUTHORIZED', /We could not send the code/],
+    ] as const) {
+      mailIsDown = new RelayMailError(reason);
+      await assert.rejects(
+        service().request(details(`${reason.toLowerCase()}@jcet.test`), 'ip'),
+        { message },
+      );
+    }
     assert.equal(await t.prisma.accountRequest.count(), 0);
   });
 
