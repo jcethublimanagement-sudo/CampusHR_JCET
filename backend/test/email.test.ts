@@ -151,17 +151,19 @@ test('sendResendResetMail bridges ResetMail to email service', async () => {
   );
 });
 
-test('an empty SIGNUP_CODE keeps sign-up closed instead of stopping the API', () => {
-  const parse = (SIGNUP_CODE: string) =>
-    envSchema.safeParse({
+test('sign-up is on by default and SIGNUP_ENABLED=false closes it', () => {
+  const parse = (settings: Record<string, string>) =>
+    envSchema.parse({
       NODE_ENV: 'test',
       DATABASE_URL: 'postgresql://localhost/test',
       JWT_ACCESS_SECRET: 'x'.repeat(32),
       CORS_ORIGIN: 'http://localhost:5173',
-      SIGNUP_CODE,
-    }).success;
-  assert.equal(parse(''), true);
-  assert.equal(parse('short'), false);
+      ...settings,
+    }).SIGNUP_ENABLED;
+  assert.equal(parse({}), true);
+  assert.equal(parse({ SIGNUP_ENABLED: 'false' }), false);
+  // The retired college code may still be set on the server.
+  assert.equal(parse({ SIGNUP_CODE: 'old' }), true);
 });
 
 test('alerts go out 100 to a call and a refused call does not stop the rest', async (t) => {

@@ -100,7 +100,7 @@ Set Node.js Version to **`24.x`** in **Vercel → Settings → General**, align 
 | `RESEND_API_KEY` | Recommended | Live Resend API key for password reset OTPs and notification emails |
 | `RESEND_FROM` | Recommended | Verified JCET sender (e.g., `CampusHR JCET <noreply@jcethbl.edu.in>`) |
 | `PASSWORD_RESET_ENABLED` | Optional | Set `true` once `RESEND_API_KEY` and DNS-verified `RESEND_FROM` are active |
-| `SIGNUP_CODE` | Optional | College code (8+ characters) that opens the public `/create-account` page. Needs `RESEND_API_KEY` and a verified `RESEND_FROM`, or the Gmail script (`PASSWORD_RESET_SCRIPT_URL` and `PASSWORD_RESET_SCRIPT_SECRET`); without either the page says it is not open. New accounts per day are capped by `PASSWORD_RESET_DAILY_LIMIT` (80) |
+| `SIGNUP_ENABLED` | Optional | Set `false` to close the public `/create-account` page. Otherwise it is open whenever `RESEND_API_KEY` (with a verified `RESEND_FROM`) or the Gmail script (`PASSWORD_RESET_SCRIPT_URL` and `PASSWORD_RESET_SCRIPT_SECRET`) is set. Every request still needs an emailed code and approval by the Principal or a Super Admin. New accounts per day are capped by `PASSWORD_RESET_DAILY_LIMIT` (80) |
 | `ESSL_ALLOWED_SNS` | Optional | Comma-separated campus eSSL ADMS terminal serial numbers (`/iclock/*`) |
 | `ESSL_RELAY_SECRET` | Recommended with the relay | Shared secret (16+ characters) that `scripts/essl-relay.mjs` sends. When set, `/iclock/*` refuses requests without it. Set it on the relay computer first; see [ESSL_ADMS_SETUP.md](ESSL_ADMS_SETUP.md) |
 | `BIOMETRIC_SYNC_SECRET` | Optional | Secret header for LAN biometric bridge (`POST /api/v1/attendance/biometric/sync`) |

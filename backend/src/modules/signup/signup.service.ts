@@ -1,12 +1,7 @@
 // Staff ask for their own login: they confirm their email with a code, then the
 // Principal or a Super Admin approves. Approval creates the employee record and the login
 // together, always with an ordinary staff role.
-import {
-  createHash,
-  randomInt,
-  randomUUID,
-  timingSafeEqual,
-} from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import bcrypt from 'bcrypt';
 import { writeAudit } from '../../common/audit.js';
 import { HttpError } from '../../common/http-error.js';
@@ -34,7 +29,7 @@ const TRANSACTION = { timeout: 20000, maxWait: 10000 };
 const NOT_OFFERED = ['Principal'];
 
 export interface SignupSettings {
-  SIGNUP_CODE?: string;
+  SIGNUP_ENABLED: boolean;
   JWT_ACCESS_SECRET: string;
   PASSWORD_RESET_DAILY_LIMIT: number;
 }
@@ -49,7 +44,6 @@ const gone = () =>
     'NOT_FOUND',
     'This request was already decided. Refresh the list.',
   );
-const sha256 = (value: string) => createHash('sha256').update(value).digest();
 const fullName = (person: { firstName: string; lastName: string }) =>
   `${person.firstName} ${person.lastName}`.toLowerCase().replace(/\s+/g, ' ');
 // The same number may be written with or without +91 and spaces.
@@ -88,7 +82,7 @@ export function createSignupService(
   defer: (work: Promise<unknown>) => void = (work) => void work,
 ) {
   const secret = env.JWT_ACCESS_SECRET;
-  const enabled = Boolean(env.SIGNUP_CODE) && email.isConfigured();
+  const enabled = env.SIGNUP_ENABLED && email.isConfigured();
 
   function requireEnabled() {
     if (!enabled)
@@ -208,7 +202,7 @@ export function createSignupService(
     async request(input: SignupInput, ip: string) {
       requireEnabled();
       const now = new Date();
-      // Committed on its own, so wrong college codes count too.
+      // Committed on its own, so failed attempts count too.
       await prisma.$transaction(
         (tx) =>
           reserve(
@@ -226,12 +220,6 @@ export function createSignupService(
           ),
         TRANSACTION,
       );
-      if (!timingSafeEqual(sha256(input.collegeCode), sha256(env.SIGNUP_CODE!)))
-        throw new HttpError(
-          403,
-          'WRONG_COLLEGE_CODE',
-          'That college code is not right. Ask the college office for it.',
-        );
       await checkPost(prisma, input);
 
       const id = randomUUID();

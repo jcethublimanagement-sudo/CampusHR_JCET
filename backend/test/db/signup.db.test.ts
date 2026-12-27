@@ -7,7 +7,6 @@ import { reserve } from '../../src/modules/auth/password-reset.service.js';
 import type { SignupInput } from '../../src/modules/signup/signup.schema.js';
 import { startTestApp } from './helpers.js';
 
-const COLLEGE_CODE = 'test-college-code';
 const chosen = 'ChosenPassword123!';
 
 describe('create account (PostgreSQL)', () => {
@@ -35,14 +34,13 @@ describe('create account (PostgreSQL)', () => {
     },
     sendNotifications: async () => {},
   };
-  const service = (settings: { SIGNUP_CODE?: string; limit?: number } = {}) =>
+  const service = (settings: { enabled?: boolean; limit?: number } = {}) =>
     createSignupService(
       t.prisma,
       {
-        SIGNUP_CODE: COLLEGE_CODE,
+        SIGNUP_ENABLED: settings.enabled ?? true,
         JWT_ACCESS_SECRET: 'a'.repeat(32),
         PASSWORD_RESET_DAILY_LIMIT: settings.limit ?? 80,
-        ...('SIGNUP_CODE' in settings && { SIGNUP_CODE: settings.SIGNUP_CODE }),
       },
       mailbox,
       {
@@ -105,7 +103,6 @@ describe('create account (PostgreSQL)', () => {
       })
     ).id;
     base = {
-      collegeCode: COLLEGE_CODE,
       firstName: 'Asha',
       lastName: 'Rao',
       email: '',
@@ -219,11 +216,7 @@ describe('create account (PostgreSQL)', () => {
     );
   });
 
-  test('refuses a wrong college code, Principal, quick resends and a full day', async () => {
-    await assert.rejects(
-      service().request(details('a@jcet.test', { collegeCode: 'no' }), 'ip'),
-      isError('WRONG_COLLEGE_CODE'),
-    );
+  test('refuses Principal, quick resends and a full day', async () => {
     await assert.rejects(
       service().request(
         details('a@jcet.test', {
@@ -387,9 +380,9 @@ describe('create account (PostgreSQL)', () => {
     assert.equal(await t.prisma.accountRequest.count(), 0);
   });
 
-  test('is off without a college code, and only a Super Admin decides', async () => {
+  test('can be switched off, and only a Super Admin decides', async () => {
     await assert.rejects(
-      service({ SIGNUP_CODE: undefined }).request(details('x@jcet.test'), 'ip'),
+      service({ enabled: false }).request(details('x@jcet.test'), 'ip'),
       isError('SIGNUP_UNAVAILABLE'),
     );
     const options = await t.request('GET', '/auth/signup/options');

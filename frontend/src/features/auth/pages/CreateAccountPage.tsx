@@ -61,7 +61,6 @@ const formSchema = z.object({
     if (!passwordIsValid(password))
       context.addIssue({ code: 'custom', message: passwordProblem(password) });
   }),
-  collegeCode: z.string().trim().min(1, 'Enter the college code.').max(100),
 });
 type FormValues = z.infer<typeof formSchema>;
 
@@ -198,7 +197,6 @@ function DetailsForm({
       departmentId: '',
       designationId: '',
       password: '',
-      collegeCode: '',
     },
   });
   const password = useWatch({ control, name: 'password' });
@@ -213,13 +211,7 @@ function DetailsForm({
     try {
       onSent({ details, ...(await requestSignup(details)) });
     } catch (error) {
-      const wrongCode =
-        error instanceof ApiError && error.code === 'WRONG_COLLEGE_CODE';
-      setError(
-        wrongCode ? 'collegeCode' : 'root',
-        { message: errorText(error) },
-        { shouldFocus: wrongCode },
-      );
+      setError('root', { message: errorText(error) });
     }
   });
 
@@ -382,20 +374,6 @@ function DetailsForm({
           </InputGroup>
           {fieldError('password')}
           <PasswordRequirements id="password-rules" password={password} />
-        </Field>
-        <Field data-invalid={Boolean(errors.collegeCode)}>
-          <FieldLabel htmlFor="collegeCode">College code</FieldLabel>
-          <Input
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            {...described('collegeCode', 'collegeCode-hint')}
-            {...register('collegeCode')}
-          />
-          <FieldDescription id="collegeCode-hint">
-            Shared with JCET staff. Ask the college office if you don’t have it.
-          </FieldDescription>
-          {fieldError('collegeCode')}
         </Field>
         {errors.root && <FieldError>{errors.root.message}</FieldError>}
         <Button

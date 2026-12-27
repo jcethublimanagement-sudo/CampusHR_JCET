@@ -14,7 +14,6 @@ const optionsSchema = z.object({
 });
 
 export interface SignupInput {
-  collegeCode: string;
   firstName: string;
   lastName: string;
   email: string;
