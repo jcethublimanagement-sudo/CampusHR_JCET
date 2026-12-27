@@ -570,8 +570,8 @@ note? }`. 403 for the requester and the colleague; the Principal decides then.
 
 ## Create account and account requests
 
-- `GET /auth/signup/options` → `{ enabled, departments, designations }`. Off until
-  `SIGNUP_CODE` and either `RESEND_API_KEY` or the Google script are set.
+- `GET /auth/signup/options` → `{ enabled, departments, designations }`. On when
+  `RESEND_API_KEY` or the Google script is set, unless `SIGNUP_ENABLED=false`.
 - `POST /auth/signup/request` → 202; emails a six-digit code.
 - `POST /auth/signup/verify` `{ requestId, code }` → the request then waits for
   approval. The Principal and Super Admins are alerted when the list stops being

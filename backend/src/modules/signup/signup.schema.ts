@@ -6,7 +6,6 @@ const { shape } = employeeCreateSchema;
 
 export const signupSchema = z
   .object({
-    collegeCode: z.string().trim().min(1).max(100),
     firstName: shape.firstName,
     lastName: shape.lastName,
     email: shape.email,
