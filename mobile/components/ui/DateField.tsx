@@ -3,6 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Input } from './Input';
 import { theme } from '../../lib/theme';
+import { shortDate } from '../../lib/format';
 export function DateField({
   label,
   value,
@@ -52,13 +53,13 @@ export function DateField({
         <>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${label}, ${value || 'Choose a date'}`}
+            accessibilityLabel={`${label}, ${value ? shortDate(value) : 'Choose a date'}`}
             onPress={() => setOpen(true)}
             disabled={disabled}
             style={styles.picker}
           >
             <Text style={[styles.value, !value && styles.empty]}>
-              {value || 'Choose a date'}
+              {value ? shortDate(value) : 'Choose a date'}
             </Text>
           </Pressable>
           {open && picker}

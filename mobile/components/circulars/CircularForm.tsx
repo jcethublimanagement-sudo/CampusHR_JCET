@@ -25,6 +25,7 @@ import {
 import { useSheetTopInset } from '../ui/useSheetTopInset';
 import { theme } from '../../lib/theme';
 import { Button } from '../ui/Button';
+import { Choices } from '../ui/Choices';
 import { DateField } from '../ui/DateField';
 import { Icon } from '../ui/Icon';
 
@@ -48,48 +49,6 @@ const AUDIENCES: Array<{ value: CircularAudience; label: string }> = [
   { value: 'NON_TEACHING_ONLY', label: 'Non-teaching staff' },
   { value: 'DEPARTMENT', label: 'One department' },
 ];
-
-function Choices<T extends string | number>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: Array<{ value: T; label: string }>;
-  value: T | null;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <>
-      <Text style={styles.label}>{label}</Text>
-      <View
-        accessibilityRole="radiogroup"
-        accessibilityLabel={label}
-        style={styles.chipRow}
-      >
-        {options.map((option) => {
-          const selected = option.value === value;
-          return (
-            <Pressable
-              key={option.value}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selected }}
-              onPress={() => onChange(option.value)}
-              style={[styles.chip, selected && styles.chipActive]}
-            >
-              <Text
-                style={[styles.chipText, selected && styles.chipTextActive]}
-              >
-                {option.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </>
-  );
-}
 
 /** Publishes a new circular, or corrects `circular` when one is given. */
 export function CircularForm({
@@ -381,27 +340,6 @@ const styles = StyleSheet.create({
     color: theme.colors.foreground,
   },
   textArea: { height: 120, textAlignVertical: 'top' },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  chipActive: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
-  },
-  chipText: {
-    fontSize: 12,
-    color: theme.colors.textSecondary,
-    fontFamily: theme.typography.bodyFamily,
-  },
-  chipTextActive: { color: theme.colors.onAction, fontWeight: '600' },
   fixedAudience: {
     fontFamily: theme.typography.bodyFamily,
     fontSize: theme.typography.body,

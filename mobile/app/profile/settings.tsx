@@ -167,7 +167,7 @@ export default function Settings() {
           <ProfileListRow
             label="Text size & reduced motion"
             detail="Follows your device settings"
-            icon="profile"
+            icon="textSize"
             last
             onPress={() =>
               Alert.alert(
@@ -247,8 +247,7 @@ const styles = StyleSheet.create({
   preferenceCopy: { flex: 1, gap: theme.spacing.xs },
   preferenceMessage: {
     paddingHorizontal: theme.spacing.section,
-    paddingBottom: theme.spacing.section,
-    paddingTop: theme.spacing.md,
+    paddingVertical: theme.spacing.section,
     gap: theme.spacing.md,
   },
   label: {

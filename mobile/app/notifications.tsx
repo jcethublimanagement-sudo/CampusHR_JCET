@@ -377,7 +377,11 @@ function NotificationRow({
       ? 'coverage'
       : attendance
         ? 'attendance'
-        : 'timetable';
+        : item.kind === 'account_request'
+          ? 'personAdd'
+          : item.kind.startsWith('work')
+            ? 'workload'
+            : 'timetable';
   const color =
     leave || substitution
       ? theme.colors.violet

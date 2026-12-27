@@ -40,6 +40,7 @@ import { WebPageHeader } from '../../components/shared/WebPageHeader';
 import { WebMetricCard } from '../../components/shared/WebMetricCard';
 import { theme } from '../../lib/theme';
 import { Skeleton } from '../../components/ui/Skeleton';
+import { shortDate } from '../../lib/format';
 
 function HomeState({
   unavailable,
@@ -481,7 +482,7 @@ function FacultyHome() {
                   </Text>
                   {entry.isSubstitute && (
                     <Text style={styles.coverText}>
-                      {entry.dutyDate} · {entry.substituteNote}
+                      {shortDate(entry.dutyDate ?? '')} · {entry.substituteNote}
                     </Text>
                   )}
                 </View>

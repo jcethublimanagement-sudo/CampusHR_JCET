@@ -48,6 +48,7 @@ import { committedFeedback } from '../../lib/feedback';
 import { WebPageHeader } from '../../components/shared/WebPageHeader';
 import { WebMetricCard } from '../../components/shared/WebMetricCard';
 import { theme } from '../../lib/theme';
+import { codeLabel, shortDate } from '../../lib/format';
 
 const displayTime = (iso: string | null) =>
   iso
@@ -881,8 +882,8 @@ export default function AttendanceTab() {
                       {ownExistingCorrection && (
                         <View style={styles.stack}>
                           <Text style={styles.label}>
-                            {ownExistingCorrection.date.slice(0, 10)} ·{' '}
-                            {ownExistingCorrection.status}
+                            {shortDate(ownExistingCorrection.date)} ·{' '}
+                            {codeLabel(ownExistingCorrection.status)}
                           </Text>
                           <Text style={styles.body}>
                             {ownExistingCorrection.reason}

@@ -22,6 +22,7 @@ import { Alert } from '../lib/dialogs';
 import { useAuth } from '../lib/auth-context';
 import { useSheetTopInset } from '../components/ui/useSheetTopInset';
 import { theme } from '../lib/theme';
+import { codeLabel } from '../lib/format';
 import {
   acknowledgeCircular,
   fetchCircularById,
@@ -229,7 +230,7 @@ export default function CircularsScreen() {
 
       {/* Search Input */}
       <View style={styles.searchContainer}>
-        <Icon name="document" color={theme.colors.mutedForeground} size={16} />
+        <Icon name="search" color={theme.colors.mutedForeground} size={16} />
         <TextInput
           accessibilityLabel="Search circulars"
           style={styles.searchInput}
@@ -337,7 +338,7 @@ export default function CircularsScreen() {
                       style={[styles.badge, { backgroundColor: pColors.bg }]}
                     >
                       <Text style={[styles.badgeText, { color: pColors.text }]}>
-                        {circ.priority}
+                        {codeLabel(circ.priority)}
                       </Text>
                     </View>
                     {hiddenLabel(circ) && (
@@ -361,7 +362,7 @@ export default function CircularsScreen() {
                       style={[styles.badge, { backgroundColor: cColors.bg }]}
                     >
                       <Text style={[styles.badgeText, { color: cColors.text }]}>
-                        {circ.category.replace('_', ' ')}
+                        {codeLabel(circ.category)}
                       </Text>
                     </View>
                   </View>
@@ -383,7 +384,8 @@ export default function CircularsScreen() {
                     <Text style={styles.dateText}>{pubDate}</Text>
                     <Text style={styles.dotSeparator}>·</Text>
                     <Text style={styles.audienceText}>
-                      {circ.targetAudience.replace('_', ' ')}
+                      {circ.targetDepartment?.name ??
+                        codeLabel(circ.targetAudience)}
                     </Text>
                   </View>
 
@@ -462,20 +464,20 @@ export default function CircularsScreen() {
                 <View style={styles.metaRow}>
                   <Text style={styles.metaLabel}>Category</Text>
                   <Text style={styles.metaValue}>
-                    {activeCircular.category.replace('_', ' ')}
+                    {codeLabel(activeCircular.category)}
                   </Text>
                 </View>
                 <View style={styles.metaRow}>
                   <Text style={styles.metaLabel}>Priority</Text>
                   <Text style={styles.metaValue}>
-                    {activeCircular.priority}
+                    {codeLabel(activeCircular.priority)}
                   </Text>
                 </View>
                 <View style={styles.metaRow}>
                   <Text style={styles.metaLabel}>Target Audience</Text>
                   <Text style={styles.metaValue}>
                     {activeCircular.targetDepartment?.name ??
-                      activeCircular.targetAudience.replaceAll('_', ' ')}
+                      codeLabel(activeCircular.targetAudience)}
                   </Text>
                 </View>
                 {!!activeCircular.expiresAt && (
@@ -642,6 +644,8 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   filterChip: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 20,

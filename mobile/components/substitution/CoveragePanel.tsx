@@ -25,6 +25,7 @@ import {
   undoCoverage,
   type AffectedClass,
 } from '../../lib/substitution-api';
+import { shortDate } from '../../lib/format';
 const slotKey = (slot: AffectedClass) => `${slot.date}:${slot.entry.id}`;
 export function CoveragePanel({
   user,
@@ -558,7 +559,7 @@ export function CoveragePanel({
                     <Button
                       variant="secondary"
                       disabled={sending || uncertain}
-                      accessibilityLabel={`Manage ${item.entry.subject.code}, ${item.date}, periods ${item.entry.startPeriod} to ${item.entry.endPeriod}`}
+                      accessibilityLabel={`Manage ${item.entry.subject.code}, ${shortDate(item.date)}, periods ${item.entry.startPeriod} to ${item.entry.endPeriod}`}
                       onPress={() => {
                         resetSelection();
                         setSelected(slotKey(item));
@@ -744,10 +745,10 @@ export function CoveragePanel({
                           !faculty.eligible &&
                           (Boolean(
                             faculty.reason?.toLowerCase().includes('limit') ||
-                              faculty.reason
-                                ?.toLowerCase()
-                                .includes('capacity') ||
-                              faculty.reason?.toLowerCase().includes('hour'),
+                            faculty.reason
+                              ?.toLowerCase()
+                              .includes('capacity') ||
+                            faculty.reason?.toLowerCase().includes('hour'),
                           ) ||
                             (faculty.maxHours !== null &&
                               faculty.hoursAfter > faculty.maxHours));
@@ -805,8 +806,8 @@ export function CoveragePanel({
                                 {faculty.maxHours === null
                                   ? ''
                                   : ` / ${faculty.maxHours}`}{' '}
-                                · After assignment: {faculty.hoursAfter} teaching
-                                hours after assignment
+                                · After assignment: {faculty.hoursAfter}{' '}
+                                teaching hours after assignment
                                 {faculty.maxHours === null
                                   ? ' · Maximum not set'
                                   : ` / ${faculty.maxHours} maximum`}
@@ -919,7 +920,7 @@ export function CoveragePanel({
                   onPress={() =>
                     Alert.alert(
                       'Confirm assignment',
-                      `${noSubstitute ? 'No substitute needed' : candidates.data?.find((item) => item.faculty.id === candidate)?.faculty.name}\n${slot.entry.subject.code} · ${slot.date}\nPeriods ${slot.entry.startPeriod}–${slot.entry.endPeriod} · ${slot.entry.room.name}`,
+                      `${noSubstitute ? 'No substitute needed' : candidates.data?.find((item) => item.faculty.id === candidate)?.faculty.name}\n${slot.entry.subject.code} · ${shortDate(slot.date)}\nPeriods ${slot.entry.startPeriod}–${slot.entry.endPeriod} · ${slot.entry.room.name}`,
                       [
                         { text: 'Cancel', style: 'cancel' },
                         {

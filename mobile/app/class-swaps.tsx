@@ -15,6 +15,7 @@ import { Input } from '../components/ui/Input';
 import { useAuth } from '../lib/auth-context';
 import { Alert } from '../lib/dialogs';
 import { theme } from '../lib/theme';
+import { shortDate } from '../lib/format';
 import {
   cancelClassSwap,
   CLASS_SWAP_STATUS_LABELS,
@@ -319,8 +320,7 @@ export default function ClassSwapsScreen() {
                     {CLASS_SWAP_STATUS_LABELS[item.status]}
                   </Text>
                   <Text style={styles.meta}>
-                    {item.requesterDate.slice(0, 10)} ↔{' '}
-                    {item.peerDate.slice(0, 10)}
+                    {shortDate(item.requesterDate)} ↔ {shortDate(item.peerDate)}
                   </Text>
                 </View>
                 <Text style={styles.swapTitle}>

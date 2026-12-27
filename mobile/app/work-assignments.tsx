@@ -21,6 +21,8 @@ import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Alert } from '../lib/dialogs';
 import { DateField } from '../components/ui/DateField';
+import { Choices } from '../components/ui/Choices';
+import { codeLabel } from '../lib/format';
 import { useAuth } from '../lib/auth-context';
 import { canAccessApprovals } from '../lib/roles';
 import { useSheetTopInset } from '../components/ui/useSheetTopInset';
@@ -47,6 +49,20 @@ const CATEGORY_TABS: Array<{ key: string; label: string }> = [
   { key: 'ADMINISTRATIVE', label: 'Admin' },
   { key: 'STUDENT_AFFAIR', label: 'Student Affairs' },
 ];
+
+const CATEGORIES = (
+  [
+    'ACADEMIC',
+    'NBA_NAAC',
+    'EXAMINATION',
+    'EVENT',
+    'ADMINISTRATIVE',
+    'STUDENT_AFFAIR',
+  ] satisfies WorkCategory[]
+).map((value) => ({ value, label: codeLabel(value) }));
+const PRIORITIES = (['NORMAL', 'HIGH', 'URGENT'] satisfies WorkPriority[]).map(
+  (value) => ({ value, label: codeLabel(value) }),
+);
 
 const VIEW_OPTIONS = [
   { value: 'assigned-to-me', label: 'Assigned to Me' },
@@ -172,7 +188,7 @@ export default function WorkAssignmentsScreen() {
       setSubmissionNotes('');
       Alert.alert(
         'Status Updated',
-        `Task status changed to ${updated.status.replaceAll('_', ' ').toLowerCase()}.`,
+        `Task status changed to ${codeLabel(updated.status).toLowerCase()}.`,
       );
     },
     onError: (err) => {
@@ -194,7 +210,10 @@ export default function WorkAssignmentsScreen() {
       void queryClient.invalidateQueries({ queryKey: ['work-assignments'] });
       setActiveTask(updated);
       setReviewNotes('');
-      Alert.alert('Review Submitted', `Task marked as ${updated.status}.`);
+      Alert.alert(
+        'Review Submitted',
+        `Task marked as ${codeLabel(updated.status).toLowerCase()}.`,
+      );
     },
     onError: (err) => {
       Alert.alert('Error', err.message || 'Failed to review task.');
@@ -311,7 +330,7 @@ export default function WorkAssignmentsScreen() {
 
       {/* Search Input */}
       <View style={styles.searchContainer}>
-        <Icon name="document" color={theme.colors.mutedForeground} size={16} />
+        <Icon name="search" color={theme.colors.mutedForeground} size={16} />
         <TextInput
           accessibilityLabel="Search work assignments"
           style={styles.searchInput}
@@ -340,6 +359,8 @@ export default function WorkAssignmentsScreen() {
           return (
             <Pressable
               key={tab.key}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
               onPress={() => setSelectedCategory(tab.key)}
               style={[styles.filterChip, active && styles.filterChipActive]}
             >
@@ -430,7 +451,7 @@ export default function WorkAssignmentsScreen() {
                       style={[styles.badge, { backgroundColor: pColors.bg }]}
                     >
                       <Text style={[styles.badgeText, { color: pColors.text }]}>
-                        {task.priority}
+                        {codeLabel(task.priority)}
                       </Text>
                     </View>
                     <View
@@ -445,13 +466,13 @@ export default function WorkAssignmentsScreen() {
                           { color: theme.colors.violet },
                         ]}
                       >
-                        {task.category.replace('_', ' ')}
+                        {codeLabel(task.category)}
                       </Text>
                     </View>
                   </View>
                   <View style={[styles.badge, { backgroundColor: sColors.bg }]}>
                     <Text style={[styles.badgeText, { color: sColors.text }]}>
-                      {task.status.replace('_', ' ')}
+                      {codeLabel(task.status)}
                     </Text>
                   </View>
                 </View>
@@ -524,8 +545,8 @@ export default function WorkAssignmentsScreen() {
             <View style={[styles.modalHeader, { paddingTop: 16 + sheetTop }]}>
               <View style={styles.grow}>
                 <Text style={styles.modalRefText}>
-                  {activeTask.category.replace('_', ' ')} ·{' '}
-                  {activeTask.priority}
+                  {codeLabel(activeTask.category)} ·{' '}
+                  {codeLabel(activeTask.priority)}
                 </Text>
                 <Text accessibilityRole="header" style={styles.modalTitle}>
                   {activeTask.title}
@@ -555,7 +576,7 @@ export default function WorkAssignmentsScreen() {
                       { color: getStatusColors(activeTask.status).text },
                     ]}
                   >
-                    {activeTask.status.replace('_', ' ')}
+                    {codeLabel(activeTask.status)}
                   </Text>
                 </View>
                 <View style={styles.metaRow}>
@@ -779,66 +800,26 @@ export default function WorkAssignmentsScreen() {
               onChangeText={setNewTitle}
             />
 
-            <Text style={styles.formLabel}>Category</Text>
-            <View style={styles.chipRow}>
-              {(
-                [
-                  'ACADEMIC',
-                  'NBA_NAAC',
-                  'EXAMINATION',
-                  'EVENT',
-                  'ADMINISTRATIVE',
-                  'STUDENT_AFFAIR',
-                ] as WorkCategory[]
-              ).map((c) => (
-                <Pressable
-                  key={c}
-                  onPress={() => setNewCategory(c)}
-                  style={[
-                    styles.formChip,
-                    newCategory === c && styles.formChipActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.formChipText,
-                      newCategory === c && styles.formChipTextActive,
-                    ]}
-                  >
-                    {c.replace('_', ' ')}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <Text style={styles.formLabel}>Priority</Text>
-            <View style={styles.chipRow}>
-              {(['NORMAL', 'HIGH', 'URGENT'] as WorkPriority[]).map((p) => (
-                <Pressable
-                  key={p}
-                  onPress={() => setNewPriority(p)}
-                  style={[
-                    styles.formChip,
-                    newPriority === p && styles.formChipActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.formChipText,
-                      newPriority === p && styles.formChipTextActive,
-                    ]}
-                  >
-                    {p}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <DateField
-              label="Due date"
-              value={newDueDate}
-              onChangeText={setNewDueDate}
+            <Choices
+              label="Category"
+              options={CATEGORIES}
+              value={newCategory}
+              onChange={setNewCategory}
             />
+            <Choices
+              label="Priority"
+              options={PRIORITIES}
+              value={newPriority}
+              onChange={setNewPriority}
+            />
+
+            <View style={styles.dateField}>
+              <DateField
+                label="Due date"
+                value={newDueDate}
+                onChangeText={setNewDueDate}
+              />
+            </View>
 
             <Text style={styles.formLabel}>Assign Faculty *</Text>
             {employeesQuery.isLoading ? (
@@ -868,7 +849,7 @@ export default function WorkAssignmentsScreen() {
                 {shownEmployees.length === 0 && (
                   <Text style={styles.modalRefText}>No staff found.</Text>
                 )}
-                <ScrollView style={{ maxHeight: 150 }} nestedScrollEnabled>
+                <ScrollView style={styles.assigneeList} nestedScrollEnabled>
                   <View style={styles.chipRow}>
                     {shownEmployees.map((emp) => {
                       const selected = selectedAssigneeIds.includes(emp.id);
@@ -1018,6 +999,8 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   filterChip: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 20,
@@ -1256,7 +1239,11 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 6,
   },
+  dateField: { marginTop: 14 },
+  assigneeList: { maxHeight: 200, marginTop: 10 },
   formChip: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,

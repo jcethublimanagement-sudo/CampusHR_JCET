@@ -55,6 +55,7 @@ import {
 import { campusClock } from '../../lib/home-api';
 import { committedFeedback } from '../../lib/feedback';
 import { theme } from '../../lib/theme';
+import { leaveCodeLabel } from '../../lib/format';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -597,7 +598,7 @@ export function LeaveApplyModal({
                           type.id === selectedType?.id ? 'secondary' : 'text'
                         }
                         disabled={working}
-                        accessibilityLabel={`${type.name}, ${type.code}${type.id === selectedType?.id ? ', selected' : ''}`}
+                        accessibilityLabel={`${type.name}, ${leaveCodeLabel(type.code)}${type.id === selectedType?.id ? ', selected' : ''}`}
                         onPress={() => {
                           setSelectedTypeId(type.id);
                           setTypesOpen(false);
@@ -607,7 +608,7 @@ export function LeaveApplyModal({
                           if (!type.allowHalfDay) setIsHalfDay(false);
                         }}
                       >
-                        {type.code} · {type.name}
+                        {leaveCodeLabel(type.code)} · {type.name}
                       </Button>
                     ))}
                   </View>
