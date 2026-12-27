@@ -2,11 +2,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  checkPassword,
-  checkUser,
-  mockAuthApi,
-} from './mock-api.js';
+import { checkPassword, checkUser, mockAuthApi } from './mock-api.js';
 
 const require = createRequire(import.meta.url);
 const bundled = join(
@@ -26,7 +22,8 @@ const page = await browser.newPage({
   reducedMotion: 'reduce',
 });
 const base = process.env.PREVIEW_URL || 'http://localhost:5173';
-const outDir = '/Users/srujanmirji/.gemini/antigravity/brain/4ba2be78-4357-4308-8653-6f35d11631b0/screenshots/web';
+const outDir =
+  '/Users/srujanmirji/.gemini/antigravity/brain/4ba2be78-4357-4308-8653-6f35d11631b0/screenshots/web';
 mkdirSync(outDir, { recursive: true });
 
 const errors = [];
@@ -41,7 +38,7 @@ try {
   await page.screenshot({ path: `${outDir}/01-web-login.png` });
 
   console.log('Logging in...');
-  await page.getByLabel('Employee ID or college email').fill(checkUser.email);
+  await page.getByLabel('Employee ID or email').fill(checkUser.email);
   await page.getByLabel('Password', { exact: true }).fill(checkPassword);
   await page.getByRole('button', { name: 'Login', exact: true }).focus();
   await page.keyboard.press('Enter');

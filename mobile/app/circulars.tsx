@@ -284,7 +284,7 @@ export default function CircularsScreen() {
         <View style={styles.emptyCard}>
           <Text style={styles.emptyTitle}>Could not load circulars</Text>
           <Text style={styles.emptySubtitle}>
-            Please check connection to JCET network.
+            Check your internet connection and try again.
           </Text>
           <Button
             variant="secondary"

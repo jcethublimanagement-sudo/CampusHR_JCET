@@ -335,7 +335,7 @@ export function EmployeeFormSheet({
               </Field>
             </div>
             <Field data-invalid={Boolean(errors.email)}>
-              <FieldLabel htmlFor="email">College email</FieldLabel>
+              <FieldLabel htmlFor="email">Email</FieldLabel>
               <Input
                 id="email"
                 type="email"

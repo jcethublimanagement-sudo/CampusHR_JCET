@@ -49,8 +49,8 @@ try {
   await page.goto(`${base}/dashboard`);
   await page.waitForURL('**/login');
   await page.getByRole('button', { name: 'Login', exact: true }).click();
-  await page.getByText('Enter your employee ID or college email.').waitFor();
-  await page.getByLabel('Employee ID or college email').fill(checkUser.email);
+  await page.getByText('Enter your employee ID or email.').waitFor();
+  await page.getByLabel('Employee ID or email').fill(checkUser.email);
   await page.getByLabel('Password', { exact: true }).fill('wrong password');
   await page.getByRole('button', { name: 'Login', exact: true }).click();
   await page.getByText('Incorrect employee ID, email or password.').waitFor();
@@ -143,7 +143,9 @@ try {
     .locator('.search-results')
     .getByRole('link', { name: /Asha Patil/i })
     .click();
-  await page.waitForURL((url) => url.pathname === '/employees' && url.searchParams.has('employee'));
+  await page.waitForURL(
+    (url) => url.pathname === '/employees' && url.searchParams.has('employee'),
+  );
   for (const route of [
     'employees',
     'attendance',
@@ -428,7 +430,9 @@ try {
 
   // Leave calendar: Asha's two pending days in November; month navigation.
   await page.goto(`${base}/leave?tab=calendar&month=2026-11`);
-  await page.getByRole('heading', { name: 'November 2026', exact: true }).waitFor();
+  await page
+    .getByRole('heading', { name: 'November 2026', exact: true })
+    .waitFor();
   const ashaChip = page.getByRole('button', {
     name: 'Prof. Asha Patil, Casual Leave, waiting for approval',
   });
@@ -439,7 +443,9 @@ try {
     'Asha is on leave on 2 and 3 November',
   );
   await page.getByRole('button', { name: 'Previous month' }).click();
-  await page.getByRole('heading', { name: 'October 2026', exact: true }).waitFor();
+  await page
+    .getByRole('heading', { name: 'October 2026', exact: true })
+    .waitFor();
   await page
     .getByRole('button', { name: /Asha Patil, On Official Duty/ })
     .first()
@@ -476,7 +482,7 @@ try {
   assert.equal(api.user, undefined, 'logout must reach the API');
   await page.goto(`${base}/leave`);
   await page.waitForURL('**/login');
-  await page.getByLabel('Employee ID or college email').fill(checkUser.email);
+  await page.getByLabel('Employee ID or email').fill(checkUser.email);
   await page.getByLabel('Password', { exact: true }).fill(checkPassword);
   await page.getByLabel('Remember me').check();
   await page.getByRole('button', { name: 'Login', exact: true }).click();
@@ -490,7 +496,7 @@ try {
   await page.getByRole('button', profileMenu).click();
   await page.getByRole('menuitem', { name: 'Logout' }).click();
   await page.waitForURL('**/login');
-  await page.getByLabel('Employee ID or college email').fill(facultyUser.email);
+  await page.getByLabel('Employee ID or email').fill(facultyUser.email);
   await page.getByLabel('Password', { exact: true }).fill(checkPassword);
   await page.getByRole('button', { name: 'Login', exact: true }).click();
   await page.waitForURL('**/dashboard');

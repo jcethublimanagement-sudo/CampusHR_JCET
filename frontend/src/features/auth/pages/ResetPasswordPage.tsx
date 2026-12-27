@@ -54,7 +54,7 @@ export default function ResetPasswordPage() {
     e.preventDefault();
     const cleaned = email.trim().toLowerCase();
     if (!cleaned || !cleaned.includes('@')) {
-      setError('Enter your registered college email address.');
+      setError('Enter your registered email address.');
       return;
     }
     setBusy(true);
@@ -137,7 +137,7 @@ export default function ResetPasswordPage() {
             Reset your password
           </h1>
           <p className="text-sm text-muted-foreground">
-            Verify your college email with a 6-digit code to set a new password.
+            Verify your email with a 6-digit code to set a new password.
           </p>
         </header>
 
@@ -186,12 +186,12 @@ export default function ResetPasswordPage() {
         ) : step === 'email' ? (
           <form onSubmit={handleRequest} className="flex flex-col gap-4">
             <Field>
-              <FieldLabel htmlFor="reset-email">College Email</FieldLabel>
+              <FieldLabel htmlFor="reset-email">Email</FieldLabel>
               <Input
                 id="reset-email"
                 type="email"
                 autoComplete="email"
-                placeholder="name@jcethbl.edu.in"
+                placeholder="name@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={busy}

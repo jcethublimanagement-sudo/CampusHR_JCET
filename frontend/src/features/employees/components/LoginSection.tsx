@@ -292,7 +292,7 @@ function LoginDialog({
               ? `${name} will be signed out and must use the new password.`
               : mode === 'role'
                 ? 'The new role applies from their next action.'
-                : `${name} signs in with their college email or employee ID.`}
+                : `${name} signs in with their email or employee ID.`}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>

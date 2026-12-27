@@ -127,7 +127,7 @@ const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
 try {
   await page.goto(`${base}/login`);
-  await page.getByLabel('Employee ID or college email').fill(checkUser.email);
+  await page.getByLabel('Employee ID or email').fill(checkUser.email);
   await page.getByLabel('Password', { exact: true }).fill(checkPassword);
   await page.getByRole('button', { name: 'Login', exact: true }).click();
   await page.waitForURL('**/dashboard');
