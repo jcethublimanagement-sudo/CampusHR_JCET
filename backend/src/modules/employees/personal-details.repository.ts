@@ -8,6 +8,7 @@ import type {
   Prisma,
   PrismaClient,
 } from '../../generated/prisma/client.js';
+import { assertAccountNotDeleted } from './delete-account.js';
 import { recordChanged } from './employee.repository.js';
 import {
   personalFieldsSchema,
@@ -140,7 +141,7 @@ export function createPersonalDetailsRepository(prisma: PrismaClient) {
         await tx.$queryRaw`SELECT id FROM employees WHERE id = ${employeeId}::uuid FOR UPDATE`;
         const employee = await tx.employee.findUniqueOrThrow({
           where: { id: employeeId },
-          select: { status: true, joiningDate: true },
+          select: { status: true, joiningDate: true, email: true },
         });
         if (employee.status === 'ARCHIVED' && !isHr) {
           throw new HttpError(
@@ -149,6 +150,7 @@ export function createPersonalDetailsRepository(prisma: PrismaClient) {
             'Archived employees cannot be edited.',
           );
         }
+        assertAccountNotDeleted(employee);
         const before = await readDetails(tx, employeeId);
         // Checked before the values, so an error can't describe unseen ones.
         if (before.updatedAt !== seenUpdatedAt) throw recordChanged();

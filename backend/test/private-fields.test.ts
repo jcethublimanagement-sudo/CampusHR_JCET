@@ -16,6 +16,8 @@ const ALLOWED = [
   'personal-details.routes.ts',
   'personal-details-import.ts',
   'aishe.routes.ts',
+  // Deletes them with the account; never reads them.
+  'delete-account.ts',
 ];
 
 test('only the personal-details files, their import and AISHE read private details', () => {

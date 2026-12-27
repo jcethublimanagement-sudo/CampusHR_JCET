@@ -55,6 +55,12 @@ export function createEmployeeController(employees: EmployeeService) {
     });
   };
 
+  const deleteAccount: RequestHandler = async (req, res) => {
+    res.json({
+      data: await employees.deleteAccount(access(res), idParam(req), req.ip),
+    });
+  };
+
   const archive: RequestHandler = async (req, res) => {
     res.json({
       data: await employees.archive(access(res), idParam(req), req.ip),
@@ -103,6 +109,7 @@ export function createEmployeeController(employees: EmployeeService) {
     create,
     update,
     archive,
+    deleteAccount,
     history,
     addHistory,
     removeHistory,

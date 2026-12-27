@@ -49,6 +49,11 @@ export function createEmployeeRouter(
       ...requirePermission(auth, 'employee.archive'),
       controller.archive,
     )
+    .post(
+      '/:id/delete-account',
+      ...requirePermission(auth, 'employee.archive'),
+      controller.deleteAccount,
+    )
     .get(
       '/:id/service-history',
       ...requirePermission(auth, 'employee.read'),

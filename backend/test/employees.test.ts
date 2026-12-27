@@ -132,6 +132,7 @@ test('only a Super Admin archives protected logins, and nobody archives themselv
     let archived = false;
     const employee = {
       id: 'target',
+      email: 'target@jcet.test',
       status: 'ACTIVE',
       joiningDate: new Date('2020-06-01T00:00:00Z'),
       headOf: null,

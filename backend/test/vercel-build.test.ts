@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assertProductionDatabaseUrl } from '../../scripts/vercel-build.mjs';
+import {
+  assertPolicyDecided,
+  assertProductionDatabaseUrl,
+} from '../../scripts/vercel-build.mjs';
 
 test('production Vercel build fails fast when DATABASE_URL is missing or localhost', () => {
   assert.throws(
@@ -24,5 +27,27 @@ test('production Vercel build fails fast when DATABASE_URL is missing or localho
       DATABASE_URL:
         'postgresql://postgres:secret@monorail.proxy.rlwy.net:12345/railway',
     }),
+  );
+});
+
+test('an unfinished privacy policy cannot reach the live site', () => {
+  const contactEmail = 'office@example.edu';
+  const production = { VERCEL_ENV: 'production' };
+  assert.throws(
+    () =>
+      assertPolicyDecided(production, { contactEmail, recordsKeptFor: null }),
+    /privacy policy is not finished/,
+  );
+  assert.doesNotThrow(() =>
+    assertPolicyDecided(production, {
+      contactEmail,
+      recordsKeptFor: '8 years',
+    }),
+  );
+  assert.doesNotThrow(() =>
+    assertPolicyDecided(
+      { VERCEL_ENV: 'preview' },
+      { contactEmail, recordsKeptFor: null },
+    ),
   );
 });

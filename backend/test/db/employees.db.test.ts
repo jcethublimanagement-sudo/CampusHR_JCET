@@ -373,4 +373,157 @@ describe('employees and departments (PostgreSQL)', () => {
       ['employee.archive'],
     );
   });
+
+  test('only the account of someone who left can be deleted, and only by HR', async () => {
+    const path = `/employees/${ids.asha}/delete-account`;
+    assert.equal((await request('POST', path, 'asha')).status, 403);
+    const tooEarly = await request('POST', path, 'hr');
+    assert.equal(tooEarly.status, 409);
+    assert.equal((await json(tooEarly)).error?.code, 'NOT_ARCHIVED');
+    const hod = `/employees/${ids.hod}/delete-account`;
+    assert.equal((await request('POST', hod, 'hr')).status, 403);
+  });
+
+  test('deleting an account removes the login and personal data but keeps work records', async () => {
+    const employeeId = ids.ravi!;
+    const user = await prisma.user.findUniqueOrThrow({ where: { employeeId } });
+    const day = new Date('2026-11-02T00:00:00Z');
+    await prisma.employee.update({
+      where: { id: employeeId },
+      data: { phone: '9876543210', biometricPin: '90417' },
+    });
+    await prisma.employeePersonalDetails.create({
+      data: { employeeId, address: '12 Vidyanagar', bloodGroup: 'O+' },
+    });
+    await prisma.attendance.create({
+      data: { employeeId, date: day, status: 'PRESENT' },
+    });
+    await prisma.notification.create({
+      data: { userId: user.id, kind: 'test', title: 'Hi', body: 'Hi' },
+    });
+    await prisma.refreshSession.create({
+      data: {
+        userId: user.id,
+        tokenHash: 'delete-account-test',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    await prisma.accountRequest.create({
+      data: {
+        id: crypto.randomUUID(),
+        firstName: 'ravi',
+        lastName: 'Test',
+        email: 'ravi@jcet.test',
+        phone: '9876543210',
+        departmentId: ece,
+        passwordHash: 'x',
+        otpExpiresAt: day,
+      },
+    });
+
+    // Added by HR, but the person then signed up themselves.
+    await prisma.onboardingCandidate.create({
+      data: {
+        appointmentRefNo: 'DELETE-TEST',
+        firstName: 'ravi',
+        lastName: 'Test',
+        email: 'Ravi@jcet.test',
+        phone: '9876543210',
+        departmentId: ece,
+        designationId: assistantProfessor,
+        employmentType: 'PERMANENT',
+        qualification: 'M.Tech',
+        expectedJoiningDate: day,
+      },
+    });
+
+    const response = await request(
+      'POST',
+      `/employees/${employeeId}/delete-account`,
+      'hr',
+    );
+    assert.equal(response.status, 200);
+    const { data } = await json(response);
+    assert.equal(data.accountDeleted, true);
+    assert.equal(data.phone, null);
+    assert.equal(data.biometricPin, null);
+
+    const where = { userId: user.id };
+    assert.deepEqual(
+      {
+        details: await prisma.employeePersonalDetails.count({
+          where: { employeeId },
+        }),
+        notifications: await prisma.notification.count({ where }),
+        sessions: await prisma.refreshSession.count({ where }),
+        requests: await prisma.accountRequest.count({
+          where: { email: 'ravi@jcet.test' },
+        }),
+        oldEmail: await prisma.user.count({
+          where: { email: 'ravi@jcet.test' },
+        }),
+        attendance: await prisma.attendance.count({ where: { employeeId } }),
+      },
+      {
+        details: 0,
+        notifications: 0,
+        sessions: 0,
+        requests: 0,
+        oldEmail: 0,
+        attendance: 1,
+      },
+    );
+    for (const identifier of ['ravi@jcet.test', 'JCET-ECE-004']) {
+      const login = await request('POST', '/auth/login', undefined, {
+        identifier,
+        password,
+      });
+      assert.equal(login.status, 401, identifier);
+    }
+    const audits = await prisma.auditLog.findMany({
+      where: { resourceId: employeeId, action: 'employee.delete_account' },
+    });
+    assert.equal(audits.length, 1);
+    assert.doesNotMatch(
+      JSON.stringify(audits),
+      /ravi|9876543210|90417|Vidyanagar/,
+    );
+
+    // Nothing can be added again, one by one or from a spreadsheet.
+    const saved = await request(
+      'PATCH',
+      `/employees/${employeeId}/personal`,
+      'hr',
+      { updatedAt: null, address: 'Back again' },
+    );
+    assert.equal(saved.status, 409);
+    const imported = await request('POST', '/employees/personal-import', 'hr', {
+      dryRun: false,
+      rows: [{ employeeCode: 'JCET-ECE-004', bloodGroup: 'O+' }],
+    });
+    assert.match(await imported.text(), /account was deleted/);
+    assert.equal(
+      await prisma.employeePersonalDetails.count({ where: { employeeId } }),
+      0,
+    );
+    const candidate = await prisma.onboardingCandidate.findFirstOrThrow({
+      where: { appointmentRefNo: 'DELETE-TEST' },
+    });
+    assert.match(candidate.email, /@deleted\.invalid$/);
+    assert.equal(candidate.phone, '');
+
+    // Asking twice changes nothing more.
+    const again = await request(
+      'POST',
+      `/employees/${employeeId}/delete-account`,
+      'hr',
+    );
+    assert.equal(again.status, 200);
+    assert.equal(
+      await prisma.auditLog.count({
+        where: { resourceId: employeeId, action: 'employee.delete_account' },
+      }),
+      1,
+    );
+  });
 });

@@ -1,9 +1,12 @@
+import { randomBytes } from 'node:crypto';
 import { HttpError } from '../../common/http-error.js';
+import { hashPassword } from '../../common/password-hash.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { Access } from '../auth/auth.service.js';
 import { hasFullAccess } from '../auth/permissions.js';
 import type { LoginEmailNotice } from '../email/password-notice.js';
 import { PROTECTED_ROLES } from '../users/users.service.js';
+import { isAccountDeleted } from './delete-account.js';
 import {
   recordChanged,
   type EmployeeRecord,
@@ -87,6 +90,7 @@ export function toEmployeeDto(
           retirementDate: undefined,
         }),
     isHod: headOf !== null,
+    accountDeleted: isAccountDeleted(employee),
   };
 }
 
@@ -108,6 +112,22 @@ export function createEmployeeService(
     const employee = scope && (await repo.findOne({ AND: [scope, { id }] }));
     if (!employee) throw notFound();
     return employee;
+  }
+
+  /** HOD, Principal and Super Admin logins need the Principal or a Super Admin. */
+  async function assertMayRemove(
+    access: Access,
+    id: string,
+    verb: 'archive' | 'delete the account of',
+  ) {
+    const role = (await repo.login(id))?.role;
+    if (role && PROTECTED_ROLES.includes(role) && !hasFullAccess(access.role)) {
+      throw new HttpError(
+        403,
+        'FORBIDDEN',
+        `Only the Principal or a Super Admin can ${verb} someone with a ${role} login.`,
+      );
+    }
   }
 
   /** Finds the employee for someone who may edit the whole record. */
@@ -351,18 +371,7 @@ export function createEmployeeService(
           'You can’t archive your own record.',
         );
       }
-      const role = (await repo.login(id))?.role;
-      if (
-        role &&
-        PROTECTED_ROLES.includes(role) &&
-        !hasFullAccess(access.role)
-      ) {
-        throw new HttpError(
-          403,
-          'FORBIDDEN',
-          `Only the Principal or a Super Admin can archive someone with a ${role} login.`,
-        );
-      }
+      await assertMayRemove(access, id, 'archive');
       if (before.status === 'ARCHIVED') return toEmployeeDto(access, before);
       const archived = await repo.archive(before, {
         actorUserId: access.userId,
@@ -370,6 +379,26 @@ export function createEmployeeService(
         ip,
       });
       return toEmployeeDto(access, archived);
+    },
+
+    /** Cannot be undone. The person must have left first. */
+    async deleteAccount(access: Access, id: string, ip?: string) {
+      const before = await findVisible(access, id);
+      await assertMayRemove(access, id, 'delete the account of');
+      if (before.status !== 'ARCHIVED') {
+        throw new HttpError(
+          409,
+          'NOT_ARCHIVED',
+          'Record this person’s exit first. Only the account of someone who has left can be deleted.',
+        );
+      }
+      if (isAccountDeleted(before)) return toEmployeeDto(access, before);
+      const deleted = await repo.deleteAccount(
+        before,
+        await hashPassword(randomBytes(32).toString('base64')),
+        { actorUserId: access.userId, action: 'employee.delete_account', ip },
+      );
+      return toEmployeeDto(access, deleted);
     },
 
     async history(access: Access, id: string) {

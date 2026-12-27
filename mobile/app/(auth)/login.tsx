@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
   Image,
-  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -19,7 +18,7 @@ import {
   useAndroidKeyboardHeight,
 } from '../../components/ui/ScreenContainer';
 import { PasswordResetSheet } from '../../components/profile/PasswordResetSheet';
-import { WEBSITE_URL } from '../../lib/api-config';
+import { openWebsite } from '../../components/profile/PrivacyRows';
 import { useAuth } from '../../lib/auth-context';
 import { theme } from '../../lib/theme';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -226,17 +225,14 @@ export default function LoginScreen() {
         <Button
           variant="text"
           disabled={loading}
-          onPress={() =>
-            void Linking.openURL(`${WEBSITE_URL}/create-account`).catch(() =>
-              setError(
-                `Could not open your browser. Go to ${WEBSITE_URL}/create-account`,
-              ),
-            )
-          }
+          onPress={() => void openWebsite('/create-account')}
         >
           Create an account
         </Button>
       </View>
+      <Button variant="text" onPress={() => void openWebsite('/privacy')}>
+        Privacy policy
+      </Button>
       <Text style={styles.footer}>
         Jain College of Engineering and Technology, Hubballi · CampusHR
       </Text>

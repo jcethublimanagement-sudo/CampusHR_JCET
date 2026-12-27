@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const run = (command) => execSync(command, { stdio: 'inherit' });
@@ -13,8 +14,27 @@ export function assertProductionDatabaseUrl(env = process.env) {
   }
 }
 
+const readPolicy = () =>
+  JSON.parse(
+    readFileSync(
+      new URL('../frontend/src/features/legal/policy.json', import.meta.url),
+      'utf8',
+    ),
+  );
+
+/** Keeps an unfinished privacy policy off the live site. */
+export function assertPolicyDecided(env = process.env, policy = readPolicy()) {
+  if (env.VERCEL_ENV !== 'production') return;
+  if (!policy.recordsKeptFor?.trim() || !policy.contactEmail?.trim()) {
+    throw new Error(
+      'The privacy policy is not finished: the college must decide recordsKeptFor in frontend/src/features/legal/policy.json.',
+    );
+  }
+}
+
 export function runVercelBuild(env = process.env) {
   assertProductionDatabaseUrl(env);
+  assertPolicyDecided(env);
   // Prisma's config reads DATABASE_URL even for `generate`; builds that have no
   // database (previews) get a placeholder that is never connected to.
   env.DATABASE_URL ??= 'postgresql://unused:unused@localhost:5432/unused';

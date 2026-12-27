@@ -55,6 +55,9 @@ function stripInternalComments(
   };
 }
 
+/** Told about new tickets and replies, so a college with no HR Admin still hears. */
+const TICKET_ROLES = ['HR Admin', 'Super Admin'];
+
 export function createHelpdeskService(
   repo: HelpdeskRepository,
   notifier?: Notifier,
@@ -98,19 +101,20 @@ export function createHelpdeskService(
       });
 
       if (notifier) {
-        await notifier
-          .notifyRole(
-            'HR Admin',
-            null,
-            {
-              kind: 'helpdesk.created',
-              title: `New Helpdesk Ticket: ${ticket.ticketNumber}`,
-              body: `${ticket.createdBy.name} raised a ${ticket.category.replace('_', ' ')} ticket: "${ticket.subject}".`,
-              link: '/helpdesk',
-            },
-            access.employeeId ?? undefined,
-          )
-          .catch(() => {});
+        for (const role of TICKET_ROLES)
+          await notifier
+            .notifyRole(
+              role,
+              null,
+              {
+                kind: 'helpdesk.created',
+                title: `New Helpdesk Ticket: ${ticket.ticketNumber}`,
+                body: `${ticket.createdBy.name} raised a ${ticket.category.replace('_', ' ')} ticket: "${ticket.subject}".`,
+                link: '/helpdesk',
+              },
+              access.employeeId ?? undefined,
+            )
+            .catch(() => {});
       }
 
       return ticket;
@@ -223,19 +227,20 @@ export function createHelpdeskService(
 
       if (notifier && !isInternal) {
         if (ticket.createdById === access.userId) {
-          await notifier
-            .notifyRole(
-              'HR Admin',
-              null,
-              {
-                kind: 'helpdesk.comment',
-                title: `Reply on ${ticket.ticketNumber}`,
-                body: `${ticket.createdBy.name} replied on "${ticket.subject}".${isReopened ? ' The ticket is open again.' : ''}`,
-                link: '/helpdesk',
-              },
-              access.employeeId ?? undefined,
-            )
-            .catch(() => {});
+          for (const role of TICKET_ROLES)
+            await notifier
+              .notifyRole(
+                role,
+                null,
+                {
+                  kind: 'helpdesk.comment',
+                  title: `Reply on ${ticket.ticketNumber}`,
+                  body: `${ticket.createdBy.name} replied on "${ticket.subject}".${isReopened ? ' The ticket is open again.' : ''}`,
+                  link: '/helpdesk',
+                },
+                access.employeeId ?? undefined,
+              )
+              .catch(() => {});
         } else if (ticket.createdBy.employeeId) {
           await notifier
             .notifyEmployee(ticket.createdBy.employeeId, {

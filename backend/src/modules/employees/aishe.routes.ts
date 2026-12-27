@@ -15,6 +15,7 @@ import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { requirePermission } from '../../middleware/auth.js';
 import type { Access, AuthService } from '../auth/auth.service.js';
 import { addMonths } from '../onboarding/onboarding.service.js';
+import { isAccountDeleted } from './delete-account.js';
 
 const postSelect = {
   employmentType: true,
@@ -161,7 +162,11 @@ const COLUMNS: Column[] = [
     header: 'Name of the Employee',
     value: ({ employee }) => `${employee.firstName} ${employee.lastName}`,
   },
-  { header: 'Email', value: ({ employee }) => employee.email },
+  {
+    header: 'Email',
+    value: ({ employee }) =>
+      isAccountDeleted(employee) ? null : employee.email,
+  },
   {
     header: 'Mobile',
     value: ({ employee }) => showMobile(employee.phone),
@@ -331,13 +336,16 @@ export function aisheTeacher(
     post,
     jobStatus: jobStatusOn(employee, asOf, yearBefore),
   };
-  const missing = COLUMNS.flatMap(({ header, value, gap }) => {
-    if (value(teacher) !== null) return [];
-    if (header === 'Designation') {
-      return `Designation (AISHE has no match for “${post.designation.name}”)`;
-    }
-    return gap ?? [];
-  });
+  // HR cannot fill gaps for someone whose account was deleted.
+  const missing = isAccountDeleted(employee)
+    ? []
+    : COLUMNS.flatMap(({ header, value, gap }) => {
+        if (value(teacher) !== null) return [];
+        if (header === 'Designation') {
+          return `Designation (AISHE has no match for “${post.designation.name}”)`;
+        }
+        return gap ?? [];
+      });
   return {
     ...teacher,
     missing: recorded ? missing : ['Service history on this date', ...missing],

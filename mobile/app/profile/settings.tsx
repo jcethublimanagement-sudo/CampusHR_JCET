@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { DetailScreen } from '../../components/ui/DetailScreen';
+import { PrivacyRows } from '../../components/profile/PrivacyRows';
 import { ProfileListRow } from '../../components/profile/ProfileListRow';
 import { AccountSupportSheet } from '../../components/profile/AccountSupportSheet';
 import { Button } from '../../components/ui/Button';
@@ -197,6 +198,14 @@ export default function Settings() {
             last
             onPress={() => setSupport(true)}
           />
+        </View>
+      </View>
+      <View style={styles.section}>
+        <Text accessibilityRole="header" style={styles.groupLabel}>
+          Privacy
+        </Text>
+        <View style={styles.group}>
+          <PrivacyRows />
         </View>
       </View>
       <View style={styles.about}>

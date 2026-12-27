@@ -16,6 +16,7 @@ import {
   toColumns,
   toFields,
 } from './personal-details.repository.js';
+import { assertAccountNotDeleted } from './delete-account.js';
 import {
   personalFieldsSchema,
   type PersonalFields,
@@ -124,6 +125,7 @@ async function checkRows(
     select: {
       id: true,
       employeeCode: true,
+      email: true,
       joiningDate: true,
       personalDetails: true,
     },
@@ -142,6 +144,7 @@ async function checkRows(
     if (namesake) {
       throw rowError('More than one employee has this code. Use the profile.');
     }
+    assertAccountNotDeleted(employee);
     const input = parseRow(cells);
     assertConsistent(
       input,

@@ -436,7 +436,9 @@ export default function EmployeesPage() {
                             )}
                           </button>
                           <span className="text-xs text-muted-foreground">
-                            {employee.email}
+                            {employee.accountDeleted
+                              ? 'Account deleted'
+                              : employee.email}
                           </span>
                         </div>
                       </div>

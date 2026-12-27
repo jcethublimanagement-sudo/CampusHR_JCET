@@ -3,6 +3,7 @@ import { campusDay } from '../../common/campus-time.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { changeLoginEmail } from '../users/users.repository.js';
+import { deletedEmail, deleteLoginAndDetails } from './delete-account.js';
 import type { ServiceHistoryInput } from './employee.schema.js';
 import {
   addPastPost,
@@ -352,6 +353,29 @@ export function createEmployeeRepository(prisma: PrismaClient) {
         );
         await assertNoOpenExit(tx, before.id);
         return archived;
+      });
+    },
+
+    deleteAccount(
+      before: EmployeeRecord,
+      unusablePasswordHash: string,
+      audit: Audit,
+    ) {
+      return prisma.$transaction(async (tx) => {
+        const deleted = await updateUnchanged(tx, before, {
+          email: deletedEmail(before.id),
+          phone: null,
+          biometricPin: null,
+        });
+        await deleteLoginAndDetails(tx, before, unusablePasswordHash);
+        // No before and after copies: they would keep what was just deleted.
+        await writeAudit(tx, {
+          ...audit,
+          resource: 'employee',
+          resourceId: before.id,
+          after: { deleted: 'login, contact and personal details' },
+        });
+        return deleted;
       });
     },
 

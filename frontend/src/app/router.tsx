@@ -30,6 +30,14 @@ export const router = createBrowserRouter([
         lazy: page(() => import('@/features/auth/pages/CreateAccountPage')),
       },
       {
+        path: '/privacy',
+        lazy: page(() => import('@/features/legal/PrivacyPage')),
+      },
+      {
+        path: '/delete-account',
+        lazy: page(() => import('@/features/legal/DeleteAccountPage')),
+      },
+      {
         element: <SessionGate />,
         children: [
           {

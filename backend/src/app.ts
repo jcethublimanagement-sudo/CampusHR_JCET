@@ -128,6 +128,8 @@ export const REGISTERED_SPA_ROUTES = new Set([
   '/forgot-password',
   '/reset-password',
   '/create-account',
+  '/privacy',
+  '/delete-account',
   '/dashboard',
   '/employees',
   '/departments',
