@@ -43,7 +43,7 @@ export const envSchema = z
       .optional()
       .default('CampusHR JCET <onboarding@resend.dev>'),
     // College code asked for on the Create account page. Sign-up is off until
-    // this and RESEND_API_KEY are both set.
+    // this and either RESEND_API_KEY or the Google script are set.
     SIGNUP_CODE: z
       .string()
       .trim()

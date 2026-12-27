@@ -22,8 +22,8 @@ Optional. Leave out what you don't use; most of them refuse an empty value.
 | `RESEND_API_KEY`, `RESEND_FROM`                             | Email: reset codes, sign-up codes, alerts and password change notices                                    |
 | `PASSWORD_RESET_ENABLED`                                    | On by itself when `RESEND_API_KEY` is set; `false` turns it off                                          |
 | `PASSWORD_RESET_DAILY_LIMIT`                                | Reset emails a day, and separately new sign-ups a day (80)                                               |
-| `PASSWORD_RESET_SCRIPT_URL`, `PASSWORD_RESET_SCRIPT_SECRET` | Older Google relay for reset email                                                                       |
-| `SIGNUP_CODE`                                               | 8+ characters. Opens the Create account page; needs `RESEND_API_KEY`                                      |
+| `PASSWORD_RESET_SCRIPT_URL`, `PASSWORD_RESET_SCRIPT_SECRET` | Gmail script for reset and sign-up codes while `RESEND_API_KEY` is not set                               |
+| `SIGNUP_CODE`                                               | 8+ characters. Opens the Create account page; needs `RESEND_API_KEY` or the Gmail script                  |
 | `ESSL_ALLOWED_SNS`                                          | Serial numbers of the eSSL machines, separated by commas                                                 |
 | `ESSL_RELAY_SECRET`                                         | 16+ characters, shared with the relay computer                                                           |
 | `BIOMETRIC_SYNC_SECRET`                                     | 8+ characters. Key for `/attendance/biometric/sync`                                                       |
