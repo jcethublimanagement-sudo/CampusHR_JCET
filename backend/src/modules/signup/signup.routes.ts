@@ -8,6 +8,7 @@ import {
   approveSchema,
   rejectSchema,
   signupSchema,
+  switchSchema,
   verifySchema,
 } from './signup.schema.js';
 import type { SignupService } from './signup.service.js';
@@ -61,6 +62,15 @@ export function createAccountRequestRouter(
     .use(...requirePermission(auth, 'user.manage'), fullAccessOnly)
     .get('/', async (_req, res) => {
       res.json({ data: await signup.list() });
+    })
+    .get('/signup', async (_req, res) => {
+      res.json({ data: await signup.readSwitch() });
+    })
+    .put('/signup', async (req, res) => {
+      const { open } = parse(switchSchema, req.body);
+      res.json({
+        data: await signup.setSwitch(res.locals.access.userId, open, req.ip),
+      });
     })
     .post('/:id/approve', async (req, res) => {
       const id = requestId(req);

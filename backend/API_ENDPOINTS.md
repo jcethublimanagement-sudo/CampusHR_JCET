@@ -571,7 +571,8 @@ note? }`. 403 for the requester and the colleague; the Principal decides then.
 ## Create account and account requests
 
 - `GET /auth/signup/options` → `{ enabled, departments, designations }`. On when
-  `RESEND_API_KEY` or the Google script is set, unless `SIGNUP_ENABLED=false`.
+  `RESEND_API_KEY` or the Google script is set, unless `SIGNUP_ENABLED=false`
+  or the Principal or a Super Admin has closed the page.
 - `POST /auth/signup/request` → 202; emails a six-digit code.
 - `POST /auth/signup/verify` `{ requestId, code }` → the request then waits for
   approval. The Principal and Super Admins are alerted when the list stops being
@@ -579,6 +580,10 @@ note? }`. 403 for the requester and the colleague; the Principal decides then.
 - `GET /account-requests`, `POST /account-requests/:id/approve` and
   `POST /account-requests/:id/reject` `{ reason }`: the Principal and Super Admin
   only.
+- `GET /account-requests/signup` → `{ open, available }` and
+  `PUT /account-requests/signup` `{ open }`: the page's on/off switch, for the same
+  two. `available` is false when the server cannot send codes. Someone who already
+  has a code can still finish after the page is closed.
 
 ## Academic calendar
 

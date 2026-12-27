@@ -1,4 +1,4 @@
-import { Check, Minus } from 'lucide-react';
+import { Check, Circle } from 'lucide-react';
 import { cn } from 'cn';
 import {
   passwordRequirements,
@@ -12,7 +12,10 @@ export function PasswordRequirements({
   password: string;
   id: string;
 }) {
-  const rules = passwordRequirements(password);
+  // The upper limit matters only to someone who goes past it.
+  const rules = passwordRequirements(password).filter(
+    (rule) => rule.id !== 'bytes' || !rule.met,
+  );
   return (
     <div id={id} className="space-y-2">
       <p aria-live="polite" className="text-sm text-foreground">
@@ -22,18 +25,27 @@ export function PasswordRequirements({
             ? 'Your password needs all of the following.'
             : passwordProblem(password) || 'All password requirements met.'}
       </p>
-      <ul aria-label="Password requirements" className="grid gap-1 text-sm">
+      <ul
+        aria-label="Password requirements"
+        className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2"
+      >
         {rules.map((rule) => {
-          const StatusIcon = rule.met ? Check : Minus;
+          const StatusIcon = rule.met ? Check : Circle;
           return (
             <li
               key={rule.id}
               className={cn(
                 'flex items-center gap-2',
-                rule.met ? 'text-muted-foreground' : 'text-foreground',
+                rule.met ? 'text-foreground' : 'text-muted-foreground',
               )}
             >
-              <StatusIcon className="size-4 shrink-0" aria-hidden="true" />
+              <StatusIcon
+                className={cn(
+                  'shrink-0',
+                  rule.met ? 'size-4 text-positive-ink' : 'mx-1 size-2',
+                )}
+                aria-hidden="true"
+              />
               <span>
                 <span className="sr-only">
                   {rule.met ? 'Met: ' : 'Needed: '}

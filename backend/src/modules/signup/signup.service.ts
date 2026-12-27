@@ -24,6 +24,8 @@ const MAX_CODE_ATTEMPTS = 5;
 // The whole college can share one address, so these are generous.
 const REQUESTS_PER_IP = 200;
 const VERIFIES_PER_IP = 500;
+// The row of institution_config that holds the page's on/off switch.
+const SWITCH_ID = 'signup';
 const TRANSACTION = { timeout: 20000, maxWait: 10000 };
 // The Super Admin adds the Principal; nobody signs up as one.
 const NOT_OFFERED = ['Principal'];
@@ -82,9 +84,19 @@ export function createSignupService(
   defer: (work: Promise<unknown>) => void = (work) => void work,
 ) {
   const secret = env.JWT_ACCESS_SECRET;
-  const enabled = env.SIGNUP_ENABLED && email.isConfigured();
+  // Whether the server can take sign-ups at all, whatever the switch says.
+  const available = env.SIGNUP_ENABLED && email.isConfigured();
 
-  function requireEnabled() {
+  /** The Principal's and Super Admin's switch; open until one of them closes it. */
+  async function isSwitchedOn(db: Prisma.TransactionClient = prisma) {
+    const row = await db.institutionConfig.findUnique({
+      where: { id: SWITCH_ID },
+      select: { settings: true },
+    });
+    return (row?.settings as { open?: boolean } | undefined)?.open !== false;
+  }
+
+  function requireEnabled(enabled: boolean) {
     if (!enabled)
       throw new HttpError(
         503,
@@ -183,6 +195,7 @@ export function createSignupService(
 
     /** What the form offers. Empty while sign-up is off. */
     async options() {
+      const enabled = available && (await isSwitchedOn());
       if (!enabled) return { enabled, departments: [], designations: [] };
       const [departments, designations] = await Promise.all([
         prisma.department.findMany({
@@ -198,9 +211,35 @@ export function createSignupService(
       return { enabled, departments, designations };
     },
 
+    async readSwitch() {
+      return { open: await isSwitchedOn(), available };
+    },
+
+    async setSwitch(actorUserId: string, open: boolean, ip?: string) {
+      await prisma.$transaction(async (tx) => {
+        const before = await isSwitchedOn(tx);
+        const change = { settings: { open }, updatedById: actorUserId };
+        await tx.institutionConfig.upsert({
+          where: { id: SWITCH_ID },
+          create: { id: SWITCH_ID, ...change },
+          update: change,
+        });
+        await writeAudit(tx, {
+          actorUserId,
+          action: open ? 'signup.open' : 'signup.close',
+          resource: 'InstitutionConfig',
+          resourceId: SWITCH_ID,
+          before: { open: before },
+          after: { open },
+          ip,
+        });
+      }, TRANSACTION);
+      return { open, available };
+    },
+
     /** Saves the details and emails a code. Sending it again starts over. */
     async request(input: SignupInput, ip: string) {
-      requireEnabled();
+      requireEnabled(available && (await isSwitchedOn()));
       const now = new Date();
       // Committed on its own, so failed attempts count too.
       await prisma.$transaction(
@@ -287,7 +326,8 @@ export function createSignupService(
 
     /** Confirms the email; from here the Super Admin sees the request. */
     async verify(id: string, code: string, ip: string) {
-      requireEnabled();
+      // Someone who already has a code may finish after the page is closed.
+      requireEnabled(available);
       const now = new Date();
       await prisma.$transaction(
         (tx) =>

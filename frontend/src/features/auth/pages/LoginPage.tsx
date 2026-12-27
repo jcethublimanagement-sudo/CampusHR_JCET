@@ -32,6 +32,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from '@/components/ui/input-group';
+import { CampusStory } from '../components/CampusStory';
 import { PasswordResetDialog } from '../components/PasswordResetDialog';
 import { FullPageLoader } from '@/components/shared/FullPageLoader';
 import { ApiError } from '@/services/api';
@@ -88,55 +89,7 @@ export default function LoginPage() {
   });
   return (
     <main className="login-page">
-      <section className="login-story" aria-label="JCET campus">
-        <div className="login-institution">
-          <img
-            src="/assets/jcet-logo.png"
-            alt="JGI — JCET institutional logo"
-            width="56"
-            height="56"
-          />
-          <div>
-            <p>
-              Jain College of Engineering
-              <br />
-              and Technology
-            </p>
-            <span>Hubballi, Karnataka</span>
-          </div>
-        </div>
-        <div className="login-story-copy">
-          <h2>
-            People at the heart
-            <br />
-            of our campus.
-          </h2>
-          <p>
-            A connected workspace for the people
-            <br className="hidden xl:block" /> who make academic excellence
-            possible.
-          </p>
-        </div>
-        <div className="login-campus">
-          <picture>
-            <source media="(width >= 768px)" srcSet="/assets/jcet-campus.png" />
-            <img
-              src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
-              alt="JCET Hubballi campus architectural visual"
-              width="656"
-              height="305"
-            />
-          </picture>
-          <div>
-            <span>OUR CAMPUS. OUR PEOPLE.</span>
-            <p>One institution. One connected team.</p>
-          </div>
-        </div>
-        <div className="login-story-footer">
-          <span>JCET HUBBALLI</span>
-          <span>Established 2017 · CET E265</span>
-        </div>
-      </section>
+      <CampusStory />
       <section className="login-form-panel" aria-label="CampusHR login">
         <div className="login-mobile-brand">
           <img

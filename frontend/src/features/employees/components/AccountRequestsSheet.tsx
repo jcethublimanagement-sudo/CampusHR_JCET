@@ -36,6 +36,7 @@ import {
   DesignationSelect,
   EmploymentTypeSelect,
 } from './PostSelects';
+import { SignupSwitch } from './SignupSwitch';
 
 const formSchema = z.object({
   firstName: z.string().trim().min(1, 'Enter the first name.').max(80),
@@ -96,7 +97,8 @@ export function AccountRequestsSheet({
               : 'Staff who confirmed their email and are waiting for a login.'}
           </SheetDescription>
         </SheetHeader>
-        <div className="px-4 pb-6">
+        <div className="flex flex-col gap-5 px-4 pb-6">
+          {!chosen && <SignupSwitch />}
           {chosen ? (
             <Review
               key={chosen.id}

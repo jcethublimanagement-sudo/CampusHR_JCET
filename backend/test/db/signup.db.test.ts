@@ -116,6 +116,7 @@ describe('create account (PostgreSQL)', () => {
     codes.length = notices.length = alerts.length = 0;
     mailIsDown = false;
     await t.prisma.accountRequest.deleteMany();
+    await t.prisma.institutionConfig.deleteMany({ where: { id: 'signup' } });
     await t.prisma.passwordResetThrottle.deleteMany();
   });
   after(() => t.stop());
@@ -378,6 +379,48 @@ describe('create account (PostgreSQL)', () => {
       isError('EMAIL_FAILED'),
     );
     assert.equal(await t.prisma.accountRequest.count(), 0);
+  });
+
+  test('the page can be closed and opened, and a code already sent still works', async () => {
+    const { requestId } = await service().request(
+      details('early@jcet.test'),
+      'ip',
+    );
+    const path = '/account-requests/signup';
+    assert.equal(
+      (await t.request('PUT', path, hr.token, { open: false })).status,
+      403,
+    );
+    assert.equal((await t.request('GET', path)).status, 401);
+    assert.equal(
+      (await t.request('PUT', path, admin.token, { open: 'no' })).status,
+      400,
+    );
+    assert.equal((await service().options()).enabled, true, 'open at first');
+
+    const closed = await t.request('PUT', path, admin.token, { open: false });
+    assert.equal(closed.status, 200);
+    assert.equal(closed.data.open, false);
+    assert.equal((await service().options()).enabled, false);
+    await assert.rejects(
+      service().request(details('late@jcet.test'), 'ip'),
+      isError('SIGNUP_UNAVAILABLE'),
+    );
+    await service().verify(requestId, codes[0]!.otp, 'ip');
+    assert.equal((await service().list()).length, 1);
+
+    await t.request('PUT', path, admin.token, { open: true });
+    await service().request(details('late@jcet.test'), 'ip');
+    assert.equal(codes.length, 2);
+    const audits = await t.prisma.auditLog.findMany({
+      where: { action: { in: ['signup.close', 'signup.open'] } },
+      select: { action: true, actorUserId: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    assert.deepEqual(audits, [
+      { action: 'signup.close', actorUserId: adminUserId },
+      { action: 'signup.open', actorUserId: adminUserId },
+    ]);
   });
 
   test('can be switched off, and only a Super Admin decides', async () => {

@@ -43,6 +43,8 @@ export const approveSchema = z
   .strict();
 export type ApproveInput = z.infer<typeof approveSchema>;
 
+export const switchSchema = z.object({ open: z.boolean() }).strict();
+
 export const rejectSchema = z
   .object({ reason: z.string().trim().min(3).max(300) })
   .strict();
