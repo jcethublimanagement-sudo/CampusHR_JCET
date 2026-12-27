@@ -178,8 +178,8 @@ Limits on the Hobby plan:
   or a password reset does. Add the Vercel Firewall rule in
   [PRODUCTION_RUNBOOK.md](deploy/PRODUCTION_RUNBOOK.md).
 
-The function runs in `sin1` (Singapore, see `vercel.json`), beside the Railway
-database. Keep the two in the same place, since every query is a round trip.
+The function runs in `fra1` (see `vercel.json`); keep it in the region nearest
+the Railway database, since every query is a round trip.
 
 Each production deploy adds the starting roles, departments and leave policies if
 the database has no leave policies yet (`npm run db:setup`).
