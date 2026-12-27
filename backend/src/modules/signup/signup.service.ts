@@ -1,6 +1,7 @@
 // Staff ask for their own login: they confirm their email with a code, then the
 // Principal or a Super Admin approves. Approval creates the employee record and the login
-// together, always with an ordinary staff role.
+// together, with an ordinary staff role. A request from the HOD link can become
+// the department's head instead, if the approver says so.
 import { hashPassword } from '../../common/password-hash.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import { campusDay } from '../../common/campus-time.js';
@@ -23,7 +24,13 @@ import type { Notifier } from '../notifications/notifications.service.js';
 import { hasFullAccess } from '../auth/permissions.js';
 import { SUPER_ADMIN } from '../users/users.service.js';
 import type { SignupMailer } from './signup.mail.js';
-import type { ApproveInput, SignupInput } from './signup.schema.js';
+import { createHodLink } from './hod-link.js';
+import { makeHead } from './make-head.js';
+import type {
+  ApproveInput,
+  HodDecision,
+  SignupInput,
+} from './signup.schema.js';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const RESEND_AFTER_MS = 60 * 1000;
@@ -75,6 +82,7 @@ const requestSelect = {
   lastName: true,
   email: true,
   phone: true,
+  forHod: true,
   verifiedAt: true,
   department: { select: { id: true, code: true, name: true } },
   designation: { select: { id: true, name: true, category: true } },
@@ -87,7 +95,7 @@ const employeeSelect = {
   lastName: true,
   email: true,
   status: true,
-  department: { select: { name: true } },
+  department: { select: { id: true, name: true } },
   designation: { select: { name: true, category: true } },
 } satisfies Prisma.EmployeeSelect;
 
@@ -102,6 +110,7 @@ export function createSignupService(
   const secret = env.JWT_ACCESS_SECRET;
   // Whether the server can take sign-ups at all, whatever the switch says.
   const available = env.SIGNUP_ENABLED && email.isConfigured();
+  const hodLink = createHodLink(prisma, secret);
 
   /** The Principal's and Super Admin's switch; open until one of them closes it. */
   async function isSwitchedOn(db: Prisma.TransactionClient = prisma) {
@@ -205,9 +214,21 @@ export function createSignupService(
         );
     },
 
-    /** What the form offers. Empty while sign-up is off. */
-    async options() {
-      const enabled = available && (await isSwitchedOn());
+    hodLink,
+
+    async createHodLink(actorUserId: string, ip?: string) {
+      requireEnabled(available);
+      return hodLink.create(actorUserId, ip);
+    },
+
+    /**
+     * What the form offers. Empty while sign-up is off. The HOD link works even
+     * when the public page is closed.
+     */
+    async options(hodToken?: string) {
+      if (hodToken) await hodLink.requireValid(hodToken);
+      const enabled =
+        available && (Boolean(hodToken) || (await isSwitchedOn()));
       if (!enabled) return { enabled, departments: [], designations: [] };
       const [departments, designations] = await Promise.all([
         prisma.department.findMany({
@@ -251,7 +272,10 @@ export function createSignupService(
 
     /** Saves the details and emails a code. Sending it again starts over. */
     async request(input: SignupInput, ip: string) {
-      requireEnabled(available && (await isSwitchedOn()));
+      requireEnabled(
+        available && (Boolean(input.hodToken) || (await isSwitchedOn())),
+      );
+      if (input.hodToken) await hodLink.requireValid(input.hodToken);
       const now = new Date();
       // Committed on its own, so failed attempts count too.
       await prisma.$transaction(
@@ -318,6 +342,7 @@ export function createSignupService(
             departmentId: input.departmentId,
             designationId: input.designationId,
             passwordHash,
+            forHod: Boolean(input.hodToken),
             otpHash: otpDigest(id, code, secret),
             otpExpiresAt: new Date(+now + CODE_TTL_MS),
           },
@@ -395,7 +420,7 @@ export function createSignupService(
         if (!attempt.count) return 'WRONG_CODE' as const;
         const row = await tx.accountRequest.findUniqueOrThrow({
           where: { id },
-          select: { email: true, otpHash: true },
+          select: { email: true, otpHash: true, forHod: true },
         });
         if (row.otpHash !== otpDigest(id, code, secret))
           return 'WRONG_CODE' as const;
@@ -409,9 +434,10 @@ export function createSignupService(
         });
         if (login) {
           await tx.accountRequest.delete({ where: { id } });
-          return login.status === 'ACTIVE'
-            ? ('HAS_LOGIN' as const)
-            : ('LOGIN_OFF' as const);
+          if (login.status !== 'ACTIVE') return 'LOGIN_OFF' as const;
+          return row.forHod
+            ? ('HOD_HAS_LOGIN' as const)
+            : ('HAS_LOGIN' as const);
         }
         // A newer request replaces one still waiting.
         await tx.accountRequest.deleteMany({
@@ -437,6 +463,10 @@ export function createSignupService(
         throw conflict(
           'You already have an account. Sign in with your employee ID, or use “Forgot password?”.',
         );
+      if (result === 'HOD_HAS_LOGIN')
+        throw conflict(
+          'You already have an account. Ask the Super Admin to change its role to HOD.',
+        );
       if (result === 'LOGIN_OFF')
         throw conflict(
           'Your account is turned off. Contact the college office.',
@@ -452,12 +482,12 @@ export function createSignupService(
           });
     },
 
-    /** Confirmed requests, oldest first, with any matching staff record. */
+    /** Confirmed requests, HODs first, then oldest first, with any matching staff record. */
     async list() {
       const requests = await prisma.accountRequest.findMany({
         where: { verifiedAt: { not: null } },
         select: requestSelect,
-        orderBy: { verifiedAt: 'asc' },
+        orderBy: [{ forHod: 'desc' }, { verifiedAt: 'asc' }],
       });
       const employees = await prisma.employee.findMany({
         where: { email: { in: requests.map((request) => request.email) } },
@@ -502,19 +532,27 @@ export function createSignupService(
       actorUserId: string,
       id: string,
       input: ApproveInput | undefined,
+      { asHod, ...seen }: HodDecision = {},
       ip?: string,
     ) {
       const employee = await prisma
         .$transaction(async (tx) => {
           const request = await tx.accountRequest.findFirst({
             where: { id, verifiedAt: { not: null } },
-            select: { email: true, passwordHash: true },
+            select: { email: true, passwordHash: true, forHod: true },
           });
           // Deleting first makes sure only one decision goes through.
           const { count } = await tx.accountRequest.deleteMany({
             where: { id, verifiedAt: { not: null } },
           });
           if (!request || !count) throw gone();
+          // An old copy of the page would quietly make an HOD ordinary staff.
+          if (request.forHod !== (asHod !== undefined))
+            throw invalid(
+              request.forHod
+                ? 'This person used the HOD link. Open Account requests on the website, refresh the page, and choose whether to make them HOD.'
+                : 'Only someone who used the HOD link can be approved as HOD here.',
+            );
 
           const existing = await tx.employee.findUnique({
             where: { email: request.email },
@@ -542,8 +580,9 @@ export function createSignupService(
 
           const role = await tx.role.findUniqueOrThrow({
             where: {
-              name:
-                person.designation.category === 'TEACHING'
+              name: asHod
+                ? 'HOD'
+                : person.designation.category === 'TEACHING'
                   ? 'Faculty'
                   : 'Non-Teaching Staff',
             },
@@ -557,6 +596,7 @@ export function createSignupService(
               employeeId: person.id,
             },
           });
+          if (asHod) await makeHead(tx, person, seen, actorUserId, ip);
           await writeAudit(tx, {
             actorUserId,
             action: 'account_request.approve',
@@ -588,7 +628,12 @@ export function createSignupService(
       const request = await prisma.$transaction(async (tx) => {
         const row = await tx.accountRequest.findFirst({
           where: { id, verifiedAt: { not: null } },
-          select: { email: true, firstName: true, lastName: true },
+          select: {
+            email: true,
+            firstName: true,
+            lastName: true,
+            forHod: true,
+          },
         });
         const { count } = await tx.accountRequest.deleteMany({
           where: { id, verifiedAt: { not: null } },
@@ -608,8 +653,11 @@ export function createSignupService(
       tell(
         request.email,
         'Your account request was not approved',
-        `Reason: ${reason} You can send a new request, or contact the college office.`,
-        '/create-account',
+        // The ordinary page would lose the HOD request.
+        request.forHod
+          ? `Reason: ${reason} To send a new request, open the HOD link again, or ask the Super Admin for a new one.`
+          : `Reason: ${reason} You can send a new request, or contact the college office.`,
+        request.forHod ? undefined : '/create-account',
       );
     },
   };

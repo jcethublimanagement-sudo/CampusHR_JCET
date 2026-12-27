@@ -22,6 +22,8 @@ const PUBLIC = [
   'POST /api/v1/auth/password-reset/request',
   'POST /api/v1/auth/password-reset/confirm',
   'GET /api/v1/auth/signup/options',
+  // Needs the token from the HOD link; answers only with the form's choices.
+  'POST /api/v1/auth/signup/hod-options',
   'POST /api/v1/auth/signup/request',
   'POST /api/v1/auth/signup/verify',
   'POST /api/v1/auth/login',

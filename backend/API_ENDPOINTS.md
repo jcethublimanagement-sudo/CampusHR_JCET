@@ -592,6 +592,17 @@ note? }`. 403 for the requester and the colleague; the Principal decides then.
   `PUT /account-requests/signup` `{ open }`: the page's on/off switch, for the same
   two. `available` is false when the server cannot send codes. Someone who already
   has a code can still finish after the page is closed.
+- `GET /account-requests/hod-link` → `{ token, expiresAt }` or `null`, `POST` makes
+  a new one for seven days (the old one stops) and `DELETE` turns it off, for the
+  same two. The page is `/create-account#hod=<token>`, and works while the public
+  page is closed.
+- `POST /auth/signup/hod-options` `{ token }` → same as `options`, or 410
+  `HOD_LINK_EXPIRED`. `POST /auth/signup/request` then takes `hodToken`, which marks
+  the request `forHod`.
+- Approving a `forHod` request must also send `asHod`. `true` gives the HOD role and
+  makes them head of the department, which is sent as `hodDepartmentId`. If it
+  already has a head, send that person's id as `replacesHodId`. When either no
+  longer matches, the answer is 409 `HOD_CHANGED`.
 
 ## Academic calendar
 

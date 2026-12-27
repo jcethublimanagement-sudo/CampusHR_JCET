@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -72,10 +72,18 @@ const errorText = (error: unknown) =>
     : 'Something went wrong. Try again.';
 
 export default function CreateAccountPage() {
+  const { hash } = useLocation();
+  // Present, even if cut short, when they opened the link sent to HODs.
+  const hodToken = new URLSearchParams(hash.slice(1)).get('hod') ?? undefined;
+  const isHod = hodToken !== undefined;
   const options = useQuery({
-    queryKey: ['signup', 'options'],
-    queryFn: signupOptions,
+    queryKey: ['signup', 'options', hodToken],
+    queryFn: () => signupOptions(hodToken),
   });
+  const linkRefused =
+    isHod &&
+    options.error instanceof ApiError &&
+    [400, 410].includes(options.error.status);
   const [sent, setSent] = useState<{
     details: SignupInput;
     requestId: string;
@@ -119,6 +127,13 @@ export default function CreateAccountPage() {
                 <Skeleton key={index} className="h-11 w-full" />
               ))}
             </div>
+          ) : options.isLoadingError && linkRefused ? (
+            <Notice title="This HOD link doesn’t work">
+              <p>
+                It has expired, was turned off, or was not copied fully. Ask the
+                Super Admin for a new one.
+              </p>
+            </Notice>
           ) : options.isLoadingError ? (
             <Notice title="Couldn’t load the form">
               <p>{errorText(options.error)}</p>
@@ -141,6 +156,7 @@ export default function CreateAccountPage() {
               <div hidden={step !== 'details'}>
                 <DetailsForm
                   options={options.data}
+                  hodToken={hodToken}
                   onSent={(next) => {
                     setSent(next);
                     setStep('code');
@@ -215,9 +231,11 @@ type Sent = { details: SignupInput; requestId: string; resendAfter: number };
 
 function DetailsForm({
   options,
+  hodToken,
   onSent,
 }: {
   options: Awaited<ReturnType<typeof signupOptions>>;
+  hodToken?: string;
   onSent: (sent: Sent) => void;
 }) {
   const [showPassword, setShowPassword] = useState(false);
@@ -247,6 +265,7 @@ function DetailsForm({
       email: values.email.toLowerCase(),
       departmentId: Number(values.departmentId),
       designationId: Number(values.designationId),
+      hodToken,
     };
     try {
       onSent({ details, ...(await requestSignup(details)) });
@@ -271,11 +290,12 @@ function DetailsForm({
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold text-primary">
-          Create your account
+          {hodToken ? 'Create your HOD account' : 'Create your account'}
         </h1>
         <p className="text-base text-muted-foreground">
-          For JCET faculty and staff. HODs and the Principal get their account
-          from the Super Admin.
+          {hodToken
+            ? 'For JCET heads of department. Choose the department you head. The Super Admin checks your details before giving you HOD access.'
+            : 'For JCET faculty and staff. HODs need the link from the Super Admin, and the Principal gets an account from them.'}
         </p>
       </header>
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">

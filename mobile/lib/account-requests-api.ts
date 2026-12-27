@@ -8,6 +8,8 @@ const accountRequestSchema = z.object({
   lastName: z.string(),
   email: z.string(),
   phone: z.string(),
+  /** Came through the HOD link, so it is approved on the website. */
+  forHod: z.boolean().default(false),
   verifiedAt: z.string(),
   department: z.object({ id: z.number(), code: z.string(), name: z.string() }),
   designation: z.object({ id: z.number(), name: z.string() }),

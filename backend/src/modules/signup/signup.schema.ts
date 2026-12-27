@@ -4,6 +4,11 @@ import { employeeCreateSchema } from '../employees/employee.schema.js';
 
 const { shape } = employeeCreateSchema;
 
+const hodToken = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/, 'This link is not complete.');
+export const hodLinkSchema = z.object({ token: hodToken }).strict();
+
 export const signupSchema = z
   .object({
     firstName: shape.firstName,
@@ -16,6 +21,8 @@ export const signupSchema = z
     departmentId: shape.departmentId,
     designationId: shape.designationId,
     password: newPasswordSchema,
+    // From the HOD link. Left out on the ordinary page.
+    hodToken: hodToken.optional(),
   })
   .strict();
 export type SignupInput = z.infer<typeof signupSchema>;
@@ -43,6 +50,17 @@ export const approveSchema = z
   })
   .strict();
 export type ApproveInput = z.infer<typeof approveSchema>;
+
+// How to approve a request that came through the HOD link.
+export const hodDecisionSchema = z
+  .object({
+    asHod: z.boolean().optional(),
+    // The department and head the approver saw.
+    hodDepartmentId: shape.departmentId.optional(),
+    replacesHodId: z.uuid().nullish(),
+  })
+  .strict();
+export type HodDecision = z.infer<typeof hodDecisionSchema>;
 
 export const switchSchema = z.object({ open: z.boolean() }).strict();
 
