@@ -3,9 +3,29 @@
  * Authentication is the HMAC signature, never a secret in the URL.
  * Script Properties: CAMPUSHR_MAIL_SECRET (32+ characters), optional
  * CAMPUSHR_DAILY_LIMIT (default 80), CAMPUSHR_ALLOWED_DOMAIN (one exact domain).
- * This sends email only. OTP generation/verification and password updates belong
- * in the CampusHR backend, not in this public web app or a spreadsheet.
+ * This sends email only: password reset codes, sign-up codes, and the decision
+ * on a sign-up. OTP generation/verification and password updates belong in the
+ * CampusHR backend, not in this public web app or a spreadsheet.
  */
+var CODE_EMAILS = {
+  'password-reset': {
+    subject: 'Your CampusHR password reset code',
+    intro: 'Your CampusHR password reset code is:',
+    ignore: 'If you did not request a password reset, you can ignore this email.',
+  },
+  'signup-code': {
+    subject: 'Your CampusHR account code',
+    intro: 'Your code to create a CampusHR account is:',
+    ignore: 'If you did not ask for an account, you can ignore this email.',
+  },
+};
+// The only subjects a 'signup-decision' email can have.
+var DECISION_SUBJECTS = [
+  'Your account is approved',
+  'Your account request was not approved',
+];
+var SIGNATURE = '\n\nCampusHR\nJain College of Engineering & Technology, Hubballi';
+
 function doGet() {
   return jsonOutput_({ ok: true, service: 'CampusHR OTP mail relay' });
 }
@@ -45,14 +65,11 @@ function doPost(event) {
     var message = JSON.parse(envelope.payload);
     var now = Date.now();
     if (
-      message.action !== 'password-reset' ||
       typeof message.requestId !== 'string' ||
       !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
         message.requestId,
       ) ||
       !validEmail_(message.to) ||
-      typeof message.otp !== 'string' ||
-      !/^\d{6}$/.test(message.otp) ||
       !Number.isSafeInteger(message.issuedAt) ||
       Math.abs(now - message.issuedAt) > 120000 ||
       !Number.isSafeInteger(message.expiresAt) ||
@@ -61,6 +78,8 @@ function doPost(event) {
     ) {
       return jsonOutput_({ ok: false, error: 'INVALID_REQUEST' });
     }
+    var email = emailFor_(message);
+    if (!email) return jsonOutput_({ ok: false, error: 'INVALID_REQUEST' });
     var domain = properties.getProperty('CAMPUSHR_ALLOWED_DOMAIN');
     if (
       domain &&
@@ -73,7 +92,8 @@ function doPost(event) {
       return jsonOutput_({ ok: false, error: 'NOT_CONFIGURED' });
     }
     var lock = LockService.getScriptLock();
-    if (!lock.tryLock(1000)) return jsonOutput_({ ok: false, error: 'BUSY' });
+    // Several people can sign up at once; each send takes about a second.
+    if (!lock.tryLock(8000)) return jsonOutput_({ ok: false, error: 'BUSY' });
     try {
       var key = 'mail:' + message.requestId;
       var prior = properties.getProperty(key);
@@ -115,19 +135,9 @@ function doPost(event) {
       try {
         MailApp.sendEmail({
           to: message.to,
-          subject: 'Your CampusHR password reset code',
+          subject: email.subject,
           name: 'CampusHR · JCET',
-          body:
-            'Hello,\n\nYour CampusHR password reset code is:\n\n' +
-            message.otp +
-            '\n\nIt expires at ' +
-            Utilities.formatDate(
-              new Date(message.expiresAt),
-              'Asia/Kolkata',
-              'dd MMM yyyy, hh:mm a',
-            ) +
-            ' IST.\n\nEnter this code only in CampusHR. Do not share it.\n' +
-            'If you did not request a password reset, you can ignore this email.\n\nCampusHR\nJain College of Engineering & Technology, Hubballi',
+          body: email.body,
         });
         properties.setProperty(
           key,
@@ -145,6 +155,48 @@ function doPost(event) {
   } catch (_error) {
     return jsonOutput_({ ok: false, error: 'INVALID_REQUEST' });
   }
+}
+
+/** The subject and text for one request, or null when it is not allowed. */
+function emailFor_(message) {
+  if (message.action === 'signup-decision') {
+    if (
+      DECISION_SUBJECTS.indexOf(message.title) < 0 ||
+      typeof message.body !== 'string' ||
+      !message.body ||
+      message.body.length > 1000
+    )
+      return null;
+    return {
+      subject: message.title,
+      body: 'Hello,\n\n' + message.body + SIGNATURE,
+    };
+  }
+  if (
+    typeof message.action !== 'string' ||
+    !Object.prototype.hasOwnProperty.call(CODE_EMAILS, message.action) ||
+    typeof message.otp !== 'string' ||
+    !/^\d{6}$/.test(message.otp)
+  )
+    return null;
+  var copy = CODE_EMAILS[message.action];
+  return {
+    subject: copy.subject,
+    body:
+      'Hello,\n\n' +
+      copy.intro +
+      '\n\n' +
+      message.otp +
+      '\n\nIt expires at ' +
+      Utilities.formatDate(
+        new Date(message.expiresAt),
+        'Asia/Kolkata',
+        'dd MMM yyyy, hh:mm a',
+      ) +
+      ' IST.\n\nEnter this code only in CampusHR. Do not share it.\n' +
+      copy.ignore +
+      SIGNATURE,
+  };
 }
 
 /** Run once in the editor to authorize email sending. Does not send an email. */

@@ -56,6 +56,10 @@ The POST envelope is:
 }
 ```
 
+Sign-up uses the same envelope: `action: "signup-code"` with `otp`, and
+`action: "signup-decision"` with `title` (one of two fixed subjects) and `body` (up to
+1,000 characters) instead of `otp`. Resend is used instead once `RESEND_API_KEY` is set.
+
 Payload fields: `action: "password-reset"`, `requestId` (UUID v4), `to` (registered
 account email), `otp` (six-character digit string), `issuedAt` (Unix milliseconds),
 `expiresAt` (Unix milliseconds, no more than ten minutes after issuance).
@@ -131,7 +135,7 @@ See [Google quotas](https://developers.google.com/apps-script/guides/services/qu
 node --test integrations/google-apps-script/relay.test.mjs
 ```
 
-Six local mocked tests cover signature validation, nonce binding/retries, expiry,
+Seven local mocked tests cover signature validation, nonce binding/retries, expiry,
 recipient validation, quota/domain policy, lock contention and ambiguous sending.
 Local database tests and a rendered website test cover incorrect codes, one-use
 consumption, concurrent attempts, password updates, session revocation and new-password

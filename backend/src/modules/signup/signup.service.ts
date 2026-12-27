@@ -14,12 +14,12 @@ import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { BCRYPT_COST } from '../auth/auth.service.js';
 import { otpDigest, resetKey } from '../auth/password-reset.crypto.js';
 import { reserve } from '../auth/password-reset.service.js';
-import type { EmailService } from '../email/email.service.js';
 import { nextEmployeeCode } from '../employees/employee.service.js';
 import { joinedEvent } from '../employees/service-history.js';
 import type { Notifier } from '../notifications/notifications.service.js';
 import { hasFullAccess } from '../auth/permissions.js';
 import { SUPER_ADMIN } from '../users/users.service.js';
+import type { SignupMailer } from './signup.mail.js';
 import type { ApproveInput, SignupInput } from './signup.schema.js';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -82,7 +82,7 @@ const employeeSelect = {
 export function createSignupService(
   prisma: PrismaClient,
   env: SignupSettings,
-  email: EmailService,
+  email: SignupMailer,
   notifier?: Notifier,
   // Keeps the mail send alive after the response (waitUntil on Vercel).
   defer: (work: Promise<unknown>) => void = (work) => void work,

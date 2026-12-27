@@ -19,10 +19,22 @@ export async function sendResendResetMail(
   }
 }
 
-export async function sendResetMail(
+interface RelayMail {
+  action: string;
+  requestId: string;
+  to: string;
+  issuedAt: number;
+  expiresAt: number;
+  otp?: string;
+  title?: string;
+  body?: string;
+}
+
+/** One signed email through the Google script (integrations/google-apps-script). */
+export async function sendRelayMail(
   url: string,
   secret: string,
-  mail: ResetMail,
+  mail: RelayMail,
 ) {
   try {
     const target = new URL(url);
@@ -74,6 +86,9 @@ export async function sendResetMail(
     )
       throw new Error();
   } catch {
-    throw new Error('Password-reset email delivery could not be confirmed.');
+    throw new Error('Email delivery through Google could not be confirmed.');
   }
 }
+
+export const sendResetMail = (url: string, secret: string, mail: ResetMail) =>
+  sendRelayMail(url, secret, mail);

@@ -1,5 +1,6 @@
 import { createPasswordResetService } from './modules/auth/password-reset.service.js';
 import { createPasswordResetRouter } from './modules/auth/password-reset.routes.js';
+import { createRelaySignupMailer } from './modules/signup/signup.mail.js';
 import { createSignupService } from './modules/signup/signup.service.js';
 import {
   createAccountRequestRouter,
@@ -256,7 +257,13 @@ export function createApp(
   const signup = createSignupService(
     prisma,
     env,
-    emailService,
+    emailService.isConfigured()
+      ? emailService
+      : createRelaySignupMailer(
+          env.PASSWORD_RESET_SCRIPT_URL,
+          env.PASSWORD_RESET_SCRIPT_SECRET,
+          env.CORS_ORIGIN,
+        ),
     notifications.notifier,
     defer,
   );

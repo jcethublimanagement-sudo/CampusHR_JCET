@@ -118,6 +118,33 @@ test('signed requests send a fixed-format email once; matching retries are idemp
   assert.equal(f.send({ to: 'other@example.edu' }).error, 'REQUEST_ID_REUSED');
 });
 
+test('sign-up codes and decisions have their own fixed emails', () => {
+  const f = fixture();
+  assert.equal(f.send({ action: 'signup-code' }).ok, true);
+  assert.equal(f.messages[0].subject, 'Your CampusHR account code');
+  assert.ok(f.messages[0].body.includes('034219'));
+  const decision = {
+    action: 'signup-decision',
+    requestId: '22222222-2222-4222-8222-222222222222',
+    otp: undefined,
+    title: 'Your account is approved',
+    body: 'Your employee ID is JCET-MBA-001.',
+  };
+  assert.equal(f.send(decision).ok, true);
+  assert.equal(f.messages[1].subject, 'Your account is approved');
+  assert.ok(f.messages[1].body.includes('JCET-MBA-001'));
+  for (const patch of [
+    { title: 'You have won a prize' },
+    { body: '' },
+    { body: 'x'.repeat(1001) },
+    { body: undefined },
+  ])
+    assert.equal(
+      fixture().send({ ...decision, ...patch }).error,
+      'INVALID_REQUEST',
+    );
+});
+
 test('missing secrets, bad signatures and tampered envelopes cannot send', () => {
   assert.equal(
     fixture({ properties: { CAMPUSHR_MAIL_SECRET: '' } }).send().error,
@@ -141,6 +168,8 @@ test('expired, stale, malformed and multiple-recipient requests are rejected', (
     { to: 'a@example.edu\nBcc: b@example.edu' },
     { requestId: 'not-a-uuid' },
     { action: 'arbitrary-email' },
+    { action: 'constructor' },
+    { action: 'signup-code', otp: '12345' },
   ]) {
     const f = fixture();
     assert.equal(f.send(patch).ok, false);
