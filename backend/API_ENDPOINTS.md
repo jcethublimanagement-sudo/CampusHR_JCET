@@ -2,6 +2,10 @@
 
 Base path: `/api/v1`. Every reply has `Cache-Control: no-store`.
 
+Any route may answer 429 `TOO_MANY_REQUESTS` with `Retry-After: 60` when one
+person or address sends too many requests in a minute (limits in
+[SECURITY.md](SECURITY.md)). This is not the 15-minute sign-in limit below.
+
 ## Auth
 
 Implemented: login, refresh, logout, me, change own password, reset by email and
@@ -11,7 +15,7 @@ Create account.
   college email or employee ID (case-insensitive) → `{ accessToken, expiresIn, user }`;
   sets the HttpOnly `campushr_refresh` cookie (path `/api/v1/auth`, 7 days).
   Errors: 400 `VALIDATION_ERROR`, 401 `INVALID_CREDENTIALS`, 429
-  `TOO_MANY_ATTEMPTS` (5 attempts per account and client, 100 per IP, per 15
+  `TOO_MANY_ATTEMPTS` (5 attempts per identifier and client, 100 per IP, per 15
   minutes).
 - `POST /auth/refresh` (cookie) → same body and a rotated cookie.
   Errors: 401 `SESSION_EXPIRED`; 409 `REFRESH_IN_PROGRESS` when the same token
@@ -175,8 +179,7 @@ Private. See `SECURITY.md`.
   `emergencyContactRelation`, `emergencyContactPhone`, `bloodGroup`, `orcidId`
   and `scopusId`; other fields answer 403. 409 `RECORD_CHANGED`, or `ARCHIVED`
   for an archived person at own scope. All scope can still save their details.
-- `POST /employees/personal-import` (both permissions at all scope, otherwise
-  403) `{ dryRun? (default true), rows }`, 1–300 rows of text cells keyed by
+- `POST /employees/personal-import` (both permissions at all scope, otherwise 403) `{ dryRun? (default true), rows }`, 1–300 rows of text cells keyed by
   `employeeCode` → `{ dryRun, totalRows, validOrSavedCount, errorCount,
 results }`. Capitals in the code don't matter, and archived staff are included.
   Blank cells change nothing. An unknown column refuses the whole
@@ -770,7 +773,7 @@ worker/provider errors do not roll back leave/substitution operations.
 All newly set passwords require at least 12 characters, one ASCII lowercase letter,
 one ASCII uppercase letter, one digit, and one punctuation character or symbol.
 Whitespace alone does not satisfy the symbol requirement. Maximum: 72 UTF-8 bytes
-(the bcrypt limit). The canonical implementation is `@campushr/password-policy`,
+(a limit kept from bcrypt). The canonical implementation is `@campushr/password-policy`,
 shared by API, website and mobile. It applies to email recovery, web/native own
 password changes, HR user creation/reset and administrator seeding. Existing
 passwords continue to be accepted by the unchanged sign-in contract.

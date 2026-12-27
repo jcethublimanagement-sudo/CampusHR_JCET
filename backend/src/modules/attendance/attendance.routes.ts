@@ -95,11 +95,13 @@ export function createAttendanceRouter(
           'Valid x-biometric-key header or HR Admin bearer token required.',
         );
       }
-      const tokenPayload = await auth.authenticateAccessToken(token);
+      const { user, ...tokenPayload } =
+        await auth.authenticateAccessToken(token);
       res.locals.auth = tokenPayload;
       res.locals.access = await auth.authorize(
         tokenPayload.userId,
         'attendance.record',
+        user,
       );
       next();
     } catch (err) {

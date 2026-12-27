@@ -1,8 +1,7 @@
 import 'dotenv/config';
-import bcrypt from 'bcrypt';
 import { z } from 'zod';
+import { hashPassword } from '../common/password-hash.js';
 import { newPasswordSchema } from '../modules/auth/auth.schema.js';
-import { BCRYPT_COST } from '../modules/auth/auth.service.js';
 import { createPrismaClient } from './prisma.js';
 import { seedReferenceData } from './reference-data.js';
 
@@ -113,7 +112,7 @@ try {
     await prisma.user.create({
       data: {
         email: env.SEED_ADMIN_EMAIL,
-        passwordHash: await bcrypt.hash(env.SEED_ADMIN_PASSWORD, BCRYPT_COST),
+        passwordHash: await hashPassword(env.SEED_ADMIN_PASSWORD),
         roleId: role.id,
       },
     });
@@ -122,7 +121,7 @@ try {
     );
   }
   if (env.SEED_DEMO_PASSWORD) {
-    const passwordHash = await bcrypt.hash(env.SEED_DEMO_PASSWORD, BCRYPT_COST);
+    const passwordHash = await hashPassword(env.SEED_DEMO_PASSWORD);
     for (const [
       email,
       roleName,

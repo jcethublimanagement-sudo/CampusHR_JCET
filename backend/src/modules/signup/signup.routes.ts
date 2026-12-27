@@ -54,8 +54,8 @@ export function createAccountRequestRouter(
   auth: AuthService,
   signup: SignupService,
 ) {
-  const fullAccessOnly: RequestHandler = async (_req, res, next) => {
-    await signup.requireFullAccess(res.locals.access.userId);
+  const fullAccessOnly: RequestHandler = (_req, res, next) => {
+    signup.requireFullAccess(res.locals.access.role);
     next();
   };
   return Router()

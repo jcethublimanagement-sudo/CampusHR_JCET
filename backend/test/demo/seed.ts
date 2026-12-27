@@ -1,7 +1,6 @@
-import bcrypt from 'bcrypt';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { hashPassword } from '../../src/common/password-hash.js';
 import { seedReferenceData } from '../../src/database/reference-data.js';
-import { BCRYPT_COST } from '../../src/modules/auth/auth.service.js';
 import type { RoleName } from '../../src/modules/auth/permissions.js';
 
 // Local-only accounts; this module is used by the loopback demo launcher.
@@ -108,7 +107,7 @@ export async function seedDemo(prisma: PrismaClient) {
         email: account.email,
         employeeId: employee.id,
         roleId: role.id,
-        passwordHash: await bcrypt.hash(demoPassword, BCRYPT_COST),
+        passwordHash: await hashPassword(demoPassword),
       },
     });
     people.push({

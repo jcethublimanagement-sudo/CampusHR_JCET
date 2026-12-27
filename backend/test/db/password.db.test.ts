@@ -1,6 +1,9 @@
 // Runs only through `npm run test:db` (see test/db/run.ts).
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import bcrypt from 'bcrypt';
+import { createPrismaAuthRepository } from '../../src/modules/auth/auth.repository.js';
+import { SIGN_IN_WINDOW_MS } from '../../src/modules/auth/auth.service.js';
 import { password, startTestApp } from './helpers.js';
 
 describe('own password change (PostgreSQL)', () => {
@@ -51,6 +54,55 @@ describe('own password change (PostgreSQL)', () => {
       .id;
   });
   after(() => t.stop());
+
+  test('an old bcrypt login is upgraded, and stays signed in', async () => {
+    const stored = async () =>
+      t.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { passwordHash: true, authVersion: true },
+      });
+    const old = await bcrypt.hash(password, 4);
+    await t.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash: old },
+    });
+    const { authVersion } = await stored();
+    const first = await signIn(password);
+    assert.equal(first.status, 200);
+    const upgraded = await stored();
+    assert.match(upgraded.passwordHash, /^\$argon2id\$/);
+    assert.equal(upgraded.authVersion, authVersion);
+    assert.equal((await refresh(first.cookie)).status, 200);
+    assert.equal((await signIn(password)).status, 200);
+    assert.deepEqual(await stored(), upgraded);
+  });
+
+  test('tries are counted in the database and forgotten later', async () => {
+    const repo = createPrismaAuthRepository(t.prisma);
+    const count = (at: Date) =>
+      repo.countSignInAttempt('k', at, SIGN_IN_WINDOW_MS);
+    const at = new Date();
+    const together = await Promise.all([1, 2, 3, 4, 5, 6].map(() => count(at)));
+    assert.deepEqual(
+      together.sort(),
+      [1, 2, 3, 4, 5, 6],
+      'tries at the same moment each get their own number',
+    );
+    assert.equal(await count(new Date(+at + SIGN_IN_WINDOW_MS)), 1);
+    await repo.clearSignInAttempts('k');
+    assert.equal(await count(at), 1);
+  });
+
+  test('a password change reopens sign-in after five wrong ones', async () => {
+    for (let i = 0; i < 5; i += 1)
+      assert.equal((await signIn('wrong')).status, 401);
+    assert.equal((await signIn(password)).status, 429);
+    await t.prisma.user.update({
+      where: { id: userId },
+      data: { authVersion: { increment: 1 } },
+    });
+    assert.equal((await signIn(password)).status, 200);
+  });
 
   test('the current password is checked and the new one validated', async () => {
     const here = await signIn(password);

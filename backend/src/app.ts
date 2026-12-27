@@ -20,6 +20,7 @@ import helmet from 'helmet';
 import type { Env } from './config/env.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { errorHandler } from './middleware/error.js';
+import { limitRequests } from './middleware/rate-limit.js';
 import type { AuthRepository } from './modules/auth/auth.repository.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createAuthService } from './modules/auth/auth.service.js';
@@ -166,12 +167,15 @@ export function createApp(
     prisma,
     webDir = WEB_DIST,
     defer,
+    limits,
   }: {
     authRepository: AuthRepository;
     prisma: PrismaClient;
     webDir?: string;
     /** Keeps background work alive past the response (waitUntil on Vercel). */
     defer?: (work: Promise<unknown>) => void;
+    /** Requests a minute; tests set their own. */
+    limits?: Parameters<typeof limitRequests>[1];
   },
 ) {
   const emailService = createEmailService(
@@ -208,6 +212,10 @@ export function createApp(
       credentials: true,
     }),
   );
+  // Before the body is read, so a flood costs as little as possible.
+  app.use('/api/v1', limitRequests(auth, limits));
+  // On their own, so nothing on the campus network can use up their share.
+  app.use('/iclock', limitRequests(auth, limits));
   app.use(express.json({ limit: '1mb' }));
   // Staff data must not stay on a shared computer's disk after sign-out.
   app.use('/api/v1', (_req, res, next) => {

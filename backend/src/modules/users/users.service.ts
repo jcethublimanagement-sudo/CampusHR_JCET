@@ -1,6 +1,6 @@
-import bcrypt from 'bcrypt';
+import { hashPassword } from '../../common/password-hash.js';
 import { HttpError } from '../../common/http-error.js';
-import { BCRYPT_COST, type Access } from '../auth/auth.service.js';
+import { type Access } from '../auth/auth.service.js';
 import { hasFullAccess } from '../auth/permissions.js';
 import type { PasswordNotice } from '../email/password-notice.js';
 import type { UserRepository } from './users.repository.js';
@@ -77,7 +77,7 @@ export function createUserService(
       return repo.create(
         {
           email: employee.email,
-          passwordHash: await bcrypt.hash(input.password, BCRYPT_COST),
+          passwordHash: await hashPassword(input.password),
           roleId: role.id,
           employeeId: input.employeeId,
         },
@@ -123,7 +123,7 @@ export function createUserService(
           ...(role ? { roleId: role.id } : {}),
           ...(input.status ? { status: input.status } : {}),
           ...(input.password
-            ? { passwordHash: await bcrypt.hash(input.password, BCRYPT_COST) }
+            ? { passwordHash: await hashPassword(input.password) }
             : {}),
         },
         {

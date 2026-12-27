@@ -1,7 +1,12 @@
-import { createHash, randomBytes } from 'node:crypto';
-import bcrypt from 'bcrypt';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { HttpError } from '../../common/http-error.js';
+import {
+  hashPassword,
+  needsRehash,
+  verifyLogin,
+  verifyPassword,
+} from '../../common/password-hash.js';
 import type { PasswordNotice } from '../email/password-notice.js';
 import type { AuthRepository, AuthUser } from './auth.repository.js';
 import { widestScope, type Scope } from './permissions.js';
@@ -12,10 +17,9 @@ export const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const REUSE_GRACE_MS = 10_000;
 const JWT_OPTIONS = { issuer: 'campushr-api', audience: 'campushr' } as const;
 
-export const BCRYPT_COST = 12;
-// Compared against when the email is unknown, so response time does not reveal
-// which emails have accounts.
-let timingGuardHash: Promise<string> | undefined;
+/** Wrong passwords allowed for one email or employee ID from one address. */
+export const SIGN_IN_ATTEMPTS = 5;
+export const SIGN_IN_WINDOW_MS = 15 * 60 * 1000;
 
 export interface ClientMeta {
   userAgent?: string;
@@ -64,6 +68,12 @@ const invalidCredentials = () =>
     401,
     'INVALID_CREDENTIALS',
     'Incorrect employee ID, email or password.',
+  );
+export const tooManySignIns = () =>
+  new HttpError(
+    429,
+    'TOO_MANY_ATTEMPTS',
+    'Too many sign-in attempts. Try again in 15 minutes.',
   );
 const invalidSession = () =>
   new HttpError(
@@ -146,17 +156,47 @@ export function createAuthService(
       meta: ClientMeta,
       remember = false,
     ) {
-      const user = await repo.findUserByIdentifier(identifier);
-      timingGuardHash ??= bcrypt.hash('campushr-timing-guard', BCRYPT_COST);
-      const matches = await bcrypt.compare(
-        password,
-        user?.passwordHash ?? (await timingGuardHash),
+      const found = await repo.findLogin(identifier);
+      // A new login or password changes this, so the count starts afresh with it.
+      const version = found ? (found.authVersion ?? 0) : 'none';
+      const attemptKey = createHmac('sha256', accessSecret)
+        .update(`sign-in\n${meta.ip ?? 'unknown'}\n${identifier}\n${version}`)
+        .digest('hex');
+      // Counted in the database and before the password is checked, so neither
+      // several server instances nor guesses sent together get extra tries.
+      const attempts = await repo.countSignInAttempt(
+        attemptKey,
+        now(),
+        SIGN_IN_WINDOW_MS,
       );
+      if (attempts > SIGN_IN_ATTEMPTS) throw tooManySignIns();
       // Deactivated accounts get the same answer as wrong passwords.
-      if (!user || !matches || user.status !== 'ACTIVE') {
+      const login = found?.status === 'ACTIVE' ? found : null;
+      if (!(await verifyLogin(password, login?.passwordHash)) || !login)
         throw invalidCredentials();
+      if (needsRehash(password, login.passwordHash)) {
+        // The person is already in; a failure here only waits for next time.
+        try {
+          await repo.upgradePasswordHash(
+            login.id,
+            login.passwordHash,
+            await hashPassword(password),
+          );
+        } catch (error) {
+          console.error('Could not save the stronger password hash', error);
+        }
       }
-      await repo.recordLogin(user.id, now());
+      const [user] = await Promise.all([
+        repo.findUserById(login.id),
+        repo.clearSignInAttempts(attemptKey),
+        repo.recordLogin(login.id, now()),
+      ]);
+      // Deactivated, or given a new password, since it was checked.
+      if (
+        user?.status !== 'ACTIVE' ||
+        (user.authVersion ?? 0) !== (login.authVersion ?? 0)
+      )
+        throw invalidCredentials();
       return issue(user, meta, remember);
     },
 
@@ -194,9 +234,14 @@ export function createAuthService(
      * Checks `permission` (`resource.action`) against the database, so a
      * deactivated user or a changed role takes effect immediately.
      * Returns the widest granted scope and the user's employee context.
+     * `loaded` is the user this same request has already read.
      */
-    async authorize(userId: string, permission: string): Promise<Access> {
-      const user = await repo.findUserById(userId);
+    async authorize(
+      userId: string,
+      permission: string,
+      loaded?: AuthUser,
+    ): Promise<Access> {
+      const user = loaded ?? (await repo.findUserById(userId));
       if (!user || user.status !== 'ACTIVE') throw invalidSession();
       const scope = widestScope(user.permissions, permission);
       if (!scope) {
@@ -229,7 +274,7 @@ export function createAuthService(
       const user = await repo.findUserById(userId);
       const hash = await repo.findPasswordHash(userId);
       if (!user || user.status !== 'ACTIVE' || !hash) throw invalidSession();
-      if (!(await bcrypt.compare(currentPassword, hash))) {
+      if (!(await verifyPassword(currentPassword, hash))) {
         throw new HttpError(
           400,
           'WRONG_PASSWORD',
@@ -248,7 +293,7 @@ export function createAuthService(
         : null;
       await repo.changePassword(
         userId,
-        await bcrypt.hash(newPassword, BCRYPT_COST),
+        await hashPassword(newPassword),
         session?.userId === userId &&
           !session.revokedAt &&
           session.expiresAt > now()
@@ -266,7 +311,9 @@ export function createAuthService(
       return toPublic(user);
     },
 
-    async authenticateAccessToken(token: string): Promise<AccessClaims> {
+    async authenticateAccessToken(
+      token: string,
+    ): Promise<AccessClaims & { user: AuthUser }> {
       const access = this.verifyAccessToken(token);
       const claims = jwt.decode(token) as jwt.JwtPayload;
       const version = claims.version ?? 0;
@@ -278,7 +325,7 @@ export function createAuthService(
         (user.authVersion ?? 0) !== version
       )
         throw invalidSession();
-      return access;
+      return { ...access, user };
     },
 
     verifyAccessToken(token: string): AccessClaims {

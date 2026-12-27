@@ -1,13 +1,12 @@
 // Staff ask for their own login: they confirm their email with a code, then the
 // Principal or a Super Admin approves. Approval creates the employee record and the login
 // together, always with an ordinary staff role.
+import { hashPassword } from '../../common/password-hash.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import { campusDay } from '../../common/campus-time.js';
-import bcrypt from 'bcrypt';
 import { writeAudit } from '../../common/audit.js';
 import { HttpError } from '../../common/http-error.js';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
-import { BCRYPT_COST } from '../auth/auth.service.js';
 import { otpDigest, resetKey } from '../auth/password-reset.crypto.js';
 import { reserve } from '../auth/password-reset.service.js';
 import { nextEmployeeCode } from '../employees/employee.service.js';
@@ -181,12 +180,8 @@ export function createSignupService(
   }
 
   return {
-    async requireFullAccess(userId: string) {
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { role: { select: { name: true } } },
-      });
-      if (!hasFullAccess(user?.role.name))
+    requireFullAccess(role: string | undefined) {
+      if (!hasFullAccess(role))
         throw new HttpError(
           403,
           'FORBIDDEN',
@@ -264,7 +259,7 @@ export function createSignupService(
 
       const id = randomUUID();
       const code = randomInt(1000000).toString().padStart(6, '0');
-      const passwordHash = await bcrypt.hash(input.password, BCRYPT_COST);
+      const passwordHash = await hashPassword(input.password);
       await prisma.$transaction(async (tx) => {
         await reserve(
           tx,

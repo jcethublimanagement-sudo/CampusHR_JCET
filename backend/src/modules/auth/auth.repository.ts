@@ -25,6 +25,14 @@ export interface AuthUser {
   name?: string;
 }
 
+/** What it takes to check a password, and nothing more. */
+export interface Login {
+  id: string;
+  status: AuthUser['status'];
+  authVersion?: number;
+  passwordHash: string;
+}
+
 export interface AuthSession {
   id: string;
   userId: string;
@@ -46,9 +54,7 @@ export interface NewSession {
 // The service depends on this shape; tests supply an in-memory version.
 export interface AuthRepository {
   /** Finds by email (contains "@") or by employee ID. */
-  findUserByIdentifier(
-    identifier: string,
-  ): Promise<(AuthUser & { passwordHash: string }) | null>;
+  findLogin(identifier: string): Promise<Login | null>;
   findUserById(id: string): Promise<AuthUser | null>;
   recordLogin(userId: string, at: Date): Promise<void>;
   createSession(session: NewSession, replacesSessionId?: string): Promise<void>;
@@ -61,6 +67,15 @@ export interface AuthRepository {
   revokeAllSessions(userId: string, at: Date): Promise<void>;
   /** The stored hash, to check the current password. */
   findPasswordHash(userId: string): Promise<string | null>;
+  /** Counts one more try under `key`; answers how many this window has had. */
+  countSignInAttempt(key: string, at: Date, windowMs: number): Promise<number>;
+  clearSignInAttempts(key: string): Promise<void>;
+  /** Same password, stronger hash: nobody is signed out. */
+  upgradePasswordHash(
+    userId: string,
+    oldHash: string,
+    newHash: string,
+  ): Promise<void>;
   /**
    * Saves a new password hash and ends every other session of the user;
    * `keepSessionId` (the one making the change) stays signed in.
@@ -128,18 +143,27 @@ const toAuthUser = <T extends SelectedUser>({ role, employee, ...rest }: T) => {
   };
 };
 
+// Shares the table that counts reset and sign-up attempts.
+const signInKey = (key: string) => `sign-in:${key}`;
+
 export function createPrismaAuthRepository(
   prisma: PrismaClient,
 ): AuthRepository {
   return {
-    async findUserByIdentifier(identifier) {
-      const user = await prisma.user.findFirst({
+    findLogin(identifier) {
+      // One query with no relations, so finding someone takes no longer than
+      // finding nobody.
+      return prisma.user.findFirst({
         where: identifier.includes('@')
           ? { email: identifier.toLowerCase() }
           : { employee: { employeeCode: identifier.toUpperCase() } },
-        select: { ...userSelect(), passwordHash: true },
+        select: {
+          id: true,
+          status: true,
+          authVersion: true,
+          passwordHash: true,
+        },
       });
-      return user && toAuthUser(user);
     },
     async findUserById(id) {
       // A token for a non-UUID subject is unknown, not a database error.
@@ -230,6 +254,32 @@ export function createPrismaAuthRepository(
         select: { passwordHash: true },
       });
       return user?.passwordHash ?? null;
+    },
+    async countSignInAttempt(key, at, windowMs) {
+      const expired = new Date(at.getTime() - windowMs);
+      // One statement, so tries at the same moment each get their own number.
+      const [row] = await prisma.$queryRaw<{ count: number }[]>`
+        INSERT INTO password_reset_throttles (key, started_at, last_attempt, count)
+        VALUES (${signInKey(key)}, ${at}, ${at}, 1)
+        ON CONFLICT (key) DO UPDATE SET
+          count = CASE WHEN password_reset_throttles.started_at <= ${expired}
+            THEN 1 ELSE password_reset_throttles.count + 1 END,
+          started_at = CASE WHEN password_reset_throttles.started_at <= ${expired}
+            THEN ${at} ELSE password_reset_throttles.started_at END,
+          last_attempt = ${at}
+        RETURNING count`;
+      return row!.count;
+    },
+    async clearSignInAttempts(key) {
+      await prisma.passwordResetThrottle.deleteMany({
+        where: { key: signInKey(key) },
+      });
+    },
+    async upgradePasswordHash(userId, oldHash, newHash) {
+      await prisma.user.updateMany({
+        where: { id: userId, passwordHash: oldHash },
+        data: { passwordHash: newHash },
+      });
     },
     async changePassword(userId, passwordHash, keepSessionId, at, expected) {
       await prisma.$transaction(async (tx) => {
