@@ -294,7 +294,7 @@ export function EmployeeProfileDrawer({
               )}
             </Section>
             <Section title="Contact">
-              <Detail label="College email">
+              <Detail label="Email">
                 <a
                   className="underline-offset-4 hover:underline"
                   href={`mailto:${employee.email}`}

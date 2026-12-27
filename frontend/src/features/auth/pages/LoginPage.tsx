@@ -39,10 +39,7 @@ import { ApiError } from '@/services/api';
 import { useSession } from '../hooks/useSession';
 
 const loginSchema = z.object({
-  identifier: z
-    .string()
-    .trim()
-    .min(1, 'Enter your employee ID or college email.'),
+  identifier: z.string().trim().min(1, 'Enter your employee ID or email.'),
   password: z.string().min(1, 'Enter your password.'),
   remember: z.boolean(),
 });
@@ -121,14 +118,14 @@ export default function LoginPage() {
             <FieldGroup>
               <Field data-invalid={Boolean(errors.identifier)}>
                 <FieldLabel htmlFor="identifier">
-                  Employee ID or college email
+                  Employee ID or email
                 </FieldLabel>
                 <Input
                   id="identifier"
                   autoComplete="username"
                   autoCapitalize="none"
                   spellCheck={false}
-                  placeholder="JCET-CSE-021 or name@jcethbl.edu.in"
+                  placeholder="JCET-CSE-021 or name@example.com"
                   aria-invalid={Boolean(errors.identifier)}
                   aria-describedby={
                     errors.identifier ? 'identifier-error' : undefined

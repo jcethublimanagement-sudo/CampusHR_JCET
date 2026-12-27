@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { passwordIsValid, passwordProblem } from '@campushr/password-policy';
 
 export const loginSchema = z.object({
-  // College email or employee ID (e.g. JCET-CSE-021); matching ignores case.
+  // Email or employee ID (e.g. JCET-CSE-021); matching ignores case.
   // Up then down, so look-alikes such as “ſ” cannot spell one ID several ways.
   identifier: z
     .string()
