@@ -2,7 +2,7 @@
  * CampusHR OTP mail relay. Deploy as the owner, with access set to Anyone.
  * Authentication is the HMAC signature, never a secret in the URL.
  * Script Properties: CAMPUSHR_MAIL_SECRET (32+ characters), optional
- * CAMPUSHR_DAILY_LIMIT (default 80), CAMPUSHR_ALLOWED_DOMAIN (one exact domain).
+ * CAMPUSHR_DAILY_LIMIT (default 100), CAMPUSHR_ALLOWED_DOMAIN (one exact domain).
  * This sends email only: password reset codes, sign-up codes, and the decision
  * on a sign-up. OTP generation/verification and password updates belong in the
  * CampusHR backend, not in this public web app or a spreadsheet.
@@ -87,7 +87,7 @@ function doPost(event) {
     ) {
       return jsonOutput_({ ok: false, error: 'RECIPIENT_NOT_ALLOWED' });
     }
-    var limit = Number(properties.getProperty('CAMPUSHR_DAILY_LIMIT') || '80');
+    var limit = Number(properties.getProperty('CAMPUSHR_DAILY_LIMIT') || '100');
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
       return jsonOutput_({ ok: false, error: 'NOT_CONFIGURED' });
     }

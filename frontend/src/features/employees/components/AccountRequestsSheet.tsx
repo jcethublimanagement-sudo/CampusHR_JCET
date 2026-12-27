@@ -184,7 +184,9 @@ function Review({
     mutationFn: (input?: ApprovalInput) =>
       approveAccountRequest(request.id, input),
     onSuccess: ({ employeeCode }) => {
-      toast.success(`${nameOf(request)} can now sign in as ${employeeCode}.`);
+      toast.success(
+        `${nameOf(request)} can now sign in as ${employeeCode}. Tell them, because no email is sent.`,
+      );
       onBack();
       void refresh();
     },

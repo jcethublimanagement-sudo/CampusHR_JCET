@@ -35,7 +35,8 @@ export const envSchema = z
       .int()
       .min(1)
       .max(1000)
-      .default(80),
+      // The most a normal Gmail account can send in a day.
+      .default(100),
     RESEND_API_KEY: z.string().min(1).optional(),
     RESEND_FROM: z
       .string()

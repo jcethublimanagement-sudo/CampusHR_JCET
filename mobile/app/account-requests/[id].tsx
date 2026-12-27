@@ -125,7 +125,7 @@ function Review({ request }: { request: AccountRequest }) {
                 joiningDate,
                 biometricPin,
               });
-              return `${name} can now sign in as ${employeeCode}. Tell them this ID too, in case the email does not arrive.`;
+              return `${name} can now sign in as ${employeeCode}. Tell them, because no email is sent.`;
             }),
         },
       ],
