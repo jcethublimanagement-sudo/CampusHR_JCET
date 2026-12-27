@@ -270,7 +270,8 @@ const stored = ({
 export const dayKey = (row: PersonDay) =>
   `${row.employeeId}:${row.date.toISOString().slice(0, 10)}`;
 
-// A big upload may hold the lock for a while, and a punch then waits for it.
+// A big upload may hold the lock for a while, and a punch then waits for it,
+// up to the time limit in database/prisma.ts.
 const LOCKED_CHANGE = { timeout: TRANSACTION_TIMEOUT_MS, maxWait: 10_000 };
 
 const toSettings = (row: {
