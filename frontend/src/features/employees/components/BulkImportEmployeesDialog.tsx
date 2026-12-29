@@ -345,10 +345,7 @@ export function BulkImportEmployeesDialog({
         </DialogHeader>
         {canFillDetails ? (
           <Tabs defaultValue="staff">
-            <TabsList
-              className="mb-2 group-data-horizontal/tabs:h-auto"
-              aria-label="What to import"
-            >
+            <TabsList className="mb-2" aria-label="What to import">
               <TabsTrigger value="staff">New staff</TabsTrigger>
               <TabsTrigger value="personal">Personal details</TabsTrigger>
             </TabsList>

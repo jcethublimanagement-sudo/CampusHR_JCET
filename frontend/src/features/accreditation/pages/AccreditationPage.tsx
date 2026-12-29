@@ -282,10 +282,7 @@ export default function AccreditationPage() {
       )}
       {hasAishe ? (
         <Tabs value={tab} onValueChange={setTab}>
-          <TabsList
-            className="mb-4 group-data-horizontal/tabs:h-auto"
-            aria-label="Accreditation reports"
-          >
+          <TabsList className="mb-4" aria-label="Accreditation reports">
             <TabsTrigger value="naac">NAAC / NBA</TabsTrigger>
             <TabsTrigger value="aishe">AISHE</TabsTrigger>
           </TabsList>
