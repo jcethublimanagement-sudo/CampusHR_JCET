@@ -29,6 +29,8 @@ const employeeSchema = z.object({
   contractEndDate: z.string().nullable().optional(),
   retirementDate: z.string().nullable().optional(),
   status: z.enum(['ACTIVE', 'ARCHIVED']),
+  /** Their login and personal details were deleted for good. */
+  accountDeleted: z.boolean().default(false),
   qualification: z.string().nullable(),
   specialization: z.string().nullable(),
   experienceYears: z.number().nullable(),
@@ -149,6 +151,13 @@ export async function updateEmployee(
 export async function archiveEmployee(id: string) {
   return oneSchema.parse(
     await apiRequest(`/employees/${id}`, { method: 'DELETE' }),
+  ).data;
+}
+
+/** Deletes the login and personal details of someone who left, for good. */
+export async function deleteAccount(id: string) {
+  return oneSchema.parse(
+    await apiRequest(`/employees/${id}/delete-account`, { method: 'POST' }),
   ).data;
 }
 

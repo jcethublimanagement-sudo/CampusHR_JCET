@@ -12,40 +12,44 @@ test('compareSemver orders 3-part versions numerically', () => {
   assert.equal(compareSemver('2.0.0', '1.9.9'), 1);
 });
 
-test('evaluateMobileVersionPolicy flags outdated APKs and strips unsafe download URLs', () => {
+test('evaluateMobileVersionPolicy flags outdated apps and links only to Google Play', () => {
   assert.deepEqual(
     evaluateMobileVersionPolicy('0.1.0', {
       minMobileVersion: '1.0.0',
-      downloadUrl: 'https://campushr-jcet.vercel.app/campushr.apk',
+      downloadUrl:
+        'https://play.google.com/store/apps/details?id=in.jcet.campushr',
     }),
     {
       outdated: true,
       minMobileVersion: '1.0.0',
-      downloadUrl: 'https://campushr-jcet.vercel.app/campushr.apk',
+      downloadUrl:
+        'https://play.google.com/store/apps/details?id=in.jcet.campushr',
     },
   );
   assert.deepEqual(
     evaluateMobileVersionPolicy('1.0.0', {
       minMobileVersion: '1.0.0',
-      downloadUrl: 'https://campushr-jcet.vercel.app/campushr.apk',
+      downloadUrl:
+        'https://play.google.com/store/apps/details?id=in.jcet.campushr',
     }),
     {
       outdated: false,
       minMobileVersion: '1.0.0',
-      downloadUrl: 'https://campushr-jcet.vercel.app/campushr.apk',
+      downloadUrl:
+        'https://play.google.com/store/apps/details?id=in.jcet.campushr',
     },
   );
   assert.equal(
     evaluateMobileVersionPolicy('0.1.0', {
       minMobileVersion: '1.0.0',
-      downloadUrl: 'http://insecure.example/app.apk',
+      downloadUrl: 'https://campushr-jcet.vercel.app/campushr.apk',
     }).downloadUrl,
     null,
   );
   assert.equal(
     evaluateMobileVersionPolicy('0.1.0', {
       minMobileVersion: '1.0.0',
-      downloadUrl: 'https://user:pass@evil.example/app.apk',
+      downloadUrl: 'https://play.google.com/store/apps/details?id=another.app',
     }).downloadUrl,
     null,
   );

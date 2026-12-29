@@ -39,6 +39,7 @@ import {
 import { showDate } from '../utils/dates';
 import { initialsOf } from '../utils/initials';
 import { Detail } from './Detail';
+import { DeleteAccountDialog } from './DeleteAccountDialog';
 import { LoginSection } from './LoginSection';
 import { PersonalDetailsSection } from './PersonalDetailsSection';
 import { ServiceHistorySection } from './ServiceHistorySection';
@@ -115,13 +116,18 @@ export function EmployeeProfileDrawer({
   const canEditPhone =
     active && !canEditAll && isSelf && scopeOf('employee.update') === 'own';
   const canArchive = active && scopeOf('employee.archive') === 'all';
+  const canDeleteAccount =
+    !active &&
+    !employee.accountDeleted &&
+    scopeOf('employee.archive') === 'all';
   const canRecordExit = active && !isSelf && scopeOf('exit.manage') === 'all';
   const personalScope = scopeOf('employee.read_sensitive');
   const canSeePersonal =
     personalScope === 'all' || (personalScope === 'own' && isSelf);
   // HR can still complete the details of someone who left, for AISHE.
-  const editPersonal =
-    scopeOf('employee.update') === 'all' && personalScope === 'all'
+  const editPersonal = employee.accountDeleted
+    ? undefined
+    : scopeOf('employee.update') === 'all' && personalScope === 'all'
       ? 'all'
       : active && isSelf && scopeOf('employee.update')
         ? 'own'
@@ -168,7 +174,11 @@ export function EmployeeProfileDrawer({
           </SheetHeader>
 
           <div className="flex flex-col gap-5 px-4 pb-6">
-            {(canEditAll || canArchive || canEditPhone || canRecordExit) && (
+            {(canEditAll ||
+              canArchive ||
+              canEditPhone ||
+              canRecordExit ||
+              canDeleteAccount) && (
               <div className="flex flex-wrap gap-2">
                 {canEditAll && (
                   <Button onClick={onEdit}>
@@ -205,6 +215,13 @@ export function EmployeeProfileDrawer({
                     <Archive />
                     Archive
                   </Button>
+                )}
+                {canDeleteAccount && (
+                  <DeleteAccountDialog
+                    employeeId={employee.id}
+                    name={name}
+                    onDeleted={() => onOpenChange(false)}
+                  />
                 )}
               </div>
             )}
@@ -295,12 +312,16 @@ export function EmployeeProfileDrawer({
             </Section>
             <Section title="Contact">
               <Detail label="Email">
-                <a
-                  className="underline-offset-4 hover:underline"
-                  href={`mailto:${employee.email}`}
-                >
-                  {employee.email}
-                </a>
+                {employee.accountDeleted ? (
+                  'Account deleted'
+                ) : (
+                  <a
+                    className="underline-offset-4 hover:underline"
+                    href={`mailto:${employee.email}`}
+                  >
+                    {employee.email}
+                  </a>
+                )}
               </Detail>
               <Detail label="Phone">{employee.phone}</Detail>
             </Section>
@@ -334,7 +355,7 @@ export function EmployeeProfileDrawer({
               employee={employee}
               canEdit={scopeOf('employee.update') === 'all'}
             />
-            {scopeOf('user.manage') && (
+            {scopeOf('user.manage') && !employee.accountDeleted && (
               <LoginSection
                 key={employee.id}
                 employeeId={employee.id}

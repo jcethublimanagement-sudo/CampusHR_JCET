@@ -29,18 +29,9 @@ export function compareSemver(current: string, minimum: string): -1 | 0 | 1 {
   return 0;
 }
 
-function sanitizeDownloadUrl(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
-      return null;
-    }
-    return parsed.href;
-  } catch {
-    return null;
-  }
-}
+/** Google Play apps may only send people to Google Play for an update. */
+const PLAY_LISTING =
+  'https://play.google.com/store/apps/details?id=in.jcet.campushr';
 
 export function evaluateMobileVersionPolicy(
   currentVersion: string,
@@ -50,7 +41,7 @@ export function evaluateMobileVersionPolicy(
   return {
     outdated: compareSemver(currentVersion, policy.minMobileVersion) < 0,
     minMobileVersion: policy.minMobileVersion,
-    downloadUrl: sanitizeDownloadUrl(policy.downloadUrl),
+    downloadUrl: policy.downloadUrl === PLAY_LISTING ? PLAY_LISTING : null,
   };
 }
 

@@ -71,6 +71,11 @@ const names = {
     android: 'person_add',
     web: 'person_add',
   },
+  personRemove: {
+    ios: 'person.badge.minus',
+    android: 'person_remove',
+    web: 'person_remove',
+  },
   textSize: {
     ios: 'textformat.size',
     android: 'format_size',

@@ -130,6 +130,9 @@ scope (all, own department, or own record). Records outside it answer 404.
     Super Admin. Sending the same email again moves a login that still has an
     older one, unless one of these two would refuse it; then the rest is saved
     and the login stays.
+- `POST /employees/:id/delete-account` (`employee.archive`) deletes the login, email,
+  phone, biometric PIN and personal details of an archived person, for good. Name,
+  code and work records stay. 409 `NOT_ARCHIVED` for current staff.
 - `DELETE /employees/:id` (`employee.archive`) archives: status `ARCHIVED`,
   their login is disabled at once, any HOD post is cleared, and the leaving date
   is recorded as today. Nothing is deleted.

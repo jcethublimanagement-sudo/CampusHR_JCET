@@ -168,7 +168,7 @@ test('faculty creates ticket, notifies HR, and cannot view or edit another user 
   });
 
   assert.equal(ticket.status, 'OPEN');
-  assert.deepEqual(notifiedRoles, ['HR Admin']);
+  assert.deepEqual(notifiedRoles, ['HR Admin', 'Super Admin']);
 
   // Faculty B cannot see Faculty A's ticket in list or detail
   const listB = await service.list(facultyB, false, {});

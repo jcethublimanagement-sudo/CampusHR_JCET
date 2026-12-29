@@ -222,7 +222,13 @@ export default function LoginPage() {
         <footer className="login-form-footer">
           Jain College of Engineering and Technology, Hubballi
           <br />
-          <span>CampusHR</span>
+          <span>CampusHR</span> ·{' '}
+          <Link
+            to="/privacy"
+            className="inline-flex min-h-11 items-center underline underline-offset-4"
+          >
+            Privacy policy
+          </Link>
         </footer>
       </section>
     </main>

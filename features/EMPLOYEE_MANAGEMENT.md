@@ -94,6 +94,10 @@ Rules:
   after a death.
 - The login stays on until HR completes the exit. If someone must stop using CampusHR
   at once, turn off the login first, then finish the exit.
+- **Delete account** answers a deletion request (helpdesk ticket or email). First
+  check the request came from that person, and record their exit. Then open their
+  archived record and choose Delete account. It cannot be undone. The audit log and
+  backups still hold older copies.
 - **Archive** is only for a record added by mistake. It is refused while an exit is
   open, and nobody can archive themselves.
 - Only a Super Admin can archive, or complete the exit of, someone with an HOD,
