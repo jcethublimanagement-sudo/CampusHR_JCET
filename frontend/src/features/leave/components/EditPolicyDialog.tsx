@@ -442,7 +442,7 @@ export function EditPolicyDialog({
             {isCompOff && (
               <p className="text-muted-foreground">
                 0 days a year. Staff get days only when HR records a credit
-                under Balance Adjustments.
+                under Balance adjustments.
               </p>
             )}
             {!isCompOff && (

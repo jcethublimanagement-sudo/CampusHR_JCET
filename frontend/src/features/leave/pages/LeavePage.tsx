@@ -67,12 +67,8 @@ export default function LeavePage() {
         description="Apply for leave, follow each approval step, and decide requests waiting for you."
         action={
           canSeeOthers && (
-            <Button
-              variant="outline"
-              onClick={() => setRolloverOpen(true)}
-              className="border-violet-600/30 text-violet-700 hover:bg-violet-50 dark:text-violet-400 dark:hover:bg-violet-950/40"
-            >
-              <CalendarClock className="mr-2 h-4 w-4 text-violet-600" />
+            <Button variant="outline" onClick={() => setRolloverOpen(true)}>
+              <CalendarClock />
               Year-End Rollover
             </Button>
           )
