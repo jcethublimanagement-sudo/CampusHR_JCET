@@ -29,6 +29,13 @@ try {
   if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
 }
 const secret = await readFile(secretFile, 'utf8');
+const made = await readFile(join(directory, 'pgdata/PG_VERSION'), 'utf8').catch(
+  () => '18',
+);
+if (made.trim() !== '18')
+  throw new Error(
+    'This demo data is from an older PostgreSQL. Delete backend/.demo and start again.',
+  );
 const db = new PGlite(join(directory, 'pgdata'));
 await db.waitReady;
 const pg = new PGLiteSocketServer({
@@ -81,7 +88,8 @@ if (existsSync(join(web, 'index.html'))) {
   app.use(express.static(web, { index: false }));
   app.use((req, res, next) => {
     if (req.method === 'GET' && !req.path.startsWith('/api/'))
-      return res.sendFile(join(web, 'index.html'));
+      // `root`, because a full path through a folder like .claude is refused.
+      return res.sendFile('index.html', { root: web });
     next();
   });
 }

@@ -1,8 +1,8 @@
 # Persistent local CampusHR demo
 
 This launcher runs the actual backend services and Prisma repositories with an embedded
-PostgreSQL database (PGlite) stored in `backend/.demo/pgdata`. API and SQL listeners bind
-only to `127.0.0.1`; it does not use `backend/.env`'s database or any production records.
+PostgreSQL database (PGlite) stored in `backend/.demo/pgdata`. The API listens on the whole
+network unless `DEMO_HOST=127.0.0.1` is set; it does not use `backend/.env`'s database or any production records.
 
 ## Start
 
@@ -10,7 +10,7 @@ From the repository root:
 
 ```sh
 VITE_API_URL=/api/v1 npm run build --workspace @campushr/web
-npm run demo --workspace @campushr/api
+DEMO_HOST=127.0.0.1 npm run demo --workspace @campushr/api
 ```
 
 The web build is optional for native-only testing. When built, the HR web app is available
@@ -49,7 +49,7 @@ employee records and the normal role permission matrix.
 | ---------- | ----------------------------- | ------------------------------ |
 | Faculty    | asha.patil@jcethbl.edu.in     | Asha Patil · JCET-CSE-021      |
 | HOD        | hod.cse@jcethbl.edu.in        | Ramesh Kulkarni · JCET-CSE-001 |
-| HR         | hr-check@jcet.test            | Maya Desai · JCET-HR-001       |
+| HR         | hr.admin@jcethbl.edu.in       | Maya Desai · JCET-HR-001       |
 | Substitute | priya.kulkarni@jcethbl.edu.in | Priya Kulkarni · JCET-CSE-022  |
 
 The mobile Faculty/HOD workflows are retained. HR final approval uses the existing web app.

@@ -31,4 +31,5 @@ jobs:
       - run: npm test
       - run: npm run test:db --workspace @campushr/api
       - run: npm run test:all --workspace @campushr/mobile
+      - run: npm test --workspace @campushr/web
       - run: npm run build

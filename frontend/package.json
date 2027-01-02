@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
+    "test": "node --import tsx --test checks/*.test.ts",
     "check:preview": "node checks/preview.smoke.js",
     "check:phase3": "node checks/phase3.smoke.js",
     "check:reports": "node checks/reports.smoke.js"
