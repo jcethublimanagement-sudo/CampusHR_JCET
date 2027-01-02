@@ -12,7 +12,8 @@ const screens = ['app', 'components'].flatMap((folder) => {
   return readdirSync(root, { recursive: true })
     .filter((name) => name.endsWith('.tsx'))
     .map((name) => ({
-      name: `${folder}/${name}`,
+      // Windows lists nested files with backslashes.
+      name: `${folder}/${name.replaceAll('\\', '/')}`,
       source: readFileSync(new URL(name, root), 'utf8'),
     }));
 });

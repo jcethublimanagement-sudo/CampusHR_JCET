@@ -320,7 +320,11 @@ describe('leave (PostgreSQL)', () => {
       'approved leave cannot be cancelled here',
     );
 
-    const balances = await t.request('GET', '/leave/balances', asha.token);
+    const balances = await t.request(
+      'GET',
+      '/leave/balances?year=2026',
+      asha.token,
+    );
     const cl = balances.data.find(
       (row: { leaveType: { code: string } }) => row.leaveType.code === 'CL',
     );
