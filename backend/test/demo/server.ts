@@ -29,6 +29,13 @@ try {
   if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
 }
 const secret = await readFile(secretFile, 'utf8');
+const made = await readFile(join(directory, 'pgdata/PG_VERSION'), 'utf8').catch(
+  () => '18',
+);
+if (made.trim() !== '18')
+  throw new Error(
+    'This demo data is from an older PostgreSQL. Delete backend/.demo and start again.',
+  );
 const db = new PGlite(join(directory, 'pgdata'));
 await db.waitReady;
 const pg = new PGLiteSocketServer({
