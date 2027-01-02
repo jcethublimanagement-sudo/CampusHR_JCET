@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
     "test": "node --import tsx --test checks/*.test.ts",
+    "check:web": "node checks/run.js",
     "check:preview": "node checks/preview.smoke.js",
     "check:phase3": "node checks/phase3.smoke.js",
     "check:reports": "node checks/reports.smoke.js"

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkUser, checkPassword, mockAuthApi } from './mock-api.js';
 const require = createRequire(import.meta.url);
@@ -85,10 +85,10 @@ try {
       await change.evaluate((e) => document.activeElement === e),
       true,
     );
-    mkdirSync('design/password-recovery-2026-11-01', { recursive: true });
-    await page.screenshot({
-      path: `design/password-recovery-2026-11-01/change-password-${width}.png`,
-    });
+    if (process.env.SHOTS)
+      await page.screenshot({
+        path: `${process.env.SHOTS}/change-password-${width}.png`,
+      });
     await page.evaluate(() => document.documentElement.classList.add('dark'));
     await change.scrollIntoViewIfNeeded();
     const colors = await change.evaluate((e) => ({

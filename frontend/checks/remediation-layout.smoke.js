@@ -47,8 +47,10 @@ const otherRoutes = [
   'appraisals',
   'audit-logs',
   'create-account',
+  'delete-account',
   'exits',
   'helpdesk',
+  'privacy',
   'training',
 ];
 const screens = process.env.CHECK_SCREENS?.split(',') ?? allScreens;
