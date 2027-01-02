@@ -180,6 +180,8 @@ function stepFor(
     'status' | 'employeeId' | 'departmentId' | 'pendingRole'
   >,
   reviewers: HodReviewer[],
+  /** HODs of the caller's department: nobody in it decides their leave. */
+  heads: string[],
 ): { role: string; final: boolean } | null {
   const { pendingRole, departmentId, employeeId } = request;
   if (
@@ -192,7 +194,8 @@ function stepFor(
   if (
     pendingRole === 'HOD'
       ? (role === 'HOD' || access.actingHod) &&
-        departmentId === access.departmentId
+        departmentId === access.departmentId &&
+        !heads.includes(employeeId)
       : pendingRole === role
   )
     return { role: pendingRole, final: false };
@@ -254,6 +257,13 @@ export function createLeaveService(
     return (await repo.user(userId))?.role.name;
   }
 
+  /** For `stepFor`; only someone who takes the HOD step needs them. */
+  async function headsNear(access: Access, role: string | undefined) {
+    return (role === 'HOD' || access.actingHod) && access.departmentId !== null
+      ? repo.headIds(access.departmentId)
+      : [];
+  }
+
   /** The requests as `access` sees them. */
   async function toDtos(access: Access, rows: RequestRecord[]) {
     const role = access.role ?? (await roleOf(access.userId));
@@ -261,8 +271,13 @@ export function createLeaveService(
       role === 'HR Admin' && rows.some((r) => r.pendingRole === 'HOD')
         ? await repo.hodReviewers()
         : [];
+    const heads = await headsNear(access, role);
     return rows.map((row) =>
-      toRequestDto(row, access, stepFor(access, role, row, reviewers) !== null),
+      toRequestDto(
+        row,
+        access,
+        stepFor(access, role, row, reviewers, heads) !== null,
+      ),
     );
   }
 
@@ -276,7 +291,13 @@ export function createLeaveService(
       OR: [
         ...(role === 'HOD' ? [] : [{ pendingRole: role }]),
         ...(role === 'HOD' || access.actingHod
-          ? [{ pendingRole: 'HOD', departmentId: access.departmentId ?? -1 }]
+          ? [
+              {
+                pendingRole: 'HOD',
+                departmentId: access.departmentId ?? -1,
+                employeeId: { notIn: await headsNear(access, role) },
+              },
+            ]
           : []),
         ...(role === 'HR Admin'
           ? [withoutHodWhere(await repo.hodReviewers())]
@@ -385,8 +406,14 @@ export function createLeaveService(
       throw forbidden('Your login is not linked to an active employee.');
     }
     const category = categoryOf(employee);
-    const usualChain = APPROVER_CHAIN[user.role.name as RoleName];
-    if (!usualChain) throw forbidden('Your role does not apply for leave.');
+    const roleChain = APPROVER_CHAIN[user.role.name as RoleName];
+    if (!roleChain) throw forbidden('Your role does not apply for leave.');
+    // Whoever the department records as HOD needs no "HOD" login for this.
+    const usualChain =
+      roleChain[0] === 'HOD' &&
+      (await repo.headIds(employee.departmentId)).includes(employee.id)
+        ? APPROVER_CHAIN.HOD!
+        : roleChain;
     // Without an HOD, or when the applicant is standing in for them, the next
     // approver starts.
     const skipsHod =
@@ -777,7 +804,14 @@ export function createLeaveService(
      */
     async applicantClasses(access: Access, id: string) {
       const request = await this.get(access, id);
-      return (await repo.classesOf(request.employee.id)).map(toEntryDto);
+      const employeeId = request.employee.id;
+      const classes = await repo.classesOf(
+        employeeId,
+        access.scope === 'department' && employeeId !== access.employeeId
+          ? (access.departmentId ?? undefined)
+          : undefined,
+      );
+      return classes.map(toEntryDto);
     },
 
     /** Approves or rejects the step waiting for the caller. */
@@ -802,6 +836,7 @@ export function createLeaveService(
         role === 'HR Admin'
           ? await repo.hodReviewers(request.departmentId)
           : [],
+        await headsNear(access, role),
       );
       if (!turn) {
         throw forbidden(

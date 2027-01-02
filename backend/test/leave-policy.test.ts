@@ -546,6 +546,9 @@ function createFakeLeaveRepository(): LeaveRepository & {
     async hodReviewers() {
       return [{ userId: 'hod', employeeId: 'hod', departmentId: 1 }];
     },
+    async headIds() {
+      return ['hod'];
+    },
     async types() {
       return dummyTypes;
     },

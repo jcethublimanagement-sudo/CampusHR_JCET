@@ -210,7 +210,7 @@ export function createLeavePolicyService(
       if (query.code) where.code = query.code.toUpperCase();
       if (query.active !== undefined) where.active = query.active;
 
-      if (access.scope === 'department' && access.departmentId) {
+      if (access.scope !== 'all') {
         where.OR = [
           { departmentId: access.departmentId },
           { departmentId: null },
@@ -260,9 +260,13 @@ export function createLeavePolicyService(
       return applicablePolicies(dateMatched, employee);
     },
 
-    async getPolicyById(_access: Access, id: string) {
+    async getPolicyById(access: Access, id: string) {
       const policy = await policyRepo.findPolicyById(id);
-      if (!policy) throw notFound('Leave policy not found');
+      const visible =
+        access.scope === 'all' ||
+        policy?.departmentId == null ||
+        policy.departmentId === access.departmentId;
+      if (!policy || !visible) throw notFound('Leave policy not found');
       return policy;
     },
 

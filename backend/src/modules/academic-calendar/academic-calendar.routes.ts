@@ -1,10 +1,28 @@
-import { Router, type Response } from 'express';
+import { Router, type Request, type Response } from 'express';
+import { HttpError } from '../../common/http-error.js';
 import { requirePermission } from '../../middleware/auth.js';
 import type { Access, AuthService } from '../auth/auth.service.js';
 import type { QueryCalendarInput } from './academic-calendar.schema.js';
 import type { AcademicCalendarService } from './academic-calendar.service.js';
 
 const access = (res: Response) => res.locals.access as Access;
+
+/** The department asked about; only college-wide roles may name another. */
+function readDepartment(req: Request, res: Response): number | undefined {
+  const asked = req.query.departmentId
+    ? Number(req.query.departmentId)
+    : undefined;
+  const { scope, departmentId } = access(res);
+  if (scope === 'all') return asked;
+  if (departmentId === null || (asked ?? departmentId) !== departmentId) {
+    throw new HttpError(
+      403,
+      'FORBIDDEN',
+      'You do not have permission to view calendar records for another department.',
+    );
+  }
+  return departmentId;
+}
 
 export function createAcademicCalendarRouter(
   auth: AuthService,
@@ -51,9 +69,7 @@ export function createAcademicCalendarRouter(
   router.get('/integration/check-day', ...canRead, async (req, res, next) => {
     try {
       const date = String(req.query.date ?? '');
-      const departmentId = req.query.departmentId
-        ? Number(req.query.departmentId)
-        : undefined;
+      const departmentId = readDepartment(req, res);
       const employeeType = req.query.employeeType
         ? String(req.query.employeeType)
         : undefined;
@@ -75,9 +91,7 @@ export function createAcademicCalendarRouter(
       try {
         const startDate = String(req.query.startDate ?? '');
         const endDate = String(req.query.endDate ?? '');
-        const departmentId = req.query.departmentId
-          ? Number(req.query.departmentId)
-          : undefined;
+        const departmentId = readDepartment(req, res);
         const employeeType = req.query.employeeType
           ? String(req.query.employeeType)
           : undefined;

@@ -152,10 +152,18 @@ export function createSubstitutionV2Router(
     .get('/fairness', ...canRead, async (req, res) => {
       const query = parse(fairnessQuerySchema, req.query);
       const actor = access(res);
+      if (
+        actor.scope === 'own' ||
+        (actor.scope === 'department' && actor.departmentId === null)
+      ) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'Only the HOD, the Principal and HR see how cover is shared.',
+        );
+      }
       const deptId =
-        actor.scope === 'all'
-          ? query.departmentId
-          : (actor.departmentId ?? undefined);
+        actor.scope === 'all' ? query.departmentId : actor.departmentId;
 
       const since = new Date(Date.now() - query.days * 86_400_000);
 

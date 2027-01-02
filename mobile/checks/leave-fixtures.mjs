@@ -106,6 +106,7 @@ export function createLeavePreviewRepository(users = [homeUser]) {
     { ...record(faculty, 'Already with HR'), pendingRole: 'HR Admin' },
   ];
   return {
+    headIds: async () => ['other-hod'],
     hodReviewers: async () => [
       {
         userId: homeUser.id,

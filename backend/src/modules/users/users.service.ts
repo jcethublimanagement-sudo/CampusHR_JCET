@@ -100,6 +100,12 @@ export function createUserService(
           'You can’t change the role or status of your own login.',
         );
       }
+      // That page asks for the current password; a borrowed session has none.
+      if (before.id === access.userId && input.password) {
+        throw forbidden(
+          'Use Change password in your profile menu for your own password.',
+        );
+      }
       if (!(await canManageRole(access, before.role.name))) {
         throw forbidden(
           `Only the Principal or a Super Admin can change ${before.role.name} logins.`,
