@@ -27,8 +27,8 @@
     "db:migrate": "npm run db:migrate --workspace @campushr/api",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
-    "format": "prettier --write package.json eslint.config.js compose.yaml 'frontend/*.{json,ts,html}' 'frontend/src/**/*.{ts,tsx,css}' 'backend/*.{json,ts}' 'backend/src/**/*.ts' 'backend/test/**/*.ts' 'mobile/*.{json,ts}' 'mobile/{app,lib}/**/*.{ts,tsx}'",
-    "format:check": "prettier --check package.json eslint.config.js compose.yaml 'frontend/*.{json,ts,html}' 'frontend/src/**/*.{ts,tsx,css}' 'backend/*.{json,ts}' 'backend/src/**/*.ts' 'backend/test/**/*.ts' 'mobile/*.{json,ts}' 'mobile/{app,lib}/**/*.{ts,tsx}'"
+    "format": "prettier --write package.json eslint.config.js compose.yaml \"frontend/*.{json,ts,html}\" \"frontend/src/**/*.{ts,tsx,css}\" \"backend/*.{json,ts}\" \"backend/src/**/*.ts\" \"backend/test/**/*.ts\" \"mobile/*.{json,ts}\" \"mobile/{app,lib}/**/*.{ts,tsx}\"",
+    "format:check": "prettier --check package.json eslint.config.js compose.yaml \"frontend/*.{json,ts,html}\" \"frontend/src/**/*.{ts,tsx,css}\" \"backend/*.{json,ts}\" \"backend/src/**/*.ts\" \"backend/test/**/*.ts\" \"mobile/*.{json,ts}\" \"mobile/{app,lib}/**/*.{ts,tsx}\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
