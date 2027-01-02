@@ -81,7 +81,8 @@ if (existsSync(join(web, 'index.html'))) {
   app.use(express.static(web, { index: false }));
   app.use((req, res, next) => {
     if (req.method === 'GET' && !req.path.startsWith('/api/'))
-      return res.sendFile(join(web, 'index.html'));
+      // `root`, because a full path through a folder like .claude is refused.
+      return res.sendFile('index.html', { root: web });
     next();
   });
 }

@@ -16,6 +16,8 @@ real staff records. Web app, API and Android app share one PostgreSQL database.
 - **Any remote database.** A developer's `backend/.env` may point at Railway.
   Check the host in `DATABASE_URL` before running `dev:api`, `db:migrate`,
   `db:seed`, `db:setup`, `db:deploy` or root `npm start`. Use the demo below.
+- **`TEST_DATABASE_URL`.** If it is set, `test:db` and `test/db/run.ts` wipe that
+  database. Check that it is unset in the shell and in `backend/.env`.
 - **Merging to `main`.** It deploys to production and runs the migrations.
 - **Secrets.** Never print, commit or copy values from `.env*` files. Name the
   variable and the file instead.
@@ -25,7 +27,16 @@ real staff records. Web app, API and Android app share one PostgreSQL database.
 ## Commands
 
 Node 24 and npm 11. Run from the repository root. They work in Git Bash and
-PowerShell; `VAR=x command` lines need Git Bash.
+PowerShell, except `VAR=x command` lines, which need Git Bash.
+
+`typecheck`, `build`, `npm test`, `test:db` and `db:*` stop without a
+`DATABASE_URL`. Only `db:*` connects to it. Without a `backend/.env`, set a
+placeholder first:
+
+```sh
+export DATABASE_URL=postgresql://unused:unused@127.0.0.1:1/unused
+# PowerShell: $env:DATABASE_URL='postgresql://unused:unused@127.0.0.1:1/unused'
+```
 
 ```sh
 npm ci                       # install every workspace
@@ -38,15 +49,11 @@ npm run test:db --workspace @campushr/api      # API on in-memory PostgreSQL
 npm run test:all --workspace @campushr/mobile  # mobile checks
 ```
 
-`typecheck`, `npm test` and `db:*` read `DATABASE_URL` but the first two never
-connect. Without a `backend/.env`, set it to
-`postgresql://unused:unused@127.0.0.1:1/unused`.
-
-One file at a time, from `backend/`:
+One file at a time, from `backend/`, once `typecheck` has made the Prisma client:
 
 ```sh
 node --import tsx --test test/onboarding.test.ts
-npx tsx test/db/run.ts test/db/leave.db.test.ts
+npx tsx test/db/run.ts test/db/leave.db.test.ts   # or several files
 ```
 
 The full database suite takes several minutes in one process. Each `run.ts`
@@ -55,7 +62,8 @@ starts its own database, so split the files over a few processes to go faster.
 ## Run the app safely
 
 The demo uses its own database in `backend/.demo`, with invented people. It
-never reads `backend/.env`. Logins are in `backend/LOCAL_DEMO.md`.
+never reads `backend/.env`. Logins are in `backend/LOCAL_DEMO.md`; the API takes
+them as `POST /api/v1/auth/login` with `{ identifier, password }`.
 
 ```sh
 MSYS2_ENV_CONV_EXCL=VITE_API_URL VITE_API_URL=/api/v1 npm run build --workspace @campushr/web
@@ -64,6 +72,8 @@ DEMO_HOST=127.0.0.1 npm run demo --workspace @campushr/api   # http://127.0.0.1:
 
 - `MSYS2_ENV_CONV_EXCL` stops Git Bash on Windows turning `/api/v1` into a path.
 - Without `DEMO_HOST` the demo listens on the whole network.
+- Ports 4012 and 54329 are fixed, so one demo runs at a time. If it exits at once,
+  look for another one, and do not stop one you did not start.
 - Rebuild the web app after changing it, and restart the demo after changing the
   API. Delete `backend/.demo` to start again with fresh data.
 
@@ -76,10 +86,11 @@ page in the demo and use the change.
 
 - A module is `routes` → `service` → `repository`, with zod in `schema`. Each is
   a `createX(...)` function, wired together in `backend/src/app.ts`.
-- Every route, except sign-in, sign-up and the biometric device, starts with `...requirePermission(auth, 'resource.action')`. It
-  sets `res.locals.access`, whose `scope` is `all`, `department` or `own`. The
+- A route starts with `...requirePermission(auth, 'resource.action')`. A few, such
+  as your own profile, need only `requireAuth(auth)`; sign-in, sign-up and the
+  biometric device are open. `requirePermission` sets `res.locals.access`, whose `scope` is `all`, `department` or `own`. The
   service or repository must apply that scope to the query.
-- Role grants live in `modules/auth/permissions.ts` and must match
+- Role grants live in `backend/src/modules/auth/permissions.ts` and must match
   `product/USER_ROLES.md`. An existing database also needs a migration.
 - Someone else's record answers 404, not 403, so its existence is not revealed.
 - Validate with `parse(schema, input)`. Fail with `HttpError(status, CODE,
@@ -108,7 +119,7 @@ message)`. Answer with `{ data }`.
 - Node's own test runner. Do not fix a calendar year: compute it, or ask the API
   for the same year as the test data.
 - A rule about who can see or change something needs a database test that tries
-  it as the wrong person. `test/db/helpers.ts` has `startTestApp` and `person`.
+  it as the wrong person. `startTestApp` in `test/db/helpers.ts` returns `person`.
 
 **Words people read** are plain English: short, no jargon, say what to do next.
 
@@ -123,4 +134,3 @@ message)`. Answer with `{ data }`.
 - Setup: `SETUP.md` · Layout: `FILE_STRUCTURE.md`
 - Deploy, backup, rollback: `deploy/PRODUCTION_RUNBOOK.md`
 - Roles: `product/USER_ROLES.md` · API rules: `backend/SECURITY.md`
-- Known problems: `production-audit/REMEDIATION-QUEUE.md`
