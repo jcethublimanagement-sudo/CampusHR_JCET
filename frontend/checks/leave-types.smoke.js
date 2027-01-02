@@ -215,6 +215,20 @@ async function check(page, name) {
     'the whole table fits, so Configure never covers the status',
   );
 
+  for (const [label, count] of [
+    ['Awaiting approval', 6],
+    ['Approved by JCET', 1],
+    ['Draft', 1],
+  ])
+    assert.equal(
+      await page
+        .getByText(label, { exact: true })
+        .filter({ visible: true })
+        .count(),
+      count,
+      `policies marked "${label}"`,
+    );
+
   const carry = page.getByText(/carry over|Carry-over limit/);
   assert.deepEqual(
     await carry.filter({ visible: true }).allTextContents(),
