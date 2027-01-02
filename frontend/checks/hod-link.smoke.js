@@ -1,21 +1,10 @@
 // The HOD link: creating it, using it, and approving with a head in place.
 // Start the web app first, then run: node checks/hod-link.smoke.js
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { chromium } from 'playwright';
 import { apiUrl, checkUser, mockAuthApi } from './mock-api.js';
 
-const require = createRequire(import.meta.url);
-const bundled = join(
-  homedir(),
-  '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright',
-);
-const { chromium } = require(
-  process.env.PLAYWRIGHT_MODULE ||
-    (existsSync(bundled) ? bundled : 'playwright'),
-);
 const base = process.env.PREVIEW_URL || 'http://localhost:5173';
 const shots = process.env.SHOTS;
 const token = 'a'.repeat(64);

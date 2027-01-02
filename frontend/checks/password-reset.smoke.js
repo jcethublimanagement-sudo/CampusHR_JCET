@@ -1,17 +1,6 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-const require = createRequire(import.meta.url);
-const bundled = join(
-  homedir(),
-  '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright',
-);
-const { chromium } = require(
-  process.env.PLAYWRIGHT_MODULE ||
-    (existsSync(bundled) ? bundled : 'playwright'),
-);
+import { chromium } from 'playwright';
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const browser = await chromium.launch({
   headless: true,

@@ -1,19 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { chromium } from 'playwright';
 import { apiUrl, checkUser, mockAuthApi } from './mock-api.js';
 
-const require = createRequire(import.meta.url);
-const bundled = join(
-  homedir(),
-  '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright',
-);
-const { chromium } = require(
-  process.env.PLAYWRIGHT_MODULE ||
-    (existsSync(bundled) ? bundled : 'playwright'),
-);
 const browser = await chromium.launch({
   headless: true,
   executablePath:
@@ -109,8 +97,14 @@ try {
       assert.ok((await fields.count()) > 1, `expected ${route} filters`);
       for (const field of await fields.all()) {
         const bounds = await field.boundingBox();
-        assert.ok(bounds && bounds.height >= 44, `${route} touch target is under 44px at ${width}px`);
-        assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1, `${route} filter is clipped at ${width}px`);
+        assert.ok(
+          bounds && bounds.height >= 44,
+          `${route} touch target is under 44px at ${width}px`,
+        );
+        assert.ok(
+          bounds.x >= 0 && bounds.x + bounds.width <= width + 1,
+          `${route} filter is clipped at ${width}px`,
+        );
       }
     }
   }
