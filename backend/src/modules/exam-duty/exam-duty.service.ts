@@ -585,6 +585,16 @@ export function createExamDutyService(
           duty.date,
           'the swap can no longer be approved. Reject it instead.',
         );
+        // Both may have changed since the swap was asked for.
+        await findActiveFaculty(duty.swapWithFacultyId);
+        const away = await repo.findFacultyOnLeave(new Date(duty.date));
+        if (away.has(duty.swapWithFacultyId)) {
+          throw new HttpError(
+            409,
+            'TARGET_ON_LEAVE',
+            'This colleague now has leave or official duty that day, approved or waiting. Decide that first, or reject the swap.',
+          );
+        }
         const updated = await changeSwap(
           duty,
           {

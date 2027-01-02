@@ -2,6 +2,7 @@ import { findHodReviewers } from '../departments/acting-hod.js';
 import { writeAudit, type AuditEntry } from '../../common/audit.js';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client.js';
 import { lockAttendance } from '../attendance/attendance-days.js';
+import { findHeadIds } from '../attendance/department-heads.js';
 import { entrySelect } from '../timetable/timetable.repository.js';
 import { hidePrivateDetails } from './leave.rules.js';
 import type { LeaveTypeInput, LeaveTypeUpdate } from './leave.schema.js';
@@ -90,6 +91,7 @@ type Audit = Omit<AuditEntry, 'resource' | 'resourceId' | 'before' | 'after'>;
 export function createLeaveRepository(prisma: PrismaClient) {
   return {
     /** HODs and Acting HODs who can take the HOD step today. */
+    headIds: (departmentId?: number) => findHeadIds(prisma, departmentId),
     hodReviewers: (departmentId?: number) =>
       findHodReviewers(prisma, departmentId),
     types() {
@@ -299,9 +301,15 @@ export function createLeaveRepository(prisma: PrismaClient) {
         return after;
       });
     },
-    classesOf(facultyId: string) {
+    /** With `departmentId`: all for its own staff, else only its classes. */
+    classesOf(facultyId: string, departmentId?: number) {
       return prisma.timetableEntry.findMany({
-        where: { facultyId },
+        where: {
+          facultyId,
+          ...(departmentId === undefined
+            ? {}
+            : { OR: [{ departmentId }, { faculty: { departmentId } }] }),
+        },
         select: entrySelect,
         orderBy: { startPeriod: 'asc' },
       });

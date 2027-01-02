@@ -141,6 +141,8 @@ const toAuthUser = <T extends SelectedUser>({ role, employee, ...rest }: T) => {
   const actingHod = employee !== null && isActingHod(employee);
   return {
     ...rest,
+    // Archiving turns the login off; this holds if it is turned on again.
+    status: employee && employee.status !== 'ACTIVE' ? 'INACTIVE' : rest.status,
     role: role.name,
     permissions: actingHod ? withActingHodGrants(permissions) : permissions,
     ...(actingHod && { actingHod }),

@@ -264,8 +264,8 @@ describe('personal details (PostgreSQL)', () => {
       try {
         assert.equal((await view(hr, colleague.id)).status, 200);
         const own = { updatedAt: null, address: 'x' };
-        const error = await fails(save(colleague, colleague.id, own), 409);
-        assert.equal(error.code, 'ARCHIVED');
+        // Archived staff are signed out, even when their login was left on.
+        await fails(save(colleague, colleague.id, own), 401);
         const saved = await save(hr, colleague.id, {
           updatedAt: null,
           gender: SECRETS.gender,

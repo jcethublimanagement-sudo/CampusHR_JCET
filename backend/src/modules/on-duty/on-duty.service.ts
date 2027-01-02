@@ -617,6 +617,15 @@ export function createOnDutyService(
         }
 
         if (input.decision === 'REJECT') {
+          // An HOD may take back their own recommendation, not stop a request
+          // that went straight to the Principal or a Super Admin.
+          if (request.status === 'RECOMMENDED' && !request.hodReviewedById) {
+            throw new HttpError(
+              403,
+              'FORBIDDEN',
+              'This On-Duty request is not waiting for the HOD.',
+            );
+          }
           const updated = await transition(
             request,
             {

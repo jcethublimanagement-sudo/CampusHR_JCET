@@ -22,6 +22,30 @@ import { findHeadIds } from './department-heads.js';
 /** Who made a change, for the audit log. */
 export type Actor = Pick<AuditEntry, 'actorUserId' | 'ip'>;
 
+/** Approved full-day leave or On-Duty on a date. */
+async function conflictsOn(
+  db: Prisma.TransactionClient,
+  employeeId: string,
+  date: Date,
+) {
+  const covers = {
+    employeeId,
+    status: 'APPROVED' as const,
+    startDate: { lte: date },
+    endDate: { gte: date },
+  };
+  const select = { id: true };
+  const leave = await db.leaveRequest.findFirst({
+    where: { ...covers, halfDay: null },
+    select,
+  });
+  const onDuty = await db.onDutyRequest.findFirst({ where: covers, select });
+  return {
+    conflictingLeave: Boolean(leave),
+    conflictingOnDuty: Boolean(onDuty),
+  };
+}
+
 export const attendanceSelect = {
   id: true,
   employeeId: true,
@@ -574,33 +598,8 @@ export function createAttendanceRepository(
       });
     },
 
-    async hasConflictingLeaveOrOnDuty(employeeId: string, date: Date) {
-      const [leave, onDuty] = await Promise.all([
-        prisma.leaveRequest.findFirst({
-          where: {
-            employeeId,
-            status: 'APPROVED',
-            startDate: { lte: date },
-            endDate: { gte: date },
-            halfDay: null,
-          },
-          select: { id: true },
-        }),
-        prisma.onDutyRequest.findFirst({
-          where: {
-            employeeId,
-            status: 'APPROVED',
-            startDate: { lte: date },
-            endDate: { gte: date },
-          },
-          select: { id: true },
-        }),
-      ]);
-      return {
-        conflictingLeave: Boolean(leave),
-        conflictingOnDuty: Boolean(onDuty),
-      };
-    },
+    hasConflictingLeaveOrOnDuty: (employeeId, date) =>
+      conflictsOn(prisma, employeeId, date),
 
     async listCorrections(params) {
       const where: Prisma.AttendanceCorrectionWhereInput = {};
@@ -666,6 +665,19 @@ export function createAttendanceRepository(
         });
         let after = before;
         if (status === 'APPROVED') {
+          // Either may have been approved since the correction was asked for.
+          const conflicts = await conflictsOn(
+            tx,
+            decided.employeeId,
+            decided.date,
+          );
+          if (conflicts.conflictingLeave || conflicts.conflictingOnDuty) {
+            throw new HttpError(
+              409,
+              'CONFLICTING_SCHEDULE',
+              `This person now has approved ${conflicts.conflictingLeave ? 'leave' : 'On-Duty'} on this date. Reject the correction instead.`,
+            );
+          }
           const data = {
             checkIn: decided.requestedCheckIn,
             checkOut: decided.requestedCheckOut,
