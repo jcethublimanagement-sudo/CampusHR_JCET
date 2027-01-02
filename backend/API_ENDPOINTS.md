@@ -80,14 +80,16 @@ createdAt }`. 409 if the employee already has a login; 400 for an archived
   employee.
 - `PATCH /users/:id` `{ roleId?, status?: ACTIVE|INACTIVE, password? }` →
   the login. Turning it off or setting a new password signs the person out
-  everywhere. Nobody changes their own role or status; only the Principal or a
+  everywhere. Nobody changes their own role or status here, nor their own
+  password (that needs the current one: `POST /auth/password`); only the Principal or a
   Super Admin gives the Super Admin, Principal or HOD role or changes such a
   login (403). An
   archived employee's login cannot be turned back on.
 
 When HR sets a new password here, they hand it over in person. The person is told
 by email that it changed. The login's email follows the staff record: change it
-with `PATCH /employees/:id`. Logins changed before 27 December 2026 may still
+with `PATCH /employees/:id`, which refuses your own sign-in email (403): the
+reset mail goes there, so somebody else changes it. Logins changed before 27 December 2026 may still
 differ; saving the staff record moves them.
 
 ## Permissions
@@ -388,7 +390,8 @@ active, year, entitled, carriedIn, used, pending, remaining }`; `entitled` and
   `month=YYYY-MM`: requests with a day in that month (the leave calendar).
 - `GET /leave/requests/:id` → one request; 404 outside the caller's scope.
 - `GET /leave/requests/:id/classes` → the applicant's weekly timetable entries,
-  for anyone who may read the request; 404 otherwise.
+  for anyone who may read the request; 404 otherwise. Once the applicant has
+  moved department, their old HOD sees only classes still in that department.
 - `POST /leave/requests` (`leave.apply`) `{ leaveTypeId, startDate, endDate,
 halfDay?: FIRST|SECOND, reason }` (dates `YYYY-MM-DD`) → 201 with `days`,
   `approverRoles` and `pendingRole`. Refused: last day before first, a half
@@ -618,7 +621,8 @@ Reads need `academic_calendar.read`, changes `academic_calendar.manage`.
 - `GET /academic-calendar/overview`,
   `GET|PATCH /academic-calendar/working-pattern`,
   `GET /academic-calendar/integration/check-day`,
-  `GET /academic-calendar/integration/working-days`
+  `GET /academic-calendar/integration/working-days`. In department scope these
+  two answer for the caller’s department, and 403 for another one.
 - `/academic-years` and `/semesters`: `GET /`, `GET /current`, `GET /:id`,
   `POST /`, `PATCH /:id`, `DELETE /:id`, `POST /:id/set-current`
 - `GET /holidays`; `GET|POST /restricted-holidays`,

@@ -258,7 +258,10 @@ export function createLeaveService(
   }
 
   /** For `stepFor`; only someone who takes the HOD step needs them. */
-  async function headsNear(access: Access, role: string | undefined) {
+  async function headsNear(
+    access: Access,
+    role: string | undefined,
+  ): Promise<string[]> {
     return (role === 'HOD' || access.actingHod) && access.departmentId !== null
       ? repo.headIds(access.departmentId)
       : [];
@@ -271,7 +274,9 @@ export function createLeaveService(
       role === 'HR Admin' && rows.some((r) => r.pendingRole === 'HOD')
         ? await repo.hodReviewers()
         : [];
-    const heads = await headsNear(access, role);
+    const heads = rows.some((r) => r.pendingRole === 'HOD')
+      ? await headsNear(access, role)
+      : [];
     return rows.map((row) =>
       toRequestDto(
         row,
@@ -301,6 +306,15 @@ export function createLeaveService(
           : []),
         ...(role === 'HR Admin'
           ? [withoutHodWhere(await repo.hodReviewers())]
+          : []),
+        // Made before the applicant became HOD; nobody else may take the step.
+        ...(role === 'Principal'
+          ? [
+              {
+                pendingRole: 'HOD',
+                employeeId: { in: await repo.headIds() },
+              },
+            ]
           : []),
       ],
       ...(access.employeeId ? { NOT: { employeeId: access.employeeId } } : {}),
@@ -829,6 +843,7 @@ export function createLeaveService(
       }
       if (request.status !== 'PENDING') throw changed();
       const role = await roleOf(access.userId);
+      const heads = await headsNear(access, role);
       const turn = stepFor(
         access,
         role,
@@ -836,9 +851,15 @@ export function createLeaveService(
         role === 'HR Admin'
           ? await repo.hodReviewers(request.departmentId)
           : [],
-        await headsNear(access, role),
+        heads,
       );
       if (!turn) {
+        if (
+          request.pendingRole === 'HOD' &&
+          heads.includes(request.employeeId)
+        ) {
+          throw forbidden('The Principal decides an HOD’s leave.');
+        }
         throw forbidden(
           `This request is waiting for the ${request.pendingRole}${request.pendingRole === 'HOD' ? ` of ${request.department.code}` : ''}.`,
         );

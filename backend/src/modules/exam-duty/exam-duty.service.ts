@@ -592,7 +592,7 @@ export function createExamDutyService(
           throw new HttpError(
             409,
             'TARGET_ON_LEAVE',
-            'This colleague is now on leave or official duty that day. Reject the swap instead.',
+            'This colleague now has leave or official duty that day, approved or waiting. Decide that first, or reject the swap.',
           );
         }
         const updated = await changeSwap(

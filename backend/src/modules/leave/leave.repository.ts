@@ -301,10 +301,15 @@ export function createLeaveRepository(prisma: PrismaClient) {
         return after;
       });
     },
-    /** Nothing when `departmentId` is given and they no longer work there. */
+    /** With `departmentId`: all for its own staff, else only its classes. */
     classesOf(facultyId: string, departmentId?: number) {
       return prisma.timetableEntry.findMany({
-        where: { facultyId, faculty: { departmentId } },
+        where: {
+          facultyId,
+          ...(departmentId === undefined
+            ? {}
+            : { OR: [{ departmentId }, { faculty: { departmentId } }] }),
+        },
         select: entrySelect,
         orderBy: { startPeriod: 'asc' },
       });

@@ -159,7 +159,7 @@ export function createSubstitutionV2Router(
         throw new HttpError(
           403,
           'FORBIDDEN',
-          'Only the HOD, the Principal and HR see how cover is shared.',
+          'Only the HOD and the Principal see how cover is shared.',
         );
       }
       const deptId =

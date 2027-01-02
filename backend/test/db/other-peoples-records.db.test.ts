@@ -138,6 +138,22 @@ describe('other people’s records (PostgreSQL)', () => {
     assert.equal(other.status, 200, other.error?.message);
   });
 
+  test('your own sign-in email is changed by somebody else', async () => {
+    // A borrowed session could otherwise send the reset mail elsewhere.
+    const clerk = await person('clerk', 'HR Admin');
+    const edit = (who: Person, body: object) =>
+      t.request('PATCH', `/employees/${clerk.id}`, who.token, body);
+    const email = 'opclerk-new@jcet.test';
+    assert.equal((await edit(clerk, { email })).status, 403);
+    // The form always sends the email, so other changes still save.
+    const same = await edit(clerk, {
+      email: 'opclerk@jcet.test',
+      phone: '98450 11223',
+    });
+    assert.equal(same.status, 200, same.error?.message);
+    assert.equal((await edit(principal, { email })).status, 200);
+  });
+
   test('an archived person cannot sign in, whatever their login says', async () => {
     const left = await person('left', 'Faculty');
     await t.prisma.employee.update({
@@ -205,6 +221,15 @@ describe('other people’s records (PostgreSQL)', () => {
       );
       assert.equal((await decide(bala, 'reject')).status, 403);
       assert.equal((await decide(bala, 'approve')).status, 403);
+      const mine = await t.request(
+        'GET',
+        '/leave/requests?awaitingMe=true',
+        principal.token,
+      );
+      assert.ok(
+        mine.data.some((row: { id: string }) => row.id === waiting.id),
+        'the Principal is shown it',
+      );
       assert.equal((await decide(principal, 'approve')).status, 200);
     } finally {
       await t.prisma.actingHodDelegation.delete({
@@ -232,19 +257,21 @@ describe('other people’s records (PostgreSQL)', () => {
       }),
       t.prisma.room.create({ data: { name: 'OP room', kind: 'CLASSROOM' } }),
     ]);
-    await t.prisma.timetableEntry.create({
-      data: {
-        departmentId: there,
-        semester: 5,
-        section: 'A',
-        subjectId: subject.id,
-        facultyId: mover.id,
-        roomId: room.id,
-        day: 'MON',
-        startPeriod: 1,
-        endPeriod: 1,
-      },
-    });
+    const teach = (departmentId: number, startPeriod: number) =>
+      t.prisma.timetableEntry.create({
+        data: {
+          departmentId,
+          semester: 5,
+          section: 'A',
+          subjectId: subject.id,
+          facultyId: mover.id,
+          roomId: room.id,
+          day: 'MON',
+          startPeriod,
+          endPeriod: startPeriod,
+        },
+      });
+    await teach(there, 1);
     const classes = async (who: Person) =>
       (await t.request('GET', `/leave/requests/${old.id}/classes`, who.token))
         .data?.length;
@@ -254,8 +281,10 @@ describe('other people’s records (PostgreSQL)', () => {
       data: { departmentId: there },
     });
     assert.equal(await classes(hod), 0);
-    assert.equal(await classes(mover), 1);
-    assert.equal(await classes(principal), 1);
+    await teach(here, 2);
+    assert.equal(await classes(hod), 1, 'the class still in their department');
+    assert.equal(await classes(mover), 2);
+    assert.equal(await classes(principal), 2);
   });
 
   test('approving a correction does not undo on-duty approved since', async () => {

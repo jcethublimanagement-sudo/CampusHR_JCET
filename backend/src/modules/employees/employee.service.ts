@@ -335,6 +335,14 @@ export function createEmployeeService(
       const movesLogin =
         input.email !== undefined &&
         (await shouldMoveLogin(access, before, input.email));
+      // The reset mail goes there, so a borrowed session must not move it.
+      if (movesLogin && before.id === access.employeeId) {
+        throw new HttpError(
+          403,
+          'FORBIDDEN',
+          'Ask another administrator to change your own sign-in email.',
+        );
+      }
       const { updated, oldLoginEmail } = await repo
         .update(
           before,
