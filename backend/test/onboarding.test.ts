@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { campusDay } from '../src/common/campus-time.js';
 import {
   createCandidateSchema,
   updateCandidateSchema,
@@ -365,7 +366,10 @@ test('HR Admin can create candidate and issue official appointment letter', asyn
   });
 
   assert.equal(created.firstName, 'Ananya');
-  assert.equal(created.appointmentRefNo, 'JCET/APPT/2026/001');
+  assert.equal(
+    created.appointmentRefNo,
+    `JCET/APPT/${campusDay().getUTCFullYear()}/001`,
+  );
   assert.equal(created.status, 'OFFER_PENDING');
 
   await service.decide(principalAccess, created.id, {
@@ -377,7 +381,7 @@ test('HR Admin can create candidate and issue official appointment letter', asyn
   const issued = await service.issueLetter(hrAccess, created.id);
   assert.equal(issued.status, 'OFFER_ISSUED');
   assert.equal(issued.issuedById, hrAccess.userId);
-  assert(issued.letter.refNo.startsWith('JCET/APPT/2026/'));
+  assert.equal(issued.letter.refNo, created.appointmentRefNo);
   assert.equal(issued.letter.candidateName, 'Ananya Bhat');
   assert.equal(
     issued.letter.institution.name,
