@@ -33,3 +33,20 @@ jobs:
       - run: npm run test:all --workspace @campushr/mobile
       - run: npm test --workspace @campushr/web
       - run: npm run build
+
+  web-checks:
+    # The web app in a real browser, with a mocked API: no database, no secrets.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CHROME_EXECUTABLE: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.18.0
+          cache: npm
+      - run: npm ci
+      - run: npm run check:web --workspace @campushr/web

@@ -1,17 +1,6 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
-import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-const require = createRequire(import.meta.url);
-const bundled = join(
-  homedir(),
-  '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright',
-);
-const { chromium } = require(
-  process.env.PLAYWRIGHT_MODULE ||
-    (existsSync(bundled) ? bundled : 'playwright'),
-);
+import { existsSync } from 'node:fs';
+import { chromium } from 'playwright';
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const browser = await chromium.launch({
   headless: true,
@@ -96,10 +85,10 @@ try {
     await page.getByText('Passwords match.').waitFor();
     await page.getByText('All password requirements met.').waitFor();
     assert(await update.isEnabled());
-    mkdirSync('design/password-recovery-2026-11-01', { recursive: true });
-    await page.screenshot({
-      path: `design/password-recovery-2026-11-01/password-validation-${width}.png`,
-    });
+    if (process.env.SHOTS)
+      await page.screenshot({
+        path: `${process.env.SHOTS}/password-validation-${width}.png`,
+      });
     await update.click();
     await page.getByRole('button', { name: 'Back to sign in' }).waitFor();
     assert.equal(confirms, 1);

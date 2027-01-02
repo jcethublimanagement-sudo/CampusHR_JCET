@@ -1,18 +1,7 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
-import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { chromium } from 'playwright';
 import { checkUser, checkPassword, mockAuthApi } from './mock-api.js';
-const require = createRequire(import.meta.url);
-const bundled = join(
-  homedir(),
-  '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright',
-);
-const { chromium } = require(
-  process.env.PLAYWRIGHT_MODULE ||
-    (existsSync(bundled) ? bundled : 'playwright'),
-);
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const browser = await chromium.launch({
   headless: true,
@@ -85,10 +74,10 @@ try {
       await change.evaluate((e) => document.activeElement === e),
       true,
     );
-    mkdirSync('design/password-recovery-2026-11-01', { recursive: true });
-    await page.screenshot({
-      path: `design/password-recovery-2026-11-01/change-password-${width}.png`,
-    });
+    if (process.env.SHOTS)
+      await page.screenshot({
+        path: `${process.env.SHOTS}/change-password-${width}.png`,
+      });
     await page.evaluate(() => document.documentElement.classList.add('dark'));
     await change.scrollIntoViewIfNeeded();
     const colors = await change.evaluate((e) => ({

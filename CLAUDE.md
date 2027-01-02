@@ -48,6 +48,7 @@ npm test                     # API unit tests, no database
 npm run test:db --workspace @campushr/api      # API on in-memory PostgreSQL
 npm run test:all --workspace @campushr/mobile  # mobile checks
 npm test --workspace @campushr/web             # web unit tests
+npm run check:web --workspace @campushr/web    # web in Chrome; set CHROME_EXECUTABLE to it
 ```
 
 One file at a time, from `backend/`, once `typecheck` has made the Prisma client:

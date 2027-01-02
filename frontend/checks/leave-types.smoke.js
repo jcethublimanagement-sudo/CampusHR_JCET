@@ -1,21 +1,10 @@
 // The leave policies list: readable at every width, and plain about approval.
 // Start the web app first, then run: node checks/leave-types.smoke.js
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { chromium } from 'playwright';
 import { apiUrl, checkUser, mockAuthApi } from './mock-api.js';
 
-const require = createRequire(import.meta.url);
-const bundled = join(
-  homedir(),
-  '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright',
-);
-const { chromium } = require(
-  process.env.PLAYWRIGHT_MODULE ||
-    (existsSync(bundled) ? bundled : 'playwright'),
-);
 const base = process.env.PREVIEW_URL || 'http://localhost:5173';
 const shots = process.env.SHOTS;
 const year = new Date().getFullYear();
@@ -214,6 +203,20 @@ async function check(page, name) {
         .evaluate((el) => el.scrollWidth <= el.clientWidth)),
     'the whole table fits, so Configure never covers the status',
   );
+
+  for (const [label, count] of [
+    ['Awaiting approval', 6],
+    ['Approved by JCET', 1],
+    ['Draft', 1],
+  ])
+    assert.equal(
+      await page
+        .getByText(label, { exact: true })
+        .filter({ visible: true })
+        .count(),
+      count,
+      `policies marked "${label}"`,
+    );
 
   const carry = page.getByText(/carry over|Carry-over limit/);
   assert.deepEqual(

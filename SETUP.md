@@ -91,12 +91,12 @@ npm run db:validate
 npm run format:check
 ```
 
-Browser checks need the web dev server running and Playwright available
-(`PLAYWRIGHT_MODULE` can point at an installed Playwright module):
+Browser checks build the web app, serve it and open it in Chrome with a fake API.
+Set `CHROME_EXECUTABLE` to your Chrome program first:
 
 ```sh
-npm run check:preview --workspace @campushr/web   # login, leave → substitution workflow
-npm run check:phase3 --workspace @campushr/web    # dashboard, module pages, reset
+npm run check:web --workspace @campushr/web                  # all of them
+npm run check:web --workspace @campushr/web -- leave-types   # one or more by name
 ```
 
 Database tests (employees, departments, timetable, access limits) run against

@@ -1,10 +1,10 @@
 // The Appraisals page as a teacher, an HOD, the Principal and HR.
 // Needs the /appraisals route.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { homedir, tmpdir } from 'node:os';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { chromium } from 'playwright';
 import {
   academicYears,
   apiUrl,
@@ -14,15 +14,6 @@ import {
   mockEmployees,
 } from './mock-api.js';
 
-const require = createRequire(import.meta.url);
-const bundled = join(
-  homedir(),
-  '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright',
-);
-const { chromium } = require(
-  process.env.PLAYWRIGHT_MODULE ||
-    (existsSync(bundled) ? bundled : 'playwright'),
-);
 const browser = await chromium.launch({
   headless: true,
   executablePath:

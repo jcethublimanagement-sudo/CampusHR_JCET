@@ -69,14 +69,14 @@ photos of fictional faculty, not JCET staff.
 ```sh
 npm run build --workspace @campushr/web
 npm run lint --workspace @campushr/web
-npm run check:preview --workspace @campushr/web
-npm run check:phase3 --workspace @campushr/web
+npm run check:web --workspace @campushr/web
 ```
 
-The two checks need the running dev server and Playwright. They replace the
-auth API with a fake one (`checks/mock-api.js`), so the backend need not run. Set
-`PLAYWRIGHT_MODULE` to an installed Playwright module, and optionally
-`CHROME_EXECUTABLE` and `PREVIEW_URL`. They cover form validation, keyboard login,
+`check:web` builds the app, serves it and runs every `checks/*.smoke.js` in
+Chrome; add `-- leave-types` to run one. Set `CHROME_EXECUTABLE` to your Chrome
+program. The checks replace the API with a fake one (`checks/mock-api.js`), so the
+backend need not run. `check:preview` and `check:phase3` each run one check
+against a dev server you started. Those two cover form validation, keyboard login,
 session persistence and logout, metrics, charts, search, every module route,
 mobile navigation, responsive overflow, browser errors, local-only requests, and
 the full leave → substitution workflow including rejection, cancellation, manual
